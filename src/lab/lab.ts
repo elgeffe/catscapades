@@ -6,6 +6,8 @@ import { CatModel } from "../cat/cat-model";
 import { BoxEnvironment } from "../cat/environment";
 import { CatJump, createJumpTarget } from "../cat/jump";
 import { installCreatureShader } from "../creature/fur";
+import { HumanBody, type Gesture } from "../human/human-body";
+import { HumanModel, type Expression } from "../human/human-model";
 
 /**
  * Creature lab: the generated cat on a contact sheet, without the game
@@ -15,6 +17,9 @@ import { installCreatureShader } from "../creature/fur";
  *   lab.html?views=side,quarter,face&coat=ginger&chonk=0.8&mat=clay
  *   lab.html?scene=walk&speed=1.7&t=2&strip=8&interval=0.05&views=side
  *   lab.html?scene=steps&speed=0.7&t=1.6&strip=6
+ *
+ *   lab.html?scene=human&views=hquarter&speed=1.15&t=1&strip=8&interval=0.1
+ *   lab.html?scene=human&views=hfront,hside,hface&gesture=hips&expr=cross
  *
  * `strip=N` renders N successive moments instead of N views.
  */
@@ -112,6 +117,23 @@ if (sceneName === "jump") {
   if (second > 0) addBox(-0.5, 0, number("d2", 1.6), 0.5, second, number("d2", 1.6) + number("depth2", 0.8));
 }
 
+// ---- human ---------------------------------------------------------------------
+const humanModel = sceneName === "human" ? new HumanModel() : null;
+const human = humanModel ? new HumanBody(humanModel) : null;
+if (humanModel && human) {
+  scene.add(humanModel.group);
+  humanModel.setExpression((params.get("expr") ?? "neutral") as Expression);
+  human.gesture = (params.get("gesture") ?? "swing") as Gesture;
+  human.crouch = number("crouch", 0);
+  human.stumble = number("stumble", 0);
+  if (params.get("sit") === "1") {
+    human.seat = { position: new THREE.Vector3(0, 0.46, 0), yaw: 0 };
+    addBox(-0.25, 0, -0.3, 0.25, 0.44, 0.2);
+  }
+  if (params.has("reach")) human.reach.copy(new THREE.Vector3(...((params.get("reach") ?? "0,1,0.5").split(",").map(Number) as [number, number, number])));
+  if (params.has("lookat")) human.lookAt = new THREE.Vector3(...((params.get("lookat") ?? "0,1,2").split(",").map(Number) as [number, number, number]));
+}
+
 // ---- cat -----------------------------------------------------------------------
 const model = new CatModel({
   build: { chonk: number("chonk", DEFAULT_BUILD.chonk), fluff: number("fluff", DEFAULT_BUILD.fluff) },
@@ -119,7 +141,7 @@ const model = new CatModel({
   cell: number("cell", 0.003),
   shells: material === "fur" ? number("shells", 24) : 0,
 });
-scene.add(model.group);
+if (!human) scene.add(model.group);
 
 if (material === "clay") {
   const clay = new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.75 });
@@ -141,7 +163,7 @@ if (params.get("bones") === "1") {
   scene.add(helper);
 }
 
-const cat = sceneName === "model" ? null : new Cat(environment, { model });
+const cat = sceneName === "model" || human ? null : new Cat(environment, { model });
 window.__cat = cat ?? undefined;
 const jump = cat ? new CatJump(cat) : null;
 const jumpTarget = createJumpTarget();
@@ -197,6 +219,19 @@ function drive(time: number): void {
 }
 
 function simulate(seconds: number): void {
+  if (human && humanModel) {
+    const steps = Math.round(seconds / STEP);
+    for (let index = 0; index < steps; index += 1) {
+      human.speed = clock >= number("start", 0) && clock < number("stop", Infinity) ? speed : 0;
+      human.yaw += turn * STEP;
+      human.position.x += Math.sin(human.yaw) * human.speed * STEP;
+      human.position.z += Math.cos(human.yaw) * human.speed * STEP;
+      human.update(STEP);
+      humanModel.update(STEP);
+      clock += STEP;
+    }
+    return;
+  }
   if (!cat) return;
   const steps = Math.round(seconds / STEP);
   for (let index = 0; index < steps; index += 1) {
@@ -240,6 +275,10 @@ const VIEWS: Record<string, View> = {
   faceFront: ortho(v3(0, 0.28, 2), v3(0, 0.28, 0), UP, 0.085),
   paw: perspective(v3(-0.16, 0.1, 0.3), v3(0.02, 0.02, 0.11), 16),
   rump: perspective(v3(-0.3, 0.3, -0.62), v3(0, 0.17, -0.1), 20),
+  hside: ortho(v3(-4, 0.9, 0), v3(0, 0.9, 0), UP, number("zoom", 1.05)),
+  hfront: ortho(v3(0, 0.9, 4), v3(0, 0.9, 0), UP, number("zoom", 1.05)),
+  hquarter: perspective(v3(-2.2, 1.5, 2.6), v3(0, 0.88, 0), 30),
+  hface: perspective(v3(-0.25, 1.62, 0.9), v3(0, 1.58, 0), 22),
 };
 
 // lab.html?views=custom&cam=-0.5,0.2,0.1&look=0,0.12,-0.05&fov=12
@@ -287,6 +326,11 @@ function renderCell(view: View, x: number, y: number, w: number, h: number): voi
 
 const fixedFocus = params.get("center");
 function updateFocus(): void {
+  if (human) {
+    focus.set(human.position.x, 0, human.position.z);
+    focusYaw.value = human.yaw;
+    return;
+  }
   if (!cat) return;
   cat.centre(focus);
   focus.y = jump?.active ? Math.max(0, focus.y - 0.2) : Math.min(cat.locomotion.frontPoint.y, cat.locomotion.rearPoint.y);
@@ -317,6 +361,10 @@ function render(): void {
 }
 
 simulate(number("t", sceneName === "model" ? 0 : 1.5));
+if (humanModel) {
+  (window.__info as Record<string, unknown> | undefined) ?? (window.__info = {});
+  (window.__info as Record<string, unknown>).human = { vertices: humanModel.body.vertexCount, triangles: humanModel.body.indices.length / 3 };
+}
 render();
 
 const info: Record<string, unknown> = {

@@ -4,6 +4,7 @@ import { CatModel } from "../cat/cat-model";
 import { createCommand, type CatCommand } from "../cat/controller";
 import { clamp, damp } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
+import { HumanModel } from "../human/human-model";
 import type { Prop } from "../world/props";
 import { FollowCamera } from "./camera";
 import { Graphics, type Quality } from "./graphics";
@@ -40,10 +41,12 @@ export class Game {
       shells: options.shells ?? SHELLS[options.quality],
       cell: options.quality === "low" ? 0.0036 : 0.003,
     });
+    await options.onProgress?.("Waking the human");
+    const humanModel = new HumanModel();
     await options.onProgress?.("Furnishing the flat");
-    const simulation = await Simulation.create({ visual: true, model });
+    const simulation = await Simulation.create({ visual: true, model, humanModel });
     await options.onProgress?.("Opening the curtains");
-    return new Game(canvas, simulation, model, options.quality);
+    return new Game(canvas, simulation, model, humanModel, options.quality);
   }
 
   readonly graphics: Graphics;
@@ -55,11 +58,13 @@ export class Game {
   private aimShown = 0;
   private readonly lampLights: { prop: Prop; light: THREE.PointLight; bulb: THREE.Object3D; level: number }[] = [];
 
-  private constructor(canvas: HTMLCanvasElement, readonly simulation: Simulation, readonly model: CatModel, quality: Quality) {
+  private readonly kibble: THREE.Mesh;
+
+  private constructor(canvas: HTMLCanvasElement, readonly simulation: Simulation, readonly model: CatModel, readonly humanModel: HumanModel, quality: Quality) {
     const graphics = new Graphics(canvas, quality);
     this.graphics = graphics;
     const scene = graphics.scene;
-    scene.add(simulation.level.group, simulation.props.group, model.group);
+    scene.add(simulation.level.group, simulation.props.group, model.group, humanModel.group);
     graphics.setSun(simulation.level.sun, simulation.level.bounds);
     graphics.addLamps(simulation.level.lamps);
 
@@ -78,6 +83,16 @@ export class Game {
       scene.add(light);
       this.lampLights.push({ prop, light, bulb, level: 1 });
     }
+
+    // Dinner, when there is any.
+    this.kibble = new THREE.Mesh(
+      new THREE.SphereGeometry(0.07, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.95, flatShading: true }),
+    );
+    this.kibble.position.copy(simulation.level.bowl);
+    this.kibble.position.y -= 0.03;
+    this.kibble.visible = false;
+    scene.add(this.kibble);
 
     this.aimMarker = createAimMarker();
     this.aimMarker.visible = false;
@@ -155,6 +170,10 @@ export class Game {
       marker.scale.setScalar(this.aimShown * pulse);
       marker.rotation.y = this.time * 0.9;
     }
+
+    const kibble = simulation.kibble;
+    this.kibble.visible = kibble > 0.02;
+    this.kibble.scale.set(1, 0.12 + kibble * 0.36, 1);
 
     // Lamps: a knocked-over lamp gutters, a broken one is dark.
     for (const lamp of this.lampLights) {

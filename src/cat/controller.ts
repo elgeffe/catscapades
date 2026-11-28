@@ -53,6 +53,8 @@ export interface CatSenses {
   /** One rake of the claws. */
   onScratch?(point: THREE.Vector3): void;
   onPosture?(posture: Posture): void;
+  /** Something has given the cat a fright. */
+  onStartle?(): void;
 }
 
 export type Posture = "stand" | "sit" | "lie";
@@ -67,6 +69,8 @@ const vb = new THREE.Vector3();
 const vc = new THREE.Vector3();
 const forward = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+/** Directions to try when bolting, as turns away from dead ahead; the first that works wins. */
+const FLIGHT_OFFSETS = [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6] as const;
 
 type SwipePhase = "none" | "lift" | "strike" | "hold" | "return";
 
@@ -93,6 +97,12 @@ export class CatController {
   striking = false;
   /** Set to let the cat sit and doze off by itself when left alone. */
   autoRest = true;
+  /** Seconds of fright left. While it lasts the cat bolts, whatever the player wants. */
+  spooked = 0;
+  /** Extra velocity for this frame, m/s: something is shouldering the cat aside. Cleared once used. */
+  readonly push = new THREE.Vector3();
+  /** Seconds of eating left: head down, jaw going. */
+  eating = 0;
 
   private holdTime = 0;
   private jumpWasHeld = false;
@@ -119,6 +129,12 @@ export class CatController {
   private sitValue = 0;
   private lieValue = 0;
   private autoPosture = false;
+  private readonly eatPoint = new THREE.Vector3();
+  private eatClock = 0;
+  private readonly spookFrom = new THREE.Vector3();
+  private spookYaw = 0;
+  private spookLeap = false;
+  private readonly spookCommand: CatCommand = createCommand();
   private readonly mouthLocal = new THREE.Vector3();
   private readonly headBone: THREE.Bone;
 
@@ -159,14 +175,73 @@ export class CatController {
     this.senses.release?.(va);
   }
 
+  /** Puts the cat's head down at `point` to eat for a while. Walking off ends it. */
+  eat(point: THREE.Vector3, seconds: number): void {
+    this.setPosture("stand");
+    this.idle = 0;
+    this.eating = seconds;
+    this.eatClock = 0;
+    this.eatPoint.copy(point);
+  }
+
+  /** Frightens the cat: it drops what it has and runs from the given spot. */
+  startle(fromX: number, fromZ: number): void {
+    if (this.spooked > 0) return;
+    this.spooked = 1.15;
+    this.eating = 0;
+    this.spookFrom.set(fromX, 0, fromZ);
+    this.drop();
+    this.setPosture("stand");
+    this.aiming = false;
+    this.approach = 0;
+    this.pickFlight();
+    this.senses.onStartle?.();
+  }
+
+  /** Chooses which way to bolt: away from the fright if there is a way out there, otherwise the nearest way out to that. */
+  private pickFlight(): void {
+    const locomotion = this.cat.locomotion;
+    const chest = locomotion.chest;
+    const dx = chest.x - this.spookFrom.x;
+    const dz = chest.z - this.spookFrom.z;
+    const away = Math.hypot(dx, dz) < 1e-3 ? locomotion.yaw : Math.atan2(dx, dz);
+    // Up on something, the way out is down; on the floor it is wherever there is room to run.
+    const raised = locomotion.frontPoint.y > 0.25;
+    this.spookYaw = away;
+    this.spookLeap = false;
+    for (const offset of FLIGHT_OFFSETS) {
+      const yaw = away + offset;
+      if (raised) {
+        if (!this.jump.plan(yaw, 0.2, this.aim, true) || this.aim.kind !== "down") continue;
+        this.spookLeap = true;
+      } else {
+        va.copy(chest);
+        vb.set(chest.x + Math.sin(yaw) * 1.1, chest.y, chest.z + Math.cos(yaw) * 1.1);
+        if (this.cat.environment.sweep(va, vb, 0.06) < 0.98) continue;
+      }
+      this.spookYaw = yaw;
+      return;
+    }
+  }
+
   update(dt: number, command: CatCommand): void {
     const cat = this.cat;
     const locomotion = cat.locomotion;
     const jump = this.jump;
+    if (this.spooked > 0) {
+      // Flight takes over: away from whatever it was, flat out.
+      this.spooked -= dt;
+      const flee = this.spookCommand;
+      flee.moveX = Math.sin(this.spookYaw);
+      flee.moveZ = Math.cos(this.spookYaw);
+      flee.sprint = true;
+      command = flee;
+    }
+    cat.mood.annoyed = damp(cat.mood.annoyed, this.spooked > 0 ? 1 : 0, this.spooked > 0 ? 25 : 1.1, dt);
     const moveLength = Math.min(1, Math.hypot(command.moveX, command.moveZ));
     const wantsMove = moveLength > 0.12;
     const acting = wantsMove || command.jump || command.swipe || command.grab || command.meow || command.sit || command.scratch;
-    this.idle = acting || jump.active ? 0 : this.idle + dt;
+    this.idle = acting || jump.active || this.eating > 0 ? 0 : this.idle + dt;
 
     // ---- in the air: nothing to decide but how to come out of it -------------------
     if (jump.active) {
@@ -211,7 +286,14 @@ export class CatController {
     const speed = Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
     const moveYaw = wantsMove ? Math.atan2(command.moveX, command.moveZ) : locomotion.yaw;
     let leaping = false;
-    if (pressed && speed > 1.4 && this.swipePhase === "none") {
+    if (this.spooked > 0 && (locomotion.atLedge || this.spookLeap) && this.swipePhase === "none") {
+      // Up on something with nowhere to run: off it goes, as soon as it has turned to face the drop.
+      if (Math.abs(angleDelta(locomotion.yaw, moveYaw)) < 1.1 && jump.plan(moveYaw, 0.2, this.aim, true) && this.aim.kind !== "hop") {
+        jump.begin(this.aim, 0.2);
+        this.spookLeap = false;
+        leaping = true;
+      }
+    } else if (pressed && speed > 1.4 && this.swipePhase === "none") {
       // At a run there is no stopping to think: go.
       if (jump.plan(locomotion.yaw, 0.2, this.aim)) {
         jump.begin(this.aim, 0.2);
@@ -298,6 +380,12 @@ export class CatController {
     wantSpeed *= upright;
     if (this.swipePhase !== "none" || this.dipTime >= 0) wantSpeed = Math.min(wantSpeed, 0.3);
     locomotion.desiredVelocity.set(Math.sin(wantYaw) * wantSpeed, 0, Math.cos(wantYaw) * wantSpeed);
+    if (this.push.lengthSq() > 1e-4) {
+      if (this.posture !== "stand") this.setPosture("stand");
+      locomotion.desiredVelocity.x += this.push.x * upright;
+      locomotion.desiredVelocity.z += this.push.z * upright;
+      this.push.set(0, 0, 0);
+    }
     locomotion.crouch = damp(locomotion.crouch, crouch, 9, dt);
 
     // ---- claws ------------------------------------------------------------------------
@@ -324,7 +412,7 @@ export class CatController {
     this.advanceSwipe(dt);
 
     // ---- the mouth --------------------------------------------------------------------
-    if (command.grab && this.dipTime < 0 && this.swipePhase === "none") {
+    if (command.grab && this.dipTime < 0 && this.swipePhase === "none" && this.eating <= 0) {
       if (this.carrying) this.drop();
       else {
         // Dip the head to whatever is in front and see what the teeth find.
@@ -338,9 +426,18 @@ export class CatController {
       }
     }
     let dip = 0;
+    if (this.eating > 0) {
+      if (wantsMove || command.jump || command.swipe || command.sit || this.posture !== "stand") this.eating = 0;
+      else {
+        this.eating -= dt;
+        this.eatClock += dt;
+        // Down in the bowl, bobbing as it crunches.
+        dip = smoothstep(0, 0.3, this.eatClock) * (0.86 + Math.sin(this.eatClock * 8.5) * 0.09) * smoothstep(0, 0.25, this.eating);
+      }
+    }
     if (this.dipTime >= 0) {
       this.dipTime += dt;
-      dip = Math.sin(Math.PI * clamp01(this.dipTime / 0.42));
+      dip = Math.max(dip, Math.sin(Math.PI * clamp01(this.dipTime / 0.42)));
       if (!this.bitten && this.dipTime >= 0.2) {
         this.bitten = true;
         if (this.senses.bite?.(this.mouth(va))) this.carrying = true;
@@ -363,6 +460,8 @@ export class CatController {
       this.lookPoint.copy(this.aim.point);
       this.lookPoint.y += 0.05;
       locomotion.lookAt = this.lookPoint;
+    } else if (this.eating > 0) {
+      locomotion.lookAt = this.eatPoint;
     } else if (this.dipTime >= 0) {
       locomotion.lookAt = this.dipPoint;
     } else if (this.swipePhase !== "none") {
@@ -402,6 +501,7 @@ export class CatController {
       if (t >= 1) this.meowTime = -1;
     }
     if (this.dipTime >= 0) open = Math.max(open, Math.sin(Math.PI * clamp01(this.dipTime / 0.3)) * 0.6);
+    if (this.eating > 0) open = Math.max(open, 0.12 + Math.max(0, Math.sin(this.eatClock * 17)) * 0.3);
     cat.mouthOpen = damp(cat.mouthOpen, open, 30, dt);
   }
 

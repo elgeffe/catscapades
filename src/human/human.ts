@@ -1,0 +1,814 @@
+import type RAPIER from "@dimforge/rapier3d-compat";
+import * as THREE from "three";
+import type { Posture } from "../cat/controller";
+import { angleDelta, clamp, clamp01, moveToward, Random } from "../core/math";
+import type { Physics } from "../physics/physics";
+import { inZone, type Level, type Station, type StationName } from "../world/level";
+import type { Prop, Props } from "../world/props";
+import { HumanBody, type Gesture } from "./human-body";
+import type { Expression, HumanModel } from "./human-model";
+import { Nav } from "./nav";
+
+/**
+ * The person who lives here.
+ *
+ * They have a day of their own: work at the desk, coffee, a sit down with a
+ * book, a look out of the window. They hear things, come to look, tidy up
+ * what they find out of place, and take a dim view of cats on worktops.
+ * Everything they know about the world comes through `HumanWorld`, and
+ * everything they do to it goes back the same way, so they can be run and
+ * tested without a renderer.
+ */
+
+export type HumanMood = "calm" | "curious" | "cross" | "alarmed" | "fond";
+/** Things that happen to them which the rest of the game may care about. */
+export type HumanMoment = "alarm" | "trip" | "shoo" | "scold" | "feed" | "tidy" | "dismay" | "doze" | "wake";
+export type Offence = "counter" | "table" | "desk" | "laptop" | "thief" | "sofa";
+
+export interface HumanWorld {
+  readonly physics: Physics;
+  readonly level: Level;
+  readonly props: Props;
+  /** What the cat has in its mouth. */
+  readonly carried: Prop | null;
+  bowlFull: boolean;
+  catCentre(out: THREE.Vector3): THREE.Vector3;
+  /** Height of whatever the cat is standing on. */
+  readonly catGround: number;
+  readonly catAirborne: boolean;
+  readonly catPosture: Posture;
+  startleCat(fromX: number, fromZ: number): void;
+  /** Shoulders the cat aside at this velocity for a moment. */
+  nudgeCat(x: number, z: number): void;
+  humanSays(text: string, mood: HumanMood): void;
+  humanMoment(moment: HumanMoment): void;
+}
+
+type Activity =
+  | { kind: "station"; name: StationName; stage: "go" | "settle" | "use" | "doze"; timer: number }
+  | { kind: "investigate"; point: THREE.Vector3; hurry: boolean; stage: "go" | "look"; timer: number }
+  | { kind: "shoo"; reason: Offence; stage: "chase" | "shoo" | "glare"; timer: number; replan: number; lost: number; done: boolean }
+  | { kind: "tidy"; prop: Prop; stage: "go" | "pick" | "carry" | "place"; timer: number }
+  | { kind: "feed"; stage: "go" | "pour"; timer: number };
+
+const PRIORITY: Record<Activity["kind"], number> = { station: 1, tidy: 2, feed: 3, investigate: 3, shoo: 5 };
+const WALK = 1.15;
+const HURRY = 2.3;
+/** The cat's own things: nobody minds where those end up. */
+const TOYS = new Set<string>(["toyMouse", "yarn", "paperBall"]);
+const ROUTINE: readonly StationName[] = ["desk", "coffee", "desk", "window", "sofa", "bookcase", "desk", "fridge", "wardrobe", "sofa"];
+const DURATION: Record<StationName, readonly [number, number]> = {
+  desk: [24, 38],
+  coffee: [6, 9],
+  sofa: [20, 28],
+  bookcase: [6, 9],
+  window: [6, 10],
+  fridge: [4, 6],
+  wardrobe: [6, 9],
+  bowl: [2, 3],
+};
+const USE: Record<StationName, Gesture> = {
+  desk: "type",
+  coffee: "work",
+  sofa: "read",
+  bookcase: "read",
+  window: "back",
+  fridge: "work",
+  wardrobe: "work",
+  bowl: "reach",
+};
+
+const LINES = {
+  counter: ["Off the worktop!", "Not on the counter.", "Down. Now."],
+  table: ["Not on the table!", "We eat off that.", "Off!"],
+  desk: ["I'm working here.", "Not the desk.", "Excuse me?"],
+  laptop: ["I was using that.", "Not the keyboard!"],
+  thief: ["Hey! That's mine!", "Give that back.", "Drop it!"],
+  sofa: ["Not the sofa!", "Claws off!", "You have a post for that."],
+  shoo: ["Psst!", "Shoo!", "Off you go."],
+  stay: ["And stay off.", "Thank you.", "Honestly."],
+  lost: ["Where did you go?", "Hmph.", "I know it was you."],
+  alarm: ["What was THAT?", "What now?!", "Oh no."],
+  hm: ["Hm?", "What was that?", "Hello?"],
+  nothing: ["Must be the wind.", "Hm. Nothing.", "Odd."],
+  dismay: ["Oh, come ON.", "That was a present.", "Not again."],
+  tidy: ["Honestly.", "Every single day.", "How did that get there?"],
+  feed: ["All right, all right.", "Hungry again?", "Dinner time, is it?"],
+  fed: ["There you go.", "Bon appetit.", "There. Happy?"],
+  trip: ["Whoa!", "CAT!", "Watch it!"],
+  hello: ["Hello, you.", "What do you want?", "Yes, I see you."],
+  doze: ["z z z"],
+  wake: ["Hm? What?", "I wasn't asleep."],
+  caught: ["I saw that.", "Really?", "You little..."],
+} as const;
+
+const va = new THREE.Vector3();
+const vb = new THREE.Vector3();
+const vc = new THREE.Vector3();
+const rotation = new THREE.Quaternion();
+const AXIS_Y = new THREE.Vector3(0, 1, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+
+export class Human {
+  readonly body: HumanBody;
+  readonly nav: Nav;
+  activity: Activity;
+  mood: HumanMood = "calm";
+  /** What they have in their hand. */
+  held: Prop | null = null;
+  /** Whether they can see the cat at the moment. */
+  seesCat = false;
+  dozing = false;
+  /** What they last said, for the heads-up display. */
+  speech: { text: string; until: number; mood: HumanMood } | null = null;
+  time = 0;
+
+  private readonly capsule: RAPIER.RigidBody;
+  private readonly random = new Random(4242);
+  private readonly path: THREE.Vector3[] = [];
+  private pathIndex = 0;
+  private pace = WALK;
+  private face: number | null = null;
+  private arrived = true;
+  private routineIndex = 0;
+  private senseTimer = 0;
+  private senseCursor = 0;
+  private readonly catPoint = new THREE.Vector3();
+  private readonly lastCatPoint = new THREE.Vector3();
+  private readonly noticed = new Set<Prop>();
+  private readonly ignored = new Set<Prop>();
+  private readonly breakages: { position: THREE.Vector3; seen: boolean }[] = [];
+  private scoldAfter = 0;
+  private speakAfter = 0;
+  private tripAfter = 0;
+  private feedAfter = 0;
+  private helloAfter = 0;
+  private lastScratch = -10;
+  private readonly meows: number[] = [];
+  private readonly glance = new THREE.Vector3();
+  private glanceTimer = 0;
+  private moodTimer = 0;
+  private placed = false;
+
+  constructor(private readonly world: HumanWorld, readonly model: HumanModel | null = null) {
+    this.body = new HumanBody(model ?? undefined);
+    this.nav = new Nav(world.level, world.physics);
+    this.capsule = world.physics.addKinematic({ type: "capsule", halfHeight: 0.55, radius: 0.2 }, "human");
+    // The day starts at the desk.
+    const desk = world.level.stations.desk;
+    this.body.place(desk.entry ?? desk.position, desk.yaw);
+    this.body.seat = this.seatOf(desk);
+    this.body.sitting = 1;
+    this.activity = { kind: "station", name: "desk", stage: "use", timer: 26 };
+    this.body.update(0);
+    this.moveCapsule();
+  }
+
+  get position(): THREE.Vector3 {
+    return this.body.position;
+  }
+
+  /** True while they are on their way to see what a noise was. */
+  get alarmed(): boolean {
+    return this.activity.kind === "investigate" && this.activity.hurry;
+  }
+
+  // ---- what reaches them from outside -------------------------------------------------------
+
+  /** A sound, somewhere in the flat. */
+  hear(position: THREE.Vector3, loudness: number, cause: "crash" | "thud" | "meow" | "scratch" | "landing"): void {
+    const here = this.body.position;
+    const distance = Math.hypot(position.x - here.x, position.z - here.z);
+    const perceived = (loudness * (this.room(position) === this.room(here) ? 1 : 0.75)) / (1 + distance * 0.12);
+    if (cause === "meow") {
+      this.heardMeow(position, perceived, distance);
+      return;
+    }
+    if (cause === "scratch") {
+      const sofa = this.world.level.zones.sofa;
+      const onSofa = position.x > sofa.min.x - 0.25 && position.x < sofa.max.x + 0.35 && position.z > sofa.min.z - 0.35 && position.z < sofa.max.z + 0.35;
+      if (!onSofa) return;
+      this.lastScratch = this.time;
+      if (perceived > 0.05 && this.time > this.scoldAfter) {
+        this.wake();
+        this.scold("sofa");
+      }
+      return;
+    }
+    if (perceived < 0.05) return;
+    this.wake();
+    if (perceived < 0.15) {
+      this.glanceAt(position, 1.6);
+      return;
+    }
+    const loud = perceived >= 0.4;
+    // If they can see who did it there is nothing to investigate.
+    this.world.catCentre(va);
+    if (this.seesCat && va.distanceTo(position) < 1.8 && this.activity.kind !== "shoo") {
+      this.glanceAt(position, 1.2);
+      this.say(LINES.caught, "cross");
+      this.setMood("cross", 3);
+      return;
+    }
+    if (loud) {
+      this.say(LINES.alarm, "alarmed", true);
+      this.setMood("alarmed", 2.5);
+      this.world.humanMoment("alarm");
+    } else {
+      this.say(LINES.hm, "curious");
+      this.setMood("curious", 2.5);
+    }
+    this.glanceAt(position, 1.5);
+    const current = this.activity;
+    if (current.kind === "investigate") {
+      // Something else has gone: go and look at the latest.
+      if (loud || !current.hurry) {
+        current.point.copy(position);
+        current.hurry ||= loud;
+        current.stage = "go";
+        this.plan(position, 1.3, loud ? HURRY : WALK);
+      }
+      return;
+    }
+    this.begin({ kind: "investigate", point: position.clone(), hurry: loud, stage: "go", timer: 0 }, loud ? 4 : 3);
+  }
+
+  /** Something has smashed. */
+  sawShatter(prop: Prop): void {
+    this.breakages.push({ position: prop.position.clone(), seen: false });
+    if (this.breakages.length > 12) this.breakages.shift();
+    this.noticed.delete(prop);
+    if (this.held === prop) this.held = null;
+  }
+
+  private heardMeow(position: THREE.Vector3, perceived: number, distance: number): void {
+    if (perceived < 0.04) return;
+    this.wake();
+    this.glanceAt(position, 1.8);
+    this.meows.push(this.time);
+    while (this.meows.length > 0 && this.time - (this.meows[0] as number) > 9) this.meows.shift();
+    const bowl = this.world.level.bowl;
+    const byBowl = Math.hypot(position.x - bowl.x, position.z - bowl.z) < 1.6;
+    const wanted = byBowl ? 2 : 3;
+    if (this.meows.length >= wanted && !this.world.bowlFull && this.time > this.feedAfter && PRIORITY[this.activity.kind] < 3) {
+      this.feedAfter = this.time + 45;
+      this.meows.length = 0;
+      this.say(LINES.feed, "fond", true);
+      this.setMood("fond", 4);
+      this.begin({ kind: "feed", stage: "go", timer: 0 }, 3);
+      return;
+    }
+    if (distance < 3.2 && this.time > this.helloAfter && this.activity.kind === "station") {
+      this.helloAfter = this.time + 12;
+      this.say(LINES.hello, "fond");
+      this.setMood("fond", 2.5);
+    }
+  }
+
+  // ---- every step ---------------------------------------------------------------------------
+
+  update(dt: number): void {
+    this.time += dt;
+    this.senseTimer -= dt;
+    if (this.senseTimer <= 0) {
+      this.senseTimer = 0.2;
+      this.sense();
+    }
+    this.think(dt);
+    this.move(dt);
+    this.underfoot();
+    this.look(dt);
+    if (this.moodTimer > 0) {
+      this.moodTimer -= dt;
+      if (this.moodTimer <= 0) this.mood = "calm";
+    }
+    this.body.update(dt);
+    if (this.model) {
+      this.model.setExpression(this.expression());
+      this.model.update(dt);
+    }
+    this.carry();
+    this.moveCapsule();
+    if (this.speech && this.time > this.speech.until) this.speech = null;
+  }
+
+  private expression(): Expression {
+    if (this.dozing) return "sleepy";
+    switch (this.mood) {
+      case "cross":
+        return "cross";
+      case "alarmed":
+        return "surprised";
+      case "fond":
+        return "pleased";
+      default:
+        return "neutral";
+    }
+  }
+
+  private setMood(mood: HumanMood, seconds: number): void {
+    this.mood = mood;
+    this.moodTimer = seconds;
+  }
+
+  private say(lines: readonly string[], mood: HumanMood, force = false): void {
+    if (!force && this.time < this.speakAfter) return;
+    const text = this.random.pick(lines);
+    this.speakAfter = this.time + 2.2;
+    this.speech = { text, until: this.time + 1.7 + text.length * 0.05, mood };
+    this.world.humanSays(text, mood);
+  }
+
+  private glanceAt(point: THREE.Vector3, seconds: number): void {
+    this.glance.copy(point);
+    this.glanceTimer = seconds;
+  }
+
+  private wake(): void {
+    if (!this.dozing) return;
+    this.dozing = false;
+    this.say(LINES.wake, "curious", true);
+    this.world.humanMoment("wake");
+    if (this.activity.kind === "station" && this.activity.stage === "doze") {
+      this.activity.stage = "use";
+      this.activity.timer = Math.min(this.activity.timer, 4);
+    }
+  }
+
+  private room(point: THREE.Vector3): number {
+    if (point.x < 2.4) return 0;
+    return point.z > 0.6 ? 1 : 2;
+  }
+
+  // ---- senses -------------------------------------------------------------------------------
+
+  /** True if `point` is in front of their eyes with nothing solid in the way. */
+  private sees(point: THREE.Vector3, range = 9): boolean {
+    if (this.dozing) return false;
+    const eyes = this.body.eyes(va);
+    const to = vb.subVectors(point, eyes);
+    const distance = to.length();
+    if (distance > range) return false;
+    if (distance < 0.5) return true;
+    to.multiplyScalar(1 / distance);
+    const gaze = vc.copy(AXIS_Z).applyQuaternion(this.body.rig.headRotation);
+    if (gaze.dot(to) < 0.36) return false;
+    return this.world.physics.raycast(eyes, to, distance, "solid") >= distance - 0.14;
+  }
+
+  private sense(): void {
+    const world = this.world;
+    world.catCentre(this.catPoint);
+    this.seesCat = this.sees(this.catPoint);
+    if (this.seesCat) this.lastCatPoint.copy(this.catPoint);
+
+    // Things that are not where they belong.
+    const props = world.props.all;
+    for (let checked = 0; checked < 14 && props.length > 0; checked += 1) {
+      this.senseCursor = (this.senseCursor + 1) % props.length;
+      const prop = props[this.senseCursor] as Prop;
+      if (prop.broken || prop.held || this.noticed.has(prop) || this.ignored.has(prop) || TOYS.has(prop.kind)) continue;
+      if (!prop.fallen && prop.position.distanceToSquared(prop.home) < 0.45 * 0.45) continue;
+      if (prop.velocity.lengthSq() > 0.01) continue;
+      if (this.sees(prop.position, 6.5)) this.noticed.add(prop);
+    }
+    for (const spot of this.breakages) {
+      if (spot.seen || !this.sees(spot.position, 7)) continue;
+      spot.seen = true;
+      this.say(LINES.dismay, "cross", true);
+      this.setMood("cross", 4);
+      this.glanceAt(spot.position, 2);
+      world.humanMoment("dismay");
+    }
+    if (this.seesCat && this.time > this.scoldAfter) {
+      const offence = this.offence();
+      if (offence) this.scold(offence);
+    }
+  }
+
+  /** What, if anything, the cat is doing wrong where they can see it. */
+  private offence(): Offence | null {
+    const world = this.world;
+    if (world.carried && !TOYS.has(world.carried.kind)) return "thief";
+    if (world.catAirborne) return null;
+    const zones = world.level.zones;
+    const point = this.catPoint;
+    if (inZone(zones.laptop, point)) return "laptop";
+    if (inZone(zones.kitchenTops, point)) return "counter";
+    if (inZone(zones.diningTable, point)) return "table";
+    if (inZone(zones.desk, point)) return "desk";
+    return null;
+  }
+
+  private scold(offence: Offence): void {
+    if (this.activity.kind === "shoo") {
+      this.activity.reason = offence;
+      return;
+    }
+    this.say(LINES[offence], "cross", true);
+    this.setMood("cross", 6);
+    this.world.humanMoment("scold");
+    this.begin({ kind: "shoo", reason: offence, stage: "chase", timer: 0, replan: 0, lost: 0, done: false }, 5);
+  }
+
+  // ---- deciding -----------------------------------------------------------------------------
+
+  /** Takes up `next` if it matters more than what they are doing. */
+  private begin(next: Activity, priority: number): boolean {
+    if (priority <= PRIORITY[this.activity.kind] && !(this.activity.kind === "investigate" && next.kind === "investigate")) return false;
+    this.start(next);
+    return true;
+  }
+
+  private start(next: Activity): void {
+    // Whatever they were doing, they stop: up out of the chair, hands free.
+    this.body.seat = null;
+    this.body.crouch = 0;
+    this.body.gesture = this.held ? "hold" : "swing";
+    this.dozing = false;
+    this.face = null;
+    this.path.length = 0;
+    this.pathIndex = 0;
+    this.arrived = true;
+    this.activity = next;
+    const here = this.body.position;
+    switch (next.kind) {
+      case "station": {
+        const station = this.world.level.stations[next.name];
+        this.nav.routeVia(here.x, here.z, station.node, station.entry ?? station.position, this.path);
+        this.go(WALK);
+        break;
+      }
+      case "investigate":
+        this.plan(next.point, 1.3, next.hurry ? HURRY : WALK);
+        break;
+      case "feed": {
+        const station = this.world.level.stations.bowl;
+        this.nav.routeVia(here.x, here.z, station.node, station.position, this.path);
+        this.go(WALK);
+        break;
+      }
+      case "tidy":
+        if (!this.plan(next.prop.position, 0.75, WALK)) {
+          this.ignored.add(next.prop);
+          this.noticed.delete(next.prop);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  private plan(target: THREE.Vector3, within: number, pace: number): boolean {
+    const here = this.body.position;
+    const reached = this.nav.route(here.x, here.z, target, within, this.path);
+    this.go(pace);
+    return reached;
+  }
+
+  private go(pace: number): void {
+    this.pathIndex = 0;
+    this.pace = pace;
+    this.arrived = this.path.length === 0;
+    this.face = null;
+  }
+
+  /** Picks the next thing to do once the present one is over. */
+  private finish(): void {
+    this.body.gesture = this.held ? "hold" : "swing";
+    this.body.crouch = 0;
+    for (const prop of this.noticed) {
+      if (prop.broken || prop.held) {
+        this.noticed.delete(prop);
+        continue;
+      }
+      this.start({ kind: "tidy", prop, stage: "go", timer: 0 });
+      if (this.noticed.has(prop)) return;
+    }
+    this.start({ kind: "station", name: ROUTINE[this.routineIndex % ROUTINE.length] as StationName, stage: "go", timer: 0 });
+  }
+
+  private seatOf(station: Station): { position: THREE.Vector3; yaw: number } {
+    return {
+      position: new THREE.Vector3(station.position.x - Math.sin(station.yaw) * 0.24, station.seat ?? 0.45, station.position.z - Math.cos(station.yaw) * 0.24),
+      yaw: station.yaw,
+    };
+  }
+
+  private think(dt: number): void {
+    const activity = this.activity;
+    const body = this.body;
+    const world = this.world;
+    switch (activity.kind) {
+      case "station": {
+        const station = world.level.stations[activity.name];
+        if (activity.stage === "go") {
+          if (!this.arrived) break;
+          this.face = station.yaw;
+          if (Math.abs(angleDelta(body.yaw, station.yaw)) > 0.2) break;
+          const [low, high] = DURATION[activity.name];
+          activity.timer = this.random.range(low, high);
+          if (station.pose === "sit") {
+            body.seat = this.seatOf(station);
+            activity.stage = "settle";
+          } else {
+            activity.stage = "use";
+          }
+        } else if (activity.stage === "settle") {
+          if (body.sitting > 0.94) activity.stage = "use";
+        } else {
+          const dozing = activity.stage === "doze";
+          body.gesture = dozing ? "lap" : USE[activity.name];
+          if (station.focus) body.reach.copy(station.focus);
+          activity.timer -= dt;
+          if (activity.name === "sofa" && !dozing && activity.timer < 14) {
+            // A page or two and the book wins.
+            activity.stage = "doze";
+            this.dozing = true;
+            world.humanMoment("doze");
+          }
+          if (dozing && this.time > this.speakAfter + 2.5) this.say(LINES.doze, "calm");
+          if (activity.timer <= 0) {
+            this.routineIndex += 1;
+            this.finish();
+          }
+        }
+        break;
+      }
+      case "investigate": {
+        if (activity.stage === "go") {
+          this.glanceAt(activity.point, 0.3);
+          if (!this.arrived) break;
+          activity.stage = "look";
+          activity.timer = activity.hurry ? 2.6 : 2;
+          this.face = Math.atan2(activity.point.x - body.position.x, activity.point.z - body.position.z);
+          body.gesture = "hips";
+        } else {
+          this.glanceAt(activity.point, 0.3);
+          activity.timer -= dt;
+          if (activity.timer <= 0) {
+            if (this.noticed.size === 0 && !this.breakages.some((spot) => spot.seen)) this.say(LINES.nothing, "calm");
+            this.finish();
+          }
+        }
+        break;
+      }
+      case "shoo": {
+        const target = this.seesCat ? this.catPoint : this.lastCatPoint;
+        const distance = Math.hypot(target.x - body.position.x, target.z - body.position.z);
+        activity.timer += dt;
+        if (activity.stage === "chase") {
+          activity.lost = this.seesCat ? 0 : activity.lost + dt;
+          const still = this.offence() !== null || (activity.reason === "sofa" && this.time - this.lastScratch < 1.5);
+          if (activity.lost > 3.2 || activity.timer > 16) {
+            this.say(LINES.lost, "cross");
+            this.scoldAfter = this.time + 2;
+            this.finish();
+            break;
+          }
+          if (this.seesCat && !still && activity.timer > 0.7) {
+            // It has thought better of it.
+            this.say(LINES.stay, "cross");
+            activity.stage = "glare";
+            activity.timer = 1.2;
+            this.path.length = 0;
+            this.arrived = true;
+            break;
+          }
+          // Close enough to flap at, or as close as they are going to get.
+          if (this.seesCat && (distance < 1.3 || (this.arrived && activity.timer > 0.5 && distance < 3.4))) {
+            activity.stage = "shoo";
+            activity.timer = 0;
+            this.path.length = 0;
+            this.arrived = true;
+            break;
+          }
+          activity.replan -= dt;
+          if (activity.replan <= 0) {
+            activity.replan = 0.45;
+            this.plan(target, 0.95, HURRY);
+          }
+        } else if (activity.stage === "shoo") {
+          this.face = Math.atan2(target.x - body.position.x, target.z - body.position.z);
+          body.gesture = "shoo";
+          if (activity.timer > 0.32 && !activity.done) {
+            activity.done = true;
+            this.say(LINES.shoo, "cross", true);
+            world.startleCat(body.position.x, body.position.z);
+            world.humanMoment("shoo");
+          }
+          if (activity.timer > 0.95) {
+            activity.stage = "glare";
+            activity.timer = 1.3;
+          }
+        } else {
+          this.face = Math.atan2(target.x - body.position.x, target.z - body.position.z);
+          body.gesture = "hips";
+          activity.timer -= dt;
+          if (activity.timer <= 0) {
+            this.scoldAfter = this.time + 1.5;
+            this.finish();
+          }
+        }
+        break;
+      }
+      case "tidy": {
+        const prop = activity.prop;
+        if (prop.broken || (prop.held && this.held !== prop)) {
+          this.noticed.delete(prop);
+          this.finish();
+          break;
+        }
+        if (activity.stage === "go") {
+          if (!this.arrived) break;
+          if (Math.hypot(prop.position.x - body.position.x, prop.position.z - body.position.z) > 1.15) {
+            // Out of reach after all (under something, or it has rolled off).
+            this.ignored.add(prop);
+            this.noticed.delete(prop);
+            this.finish();
+            break;
+          }
+          activity.stage = "pick";
+          activity.timer = 0;
+        } else if (activity.stage === "pick") {
+          this.face = Math.atan2(prop.position.x - body.position.x, prop.position.z - body.position.z);
+          body.crouch = prop.position.y - body.position.y < 0.5 ? 1 : 0;
+          body.gesture = "reach";
+          body.reach.copy(prop.position);
+          activity.timer += dt;
+          if (activity.timer > 0.8) {
+            world.props.hold(prop);
+            this.held = prop;
+            body.crouch = 0;
+            body.gesture = "hold";
+            this.say(LINES.tidy, "cross");
+            this.plan(prop.home, 0.85, WALK);
+            activity.stage = "carry";
+          }
+        } else if (activity.stage === "carry") {
+          if (!this.arrived) break;
+          activity.stage = "place";
+          activity.timer = 0;
+        } else {
+          this.face = Math.atan2(prop.home.x - body.position.x, prop.home.z - body.position.z);
+          body.crouch = prop.home.y - body.position.y < 0.5 ? 1 : 0;
+          body.gesture = "reach";
+          body.reach.copy(prop.home);
+          activity.timer += dt;
+          if (activity.timer > 0.7) {
+            this.held = null;
+            world.props.release(prop, va.set(0, 0, 0));
+            world.props.place(prop, prop.home, prop.homeYaw);
+            prop.fallen = false;
+            this.noticed.delete(prop);
+            world.humanMoment("tidy");
+            this.finish();
+          }
+        }
+        break;
+      }
+      case "feed": {
+        const station = world.level.stations.bowl;
+        if (activity.stage === "go") {
+          if (!this.arrived) break;
+          this.face = station.yaw;
+          if (Math.abs(angleDelta(body.yaw, station.yaw)) > 0.25) break;
+          activity.stage = "pour";
+          activity.timer = 0;
+        } else {
+          body.crouch = 1;
+          body.gesture = "reach";
+          body.reach.copy(world.level.bowl);
+          body.reach.y += 0.12;
+          activity.timer += dt;
+          if (activity.timer > 1.5 && !world.bowlFull) {
+            world.bowlFull = true;
+            world.humanMoment("feed");
+            this.say(LINES.fed, "fond", true);
+            this.setMood("fond", 4);
+          }
+          if (activity.timer > 2.4) this.finish();
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // ---- moving -------------------------------------------------------------------------------
+
+  private move(dt: number): void {
+    const body = this.body;
+    const here = body.position;
+    // No walking until they are up out of the chair and off their haunches.
+    const ready = body.sitting < 0.12 && body.crouching < 0.25 && body.stumble < 0.5;
+    const target = this.path[this.pathIndex];
+    let wanted = 0;
+    if (target && ready) {
+      const dx = target.x - here.x;
+      const dz = target.z - here.z;
+      const distance = Math.hypot(dx, dz);
+      const last = this.pathIndex === this.path.length - 1;
+      if (distance < (last ? 0.07 : 0.3)) {
+        this.pathIndex += 1;
+        if (this.pathIndex >= this.path.length) {
+          this.path.length = 0;
+          this.arrived = true;
+        }
+      } else {
+        const heading = Math.atan2(dx, dz);
+        const off = angleDelta(body.yaw, heading);
+        const rate = (this.pace > WALK ? 5.2 : 3.8) * dt;
+        body.yaw += clamp(off, -rate, rate);
+        // Slow right down to turn, and into the last step.
+        wanted = this.pace * clamp01(1.25 - Math.abs(off) / 1.1) * (last ? clamp(distance / 0.6, 0.22, 1) : 1);
+      }
+    } else if (!target && this.face !== null && ready) {
+      const off = angleDelta(body.yaw, this.face);
+      const rate = 3.6 * dt;
+      body.yaw += clamp(off, -rate, rate);
+    }
+    body.speed = moveToward(body.speed, wanted, (wanted > body.speed ? 3.2 : 6) * dt);
+    here.x += Math.sin(body.yaw) * body.speed * dt;
+    here.z += Math.cos(body.yaw) * body.speed * dt;
+  }
+
+  /** Cats get under feet. */
+  private underfoot(): void {
+    const world = this.world;
+    const body = this.body;
+    const here = body.position;
+    if (world.catAirborne || Math.abs(world.catGround - here.y) > 0.22 || body.sitting > 0.3) return;
+    const cat = world.catCentre(va);
+    const dx = cat.x - here.x;
+    const dz = cat.z - here.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance < 0.4) {
+      // Legs have right of way.
+      const scale = 1.5 / Math.max(distance, 0.05);
+      world.nudgeCat(dx * scale, dz * scale);
+    }
+    if (body.speed < 0.75 || this.time < this.tripAfter) return;
+    const ax = here.x + Math.sin(body.yaw) * 0.34;
+    const az = here.z + Math.cos(body.yaw) * 0.34;
+    if (Math.hypot(cat.x - ax, cat.z - az) > 0.3) return;
+    this.tripAfter = this.time + 6;
+    body.stumble = 1;
+    body.speed *= 0.2;
+    this.say(LINES.trip, "alarmed", true);
+    this.setMood("alarmed", 2);
+    world.humanMoment("trip");
+    const prop = this.held;
+    if (prop) {
+      // Whatever was in hand goes flying.
+      this.held = null;
+      world.props.release(prop, vb.set(Math.sin(body.yaw) * 1.6, 1.2, Math.cos(body.yaw) * 1.6));
+      this.noticed.add(prop);
+      if (this.activity.kind === "tidy") this.finish();
+    }
+  }
+
+  private look(dt: number): void {
+    const body = this.body;
+    if (this.glanceTimer > 0) {
+      this.glanceTimer -= dt;
+      body.lookAt = this.glance;
+      return;
+    }
+    const close = Math.hypot(this.catPoint.x - body.position.x, this.catPoint.z - body.position.z) < 2.4;
+    if (this.seesCat && (this.mood === "cross" || this.mood === "fond" || this.activity.kind === "shoo" || (close && this.activity.kind !== "station"))) {
+      body.lookAt = this.catPoint;
+      return;
+    }
+    const activity = this.activity;
+    if (activity.kind === "station" && activity.stage === "use") {
+      const focus = this.world.level.stations[activity.name].focus;
+      body.lookAt = focus && activity.name !== "sofa" ? focus : null;
+      return;
+    }
+    body.lookAt = null;
+  }
+
+  private carry(): void {
+    const prop = this.held;
+    if (!prop) return;
+    if (prop.broken) {
+      this.held = null;
+      return;
+    }
+    const palm = this.body.palm("R", va);
+    rotation.setFromAxisAngle(AXIS_Y, this.body.yaw);
+    palm.y += prop.spec.radius * 0.3;
+    this.world.props.carry(prop, palm, rotation);
+  }
+
+  private moveCapsule(): void {
+    const body = this.body;
+    const pelvis = body.rig.pose.pelvis;
+    va.set(pelvis.x, body.position.y + 0.76, pelvis.z);
+    if (this.placed) this.capsule.setNextKinematicTranslation(va);
+    else this.capsule.setTranslation(va, true);
+    this.placed = true;
+  }
+}

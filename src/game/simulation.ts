@@ -5,6 +5,8 @@ import type { CatModel } from "../cat/cat-model";
 import { CatController, type CatCommand, type Posture } from "../cat/controller";
 import type { Foot } from "../cat/locomotion";
 import { clamp } from "../core/math";
+import { Human, type HumanMoment, type HumanMood, type HumanWorld } from "../human/human";
+import type { HumanModel } from "../human/human-model";
 import { Physics } from "../physics/physics";
 import { buildLevel, type Level } from "../world/level";
 import { Props, type Prop } from "../world/props";
@@ -39,6 +41,14 @@ export interface SimulationEvents {
   posture?(posture: Posture): void;
   /** Anything a person in the flat could hear. Loudness 0..1. */
   noise?(position: THREE.Vector3, loudness: number, cause: NoiseCause): void;
+  /** The cat has had a fright and is bolting. */
+  startle?(): void;
+  /** The cat has its head in a full bowl. */
+  eat?(): void;
+  /** The person said something. */
+  says?(text: string, mood: HumanMood): void;
+  /** Something happened to the person: they tripped, they came running, they filled the bowl... */
+  moment?(moment: HumanMoment): void;
 }
 
 export type NoiseCause = "crash" | "thud" | "meow" | "scratch" | "landing";
@@ -48,6 +58,10 @@ export interface SimulationOptions {
   readonly visual?: boolean;
   /** The cat to show; leave out to run without one. */
   readonly model?: CatModel;
+  /** The person to show; leave out to run them unseen. */
+  readonly humanModel?: HumanModel;
+  /** False leaves the flat to the cat alone. */
+  readonly human?: boolean;
 }
 
 const va = new THREE.Vector3();
@@ -56,7 +70,7 @@ const vc = new THREE.Vector3();
 const qa = new THREE.Quaternion();
 const forward = new THREE.Vector3();
 
-export class Simulation {
+export class Simulation implements HumanWorld {
   static async create(options: SimulationOptions = {}): Promise<Simulation> {
     const physics = await Physics.create();
     return new Simulation(physics, options);
@@ -71,6 +85,10 @@ export class Simulation {
   carried: Prop | null = null;
   /** What a paw or the mouth would go for if asked now. */
   focus: Prop | null = null;
+  /** The person who lives here, unless the flat was built without one. */
+  readonly human: Human | null;
+  /** How much is left in the food bowl, 0..1. */
+  kibble = 0;
   time = 0;
   private readonly listeners: SimulationEvents[] = [];
   private readonly pawPrevious = new THREE.Vector3();
@@ -112,6 +130,7 @@ export class Simulation {
         this.noise(point, 0.22, "scratch");
       },
       onPosture: (posture) => this.emit("posture", posture),
+      onStartle: () => this.emit("startle"),
     });
     this.body = new CatBody(physics, this.cat);
     this.props.listener = {
@@ -122,11 +141,13 @@ export class Simulation {
       },
       onShatter: (prop) => {
         this.emit("shatter", prop);
+        this.human?.sawShatter(prop);
         this.noise(prop.position, 1, "crash");
       },
       onSpill: (prop, where) => this.emit("spill", prop, where),
       onFall: (prop, drop) => this.emit("fall", prop, drop),
     };
+    this.human = options.human === false ? null : new Human(this, options.humanModel ?? null);
   }
 
   /** Adds someone to tell about what happens. */
@@ -144,6 +165,50 @@ export class Simulation {
   /** Reports a sound made at `position`. */
   noise(position: THREE.Vector3, loudness: number, cause: NoiseCause): void {
     this.emit("noise", position, loudness, cause);
+    this.human?.hear(position, loudness, cause);
+  }
+
+  // ---- what the person can see of the world, and do to it ----------------------------------
+
+  get bowlFull(): boolean {
+    return this.kibble > 0.02;
+  }
+
+  set bowlFull(full: boolean) {
+    this.kibble = full ? 1 : 0;
+  }
+
+  catCentre(out: THREE.Vector3): THREE.Vector3 {
+    const locomotion = this.cat.locomotion;
+    return out.copy(locomotion.chest).add(locomotion.pelvis).multiplyScalar(0.5);
+  }
+
+  get catGround(): number {
+    return this.cat.locomotion.frontPoint.y;
+  }
+
+  get catAirborne(): boolean {
+    return this.controller.jump.airborne;
+  }
+
+  get catPosture(): Posture {
+    return this.controller.posture;
+  }
+
+  startleCat(fromX: number, fromZ: number): void {
+    this.controller.startle(fromX, fromZ);
+  }
+
+  nudgeCat(x: number, z: number): void {
+    this.controller.push.set(x, 0, z);
+  }
+
+  humanSays(text: string, mood: HumanMood): void {
+    this.emit("says", text, mood);
+  }
+
+  humanMoment(moment: HumanMoment): void {
+    this.emit("moment", moment);
   }
 
   /** Puts the cat somewhere else, at rest. */
@@ -162,6 +227,8 @@ export class Simulation {
     this.updateStrike(dt);
     this.body.update(null, controller.jump.airborne);
     this.updateCarry();
+    if (controller.eating > 0) this.kibble = Math.max(0, this.kibble - dt / 3.4);
+    this.human?.update(dt);
     this.physics.step(dt);
     this.props.update(dt);
     for (const [prop, left] of this.loose) {
@@ -290,6 +357,13 @@ export class Simulation {
 
   private bite(mouth: THREE.Vector3): boolean {
     if (this.carried) return false;
+    const bowl = this.level.bowl;
+    if (this.bowlFull && Math.hypot(mouth.x - bowl.x, mouth.z - bowl.z) < 0.2 && Math.abs(mouth.y - bowl.y) < 0.25) {
+      // Dinner comes before theft.
+      this.controller.eat(bowl, this.kibble * 3.4);
+      this.emit("eat");
+      return false;
+    }
     const carriable = (prop: Prop): boolean => prop.spec.carry !== undefined;
     let prop = this.focus && carriable(this.focus) && this.focus.position.distanceTo(mouth) < 0.24 + this.focus.spec.radius ? this.focus : null;
     prop ??= this.props.nearest(mouth, 0.17, carriable);

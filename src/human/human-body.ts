@@ -1,0 +1,373 @@
+import * as THREE from "three";
+import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from "../core/math";
+import { CreatureSkeleton } from "../creature/creature-skeleton";
+import { buildHumanAnatomy, SIDES, type HumanAnatomy, type Side } from "./human-anatomy";
+import type { HumanModel } from "./human-model";
+import { HumanPose, HumanRig } from "./human-rig";
+
+/**
+ * How the human moves: walking, standing about, sitting, crouching and what
+ * the hands are doing. It knows nothing about the flat or the cat; the brain
+ * (human.ts) tells it where to be and what to act out.
+ */
+
+/** What the hands are doing. */
+export type Gesture =
+  | "swing" // hanging, swinging with the walk
+  | "hips" // hands on hips
+  | "up" // thrown up in alarm
+  | "shoo" // flapping at something low down
+  | "dismay" // hands to the head
+  | "back" // clasped behind the back
+  | "read" // holding something up to look at
+  | "work" // busy at a worktop
+  | "type" // both hands at `reach`
+  | "reach" // right hand to `reach`
+  | "hold" // right hand carrying something
+  | "lap" // resting on the knees
+  | "flail"; // windmilling
+
+export interface Seat {
+  /** Where the hips go: x, z, and the height of the seat. */
+  readonly position: THREE.Vector3;
+  readonly yaw: number;
+}
+
+const TAU = Math.PI * 2;
+/** How the ankle moves as the foot rocks over the heel at the start of a step and the toes at the end, metres. */
+const HEEL_BACK = 0.024;
+const HEEL_UP = 0.019;
+const TOE_FORWARD = 0.067;
+const TOE_UP = 0.055;
+const va = new THREE.Vector3();
+const vb = new THREE.Vector3();
+const forward = new THREE.Vector3();
+const left = new THREE.Vector3();
+
+export class HumanBody {
+  readonly anatomy: HumanAnatomy;
+  readonly skeleton: CreatureSkeleton;
+  readonly rig: HumanRig;
+  /** Where their feet are. */
+  readonly position = new THREE.Vector3();
+  yaw = 0;
+  /** Forward speed, m/s. Whoever steers sets this and moves `position`. */
+  speed = 0;
+  /** Sit here; null to stand. */
+  seat: Seat | null = null;
+  /** 0 standing .. 1 squatting on the heels. */
+  crouch = 0;
+  gesture: Gesture = "swing";
+  /** The point `type` and `reach` go for, in the world. */
+  readonly reach = new THREE.Vector3();
+  /** Something to look at, or null to look where they are going. */
+  lookAt: THREE.Vector3 | null = null;
+  /** Set to 1 to trip; it wears off by itself. */
+  stumble = 0;
+  /** Seconds alive. */
+  time = 0;
+  /** 0 standing .. 1 seated. */
+  sitting = 0;
+  /** 0 .. 1 as `crouch` is reached. */
+  crouching = 0;
+
+  private phase = 0;
+  private previousYaw = 0;
+  private turning = 0;
+  private readonly lastSeat = { position: new THREE.Vector3(), yaw: 0 };
+  private readonly walk = new HumanPose();
+  private readonly sit = new HumanPose();
+  private readonly squat = new HumanPose();
+  /** Where each wrist is being held, relative to the shoulders. */
+  private readonly hand: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(0.235, -0.5, 0), R: new THREE.Vector3(-0.235, -0.5, 0) };
+  private elbowOut = 0.3;
+  private headYaw = 0;
+  private headPitch = 0;
+  private readonly shoulderDrop: number;
+
+  constructor(model?: HumanModel) {
+    this.anatomy = model ? model.anatomy : buildHumanAnatomy();
+    this.skeleton = model ? model.skeleton : new CreatureSkeleton(this.anatomy);
+    this.rig = new HumanRig(this.skeleton, this.anatomy);
+    const marks = this.anatomy.landmarks;
+    this.shoulderDrop = marks.shoulder.L[1] - marks.pelvis[1];
+    this.update(0);
+  }
+
+  /** Puts them somewhere, standing. */
+  place(position: THREE.Vector3, yaw: number): void {
+    this.position.copy(position);
+    this.yaw = yaw;
+    this.previousYaw = yaw;
+    this.speed = 0;
+    this.seat = null;
+    this.sitting = 0;
+    this.crouching = 0;
+    this.update(0);
+  }
+
+  /** The palm of a hand, in the world. */
+  palm(side: Side, out: THREE.Vector3): THREE.Vector3 {
+    const marks = this.anatomy.landmarks;
+    out.set(marks.palm[side][0] - marks.wrist[side][0], marks.palm[side][1] - marks.wrist[side][1], marks.palm[side][2] - marks.wrist[side][2]);
+    return out.applyQuaternion(this.rig.handRotation[side]).add(this.rig.wrist[side]);
+  }
+
+  /** Between the eyes, in the world. */
+  eyes(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(0, 0.095, 0.09).applyQuaternion(this.rig.headRotation).add(this.rig.headPosition);
+  }
+
+  /** Just above the head, for a speech bubble. */
+  crown(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(0, 0.34, 0).add(this.rig.headPosition);
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    const marks = this.anatomy.landmarks;
+    const speed = Math.abs(this.speed);
+    const moving = smoothstep(0.05, 0.55, speed);
+    const hurry = smoothstep(1.3, 2.4, speed);
+    const stride = clamp(0.5 + 0.5 * speed, 0.6, 1.7);
+    const turnRate = dt > 0 ? angleDelta(this.previousYaw, this.yaw) / dt : 0;
+    this.previousYaw = this.yaw;
+    // Shuffle the feet round when turning on the spot.
+    this.turning = damp(this.turning, moving < 0.2 && this.sitting < 0.1 ? clamp01(Math.abs(turnRate) / 1.5) : 0, 8, dt);
+    this.phase = (this.phase + (speed * dt) / stride + this.turning * dt * 1.5) % 1;
+    this.sitting = damp(this.sitting, this.seat ? 1 : 0, this.seat ? 3.4 : 4.2, dt);
+    if (this.seat) {
+      this.lastSeat.position.copy(this.seat.position);
+      this.lastSeat.yaw = this.seat.yaw;
+    }
+    this.crouching = damp(this.crouching, this.crouch, 5, dt);
+    this.stumble = Math.max(0, this.stumble - dt * 1.3);
+
+    forward.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    left.set(forward.z, 0, -forward.x);
+
+    // ---- on their feet ----------------------------------------------------------------
+    const walk = this.walk;
+    const phase = this.phase;
+    const duty = lerp(0.62, 0.48, hurry);
+    const half = (stride * duty) / 2;
+    const sway = Math.sin(TAU * (phase - 0.06));
+    const idleShift = Math.sin(this.time * 0.55) * 0.012 * (1 - moving);
+    const bounce = Math.cos(TAU * 2 * (phase - 0.31));
+    // A straight leg is only so long: the hips must sink at each heel strike by what the stride demands.
+    const legLength = marks.thigh + marks.shin;
+    const strike = Math.max(0, half - HEEL_BACK);
+    const sink = Math.max(0, legLength - Math.sqrt(Math.max(0.05, legLength * legLength - strike * strike)) - HEEL_UP) + 0.006;
+    walk.yaw = this.yaw + sway * 0.07 * moving;
+    walk.pelvis.copy(this.position);
+    walk.pelvis.y += marks.standing - 0.005 - moving * (sink * (1 - bounce) * 0.5 + hurry * 0.02);
+    walk.pelvis.addScaledVector(left, sway * 0.02 * moving + idleShift);
+    walk.pitch = 0.015 + 0.03 * moving + hurry * 0.1;
+    walk.roll = sway * 0.035 * moving;
+    walk.twist = -sway * 0.16 * moving;
+    walk.bend = 0.03 + Math.sin(this.time * 1.3) * 0.008 + hurry * 0.08;
+    walk.side = -sway * 0.02 * moving - idleShift * 1.2;
+    for (const s of SIDES) {
+      const sign = s === "L" ? 1 : -1;
+      const cycle = (phase + (s === "L" ? 0 : 0.5)) % 1;
+      const foot = walk.feet[s];
+      let along: number;
+      let lift: number;
+      let pitch: number;
+      if (cycle < duty) {
+        // On the ground: down on the heel, flat, then up onto the ball of the foot. The
+        // ankle rides those rockers, which is what lets a leg of fixed length take a long step.
+        const t = cycle / duty;
+        const heel = 1 - smoothstep(0, 0.2, t);
+        const push = smoothstep(0.66, 1, t);
+        along = lerp(half, -half, t) - heel * HEEL_BACK + push * TOE_FORWARD;
+        lift = heel * HEEL_UP + push * TOE_UP;
+        pitch = -0.28 * heel + push * 0.55;
+      } else {
+        const t = (cycle - duty) / (1 - duty);
+        const eased = t * t * (3 - 2 * t);
+        along = lerp(-half + TOE_FORWARD, half - HEEL_BACK, eased);
+        lift = lerp(TOE_UP, HEEL_UP, t) + Math.sin(Math.PI * t) * (0.05 + hurry * 0.07);
+        pitch = lerp(0.55, -0.28, eased);
+      }
+      // A turning shuffle lifts the feet without taking them anywhere.
+      const shuffle = this.turning * (1 - moving);
+      const stepLift = cycle >= duty ? Math.sin(Math.PI * ((cycle - duty) / (1 - duty))) * 0.035 : 0;
+      foot.position
+        .copy(this.position)
+        .addScaledVector(left, sign * lerp(0.098, 0.074, moving))
+        .addScaledVector(forward, along * moving);
+      foot.position.y += marks.ankle.L[1] + lift * moving + stepLift * shuffle;
+      foot.pitch = pitch * moving;
+      foot.yaw = sign * 0.14;
+    }
+
+    // ---- sitting ----------------------------------------------------------------------
+    const pose = this.rig.pose;
+    pose.copy(walk);
+    if (this.sitting > 0.001) {
+      const seat = this.lastSeat;
+      const sit = this.sit;
+      const seatForward = va.set(Math.sin(seat.yaw), 0, Math.cos(seat.yaw));
+      const seatLeft = vb.set(seatForward.z, 0, -seatForward.x);
+      sit.yaw = seat.yaw;
+      sit.pelvis.set(seat.position.x, seat.position.y + 0.095, seat.position.z);
+      sit.pitch = -0.1;
+      sit.roll = 0;
+      sit.twist = 0;
+      sit.side = 0;
+      sit.bend = 0.16 + Math.sin(this.time * 1.3) * 0.008;
+      for (const s of SIDES) {
+        const sign = s === "L" ? 1 : -1;
+        const foot = sit.feet[s];
+        foot.position.copy(sit.pelvis).addScaledVector(seatForward, 0.44).addScaledVector(seatLeft, sign * 0.105);
+        foot.position.y = this.position.y + marks.ankle.L[1];
+        foot.pitch = 0;
+        foot.yaw = sign * 0.1;
+      }
+      const t = this.sitting * this.sitting * (3 - 2 * this.sitting);
+      pose.blend(sit, t);
+    }
+
+    // ---- crouching --------------------------------------------------------------------
+    if (this.crouching > 0.001) {
+      const squat = this.squat;
+      squat.copy(walk);
+      const depth = this.crouching;
+      squat.pelvis.copy(this.position).addScaledVector(forward, -0.16);
+      squat.pelvis.y += 0.47;
+      squat.pitch = 0.42;
+      squat.bend = 0.5;
+      squat.roll = 0;
+      squat.twist = 0;
+      for (const s of SIDES) {
+        const sign = s === "L" ? 1 : -1;
+        const foot = squat.feet[s];
+        foot.position.copy(this.position).addScaledVector(left, sign * 0.13).addScaledVector(forward, s === "L" ? 0.06 : -0.02);
+        foot.position.y += marks.ankle.L[1];
+        foot.pitch = 0;
+        foot.yaw = sign * 0.3;
+      }
+      pose.blend(squat, depth * depth * (3 - 2 * depth) * (1 - this.sitting));
+    }
+
+    // ---- knocked off balance ------------------------------------------------------------
+    if (this.stumble > 0) {
+      const s = Math.sin(Math.PI * clamp01(this.stumble));
+      pose.pitch += s * 0.5;
+      pose.bend += s * 0.3;
+      pose.pelvis.y -= s * 0.07;
+      pose.pelvis.addScaledVector(forward, s * 0.12);
+      pose.roll += Math.sin(this.time * 17) * 0.08 * s;
+    }
+
+    // ---- hands --------------------------------------------------------------------------
+    const lean = pose.pitch + pose.bend * 0.75;
+    const heading = pose.yaw;
+    forward.set(Math.sin(heading), 0, Math.cos(heading));
+    left.set(forward.z, 0, -forward.x);
+    const shoulders = va.copy(pose.pelvis).addScaledVector(forward, Math.sin(lean) * this.shoulderDrop);
+    shoulders.y += Math.cos(lean) * this.shoulderDrop;
+    const gesture = this.stumble > 0.15 ? "flail" : this.gesture;
+    const time = this.time;
+    let elbowOut = 0.3;
+    for (const s of SIDES) {
+      const sign = s === "L" ? 1 : -1;
+      const want = vb;
+      let world = false;
+      switch (gesture) {
+        case "hips":
+          want.set(sign * 0.205, -0.4, 0.03);
+          elbowOut = 1;
+          break;
+        case "up":
+          want.set(sign * 0.27, 0.12, 0.2);
+          elbowOut = 0.8;
+          break;
+        case "shoo":
+          want.set(sign * 0.13, -0.3 + Math.sin(time * 15 + sign) * 0.07, 0.42);
+          elbowOut = 0.5;
+          break;
+        case "dismay":
+          want.set(sign * 0.115, 0.2, 0.1);
+          elbowOut = 1;
+          break;
+        case "back":
+          want.set(sign * 0.07, -0.43, -0.17);
+          elbowOut = 0.7;
+          break;
+        case "read":
+          want.set(sign * 0.1, -0.2, 0.3);
+          break;
+        case "work":
+          want.set(sign * (0.12 + Math.sin(time * 2.3 + sign) * 0.04), -0.36 + Math.sin(time * 4.6 + sign * 2) * 0.025, 0.31);
+          elbowOut = 0.4;
+          break;
+        case "lap":
+          want.set(sign * 0.11, -0.43, 0.3);
+          break;
+        case "flail":
+          want.set(sign * 0.44, -0.02 + Math.sin(time * 23 + sign * 1.5) * 0.12, 0.22);
+          elbowOut = 1;
+          break;
+        case "hold":
+          if (s === "R") want.set(-0.17, -0.33, 0.25);
+          else want.set(0.235, -0.5, 0.02);
+          break;
+        case "type":
+          want.copy(this.reach).addScaledVector(left, sign * 0.085);
+          want.y += Math.sin(time * 21 + sign * 2.1) * 0.006;
+          world = true;
+          break;
+        case "reach":
+          if (s === "R") {
+            want.copy(this.reach);
+            world = true;
+          } else if (this.sitting > 0.5) want.set(0.11, -0.43, 0.3);
+          else want.set(0.22, -0.45, 0.08);
+          break;
+        default: {
+          // Opposite arm to leg.
+          const swing = Math.sin(TAU * (phase - 0.25)) * sign * (0.42 + hurry * 0.35) * moving;
+          const reachDown = 0.5 - Math.max(0, swing) * 0.07 - hurry * 0.1;
+          want.set(sign * 0.235, -Math.cos(swing) * reachDown, Math.sin(swing) * reachDown + 0.015);
+          break;
+        }
+      }
+      if (world) {
+        // Into shoulder space, so that a change of gesture blends from wherever the hand was.
+        want.sub(shoulders);
+        const x = want.dot(left);
+        const z = want.dot(forward);
+        want.set(x, want.y, z);
+      }
+      const hand = this.hand[s];
+      const rate = 1 - Math.exp(-(gesture === "swing" ? 16 : 10) * dt);
+      hand.lerp(want, dt > 0 ? rate : 1);
+      pose.hands[s].copy(shoulders).addScaledVector(left, hand.x).addScaledVector(forward, hand.z);
+      pose.hands[s].y += hand.y;
+    }
+    this.elbowOut = damp(this.elbowOut, elbowOut, 8, dt);
+    pose.elbowOut = this.elbowOut;
+
+    // ---- head -----------------------------------------------------------------------------
+    // `wantPitch` is where the eyes point in the world; the neck makes up for whatever the back is doing.
+    let wantYaw = clamp(turnRate * 0.12, -0.4, 0.4);
+    let wantPitch = 0.04;
+    if (this.lookAt) {
+      const eyes = this.rig.headPosition;
+      const dx = this.lookAt.x - eyes.x;
+      const dz = this.lookAt.z - eyes.z;
+      const dy = this.lookAt.y - (eyes.y + 0.09);
+      wantYaw = clamp(angleDelta(pose.yaw + pose.twist, Math.atan2(dx, dz)), -1.25, 1.25);
+      wantPitch = clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.6, 1.0);
+    }
+    this.headYaw = damp(this.headYaw, wantYaw, 7, dt);
+    this.headPitch = damp(this.headPitch, wantPitch, 7, dt);
+    pose.headYaw = this.headYaw;
+    pose.headPitch = clamp(this.headPitch - (pose.pitch + pose.bend) * 0.9, -0.7, 0.8);
+    pose.headRoll = 0;
+
+    this.rig.solve();
+  }
+}
