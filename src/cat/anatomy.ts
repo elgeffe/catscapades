@@ -156,7 +156,7 @@ const HIND_KNUCKLE: V3 = B([0.038, 0.016, -0.172]);
 
 const SCAPULA: V3 = [0.040, 0.236, 0.090];
 const SHOULDER: V3 = [0.049, 0.172, 0.132];
-const ELBOW: V3 = [0.046, 0.106, 0.080];
+const ELBOW: V3 = [0.046, 0.106, 0.072];
 const WRIST: V3 = [0.037, 0.038, 0.096];
 const FRONT_KNUCKLE: V3 = [0.036, 0.015, 0.106];
 
@@ -666,7 +666,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`triceps.${s}`, {
       from: [`scapula.${s}`, m([0.050, 0.198, 0.084])],
-      to: [`radius.${s}`, m([0.047, 0.111, 0.066])],
+      to: [`radius.${s}`, m([0.047, 0.111, 0.058])],
       radii: [0.0155, 0.0215],
       host: `humerus.${s}`,
       channel: `${front}.ext`,
@@ -680,7 +680,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`biceps.${s}`, {
       from: [`scapula.${s}`, m([0.048, 0.178, 0.141])],
-      to: [`radius.${s}`, m([0.045, 0.096, 0.091])],
+      to: [`radius.${s}`, m([0.045, 0.096, 0.085])],
       radii: [0.0115, 0.0125],
       host: `humerus.${s}`,
       channel: `${front}.flex`,
@@ -726,7 +726,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       lean: 0.8,
     });
     muscle(`forearmFlexor.${s}`, {
-      from: [`humerus.${s}`, m([0.046, 0.112, 0.074])],
+      from: [`humerus.${s}`, m([0.046, 0.112, 0.066])],
       to: [`metacarpus.${s}`, m([0.037, 0.040, 0.092])],
       radii: [0.0105, 0.0115],
       host: `radius.${s}`,
