@@ -100,7 +100,9 @@ export class CreatureSkeleton {
   /** Returns every joint to the rest pose, with the root at the origin. */
   resetPose(): void {
     for (let index = 0; index < this.jointCount; index += 1) {
-      (this.bones[index] as THREE.Bone).quaternion.identity();
+      const bone = this.bones[index] as THREE.Bone;
+      bone.quaternion.identity();
+      bone.scale.set(1, 1, 1);
     }
     this.root.position.copy(this.restPositions[0] as THREE.Vector3);
     this.root.updateMatrixWorld(true);

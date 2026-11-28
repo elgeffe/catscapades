@@ -80,6 +80,12 @@ export interface CatLandmarks {
   readonly spineBones: readonly string[];
   /** Neck bones from the chest to the head, inclusive of the head. */
   readonly neckBones: readonly string[];
+  /**
+   * The body wall, which breathes: each stretch of it is a bone lying on the
+   * bone of the spine that carries it. `swell` is how much wider and how much
+   * deeper that stretch is with the lungs full.
+   */
+  readonly bodyWall: readonly { readonly bone: string; readonly host: string; readonly swell: readonly [number, number] }[];
   /** Ground contact point under each paw's main pad. */
   readonly footRest: Readonly<Record<LegId, V3>>;
   /** Height of the knuckle joint above the ground when the pad is planted. */
@@ -160,6 +166,24 @@ const SPINE: readonly V3[] = [
   B([0, 0.223, 0.076]),
 ];
 const CHEST: V3 = [0, 0.217, 0.120];
+/**
+ * The body wall breathes. Ribs swing out from the vertebrae that carry them,
+ * and the belly behind them is pushed out by the diaphragm, while the spine
+ * stays where it is. So each stretch of wall is a bone of its own, lying on
+ * the bone of the spine that carries it, and the rig widens and deepens it
+ * with the breath. One entry per bone of the spine, from the pelvis forward
+ * to the chest: how much wider and how much deeper that stretch is with the
+ * lungs full. The last ribs and the flank behind them move the most.
+ */
+const BREATH: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.016, 0.024],
+  [0.04, 0.046],
+  [0.056, 0.056],
+  [0.058, 0.05],
+  [0.046, 0.036],
+  [0.024, 0.02],
+];
 const NECK: readonly V3[] = [
   [0, 0.2245, 0.1390],
   [0, 0.2365, 0.1575],
@@ -246,6 +270,17 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   sk.bone("chest", spineNames[spineNames.length - 1] as string, CHEST);
   spineNames.push("chest");
 
+  const bodyWall: { bone: string; host: string; swell: readonly [number, number] }[] = [];
+  spineNames.forEach((host, index) => {
+    const swell = BREATH[index];
+    if (!swell || (swell[0] === 0 && swell[1] === 0)) return;
+    const bone = `wall.${host}`;
+    sk.bone(bone, host, sk.head(host));
+    bodyWall.push({ bone, host, swell });
+  });
+  /** The stretch of body wall that a bone of the spine carries, or the bone itself if it carries none. */
+  const wall = (host: string): string => (bodyWall.some((entry) => entry.host === host) ? `wall.${host}` : host);
+
   const neckNames: string[] = ["chest"];
   NECK.forEach((joint, index) => {
     const name = `neck${index + 1}`;
@@ -284,9 +319,10 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   const softMasses: SoftMassSpec[] = [];
   const pending: PendingPart[] = [];
 
+  // The hide of the trunk lies on the body wall, not on the spine inside it.
   const trunkBind = chainBind(
     [PELVIS, ...SPINE, CHEST, add(CHEST, [0, -0.004, 0.05])],
-    spineNames.map((name) => sk.index(name)),
+    spineNames.map((name) => sk.index(wall(name))),
   );
   const neckBind = chainBind(
     [CHEST, ...NECK, HEAD, add(HEAD, [0, 0.01, 0.04])],
@@ -479,7 +515,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   // The primordial pouch and belly: loose, heavy, and the first thing to swing.
   softMass("bellyMid", {
     relax: 1,
-    host: "spine3",
+    host: wall("spine3"),
     centre: B([0, 0.131 - belly * 0.8, -0.004]),
     radii: [0.036 * girth, 0.017 + belly * 0.6, 0.046],
     region: Region.Belly,
@@ -495,7 +531,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   });
   softMass("bellyPouch", {
     relax: 1,
-    host: "spine1",
+    host: wall("spine1"),
     centre: B([0, 0.131 - belly * 1.1, -0.066]),
     radii: [0.031 * girth, 0.017 + belly * 0.8, 0.042],
     region: Region.Belly,
@@ -511,7 +547,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   });
   softMass("breast", {
     relax: 0.8,
-    host: "chest",
+    host: wall("chest"),
     centre: [0, 0.156, 0.150],
     radii: [0.028, 0.031, 0.021],
     region: Region.Chest,
@@ -926,10 +962,10 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`pectoral.${s}`, {
       relax: 1,
-      from: ["chest", m([0.010, 0.137, 0.126])],
+      from: [wall("chest"), m([0.010, 0.137, 0.126])],
       to: [`humerus.${s}`, m([0.045, 0.140, 0.114])],
       radii: [0.0165, 0.021],
-      host: "chest",
+      host: wall("chest"),
       channel: `${front}.flex`,
       region: Region.Chest,
       fur: 0.014,
@@ -941,10 +977,10 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`latissimus.${s}`, {
       relax: 1,
-      from: ["spine4", h([0.030, 0.203, 0.016])],
+      from: [wall("spine4"), h([0.030, 0.203, 0.016])],
       to: [`humerus.${s}`, m([0.046, 0.136, 0.094])],
       radii: [0.011, 0.026],
-      host: "spine5",
+      host: wall("spine5"),
       channel: `${front}.ext`,
       region: Region.Torso,
       fur: 0.012,
@@ -1050,10 +1086,10 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     // The flank fold: a web of loose skin from stifle to belly.
     muscle(`flank.${s}`, {
       relax: 1,
-      from: ["spine2", h([0.038, 0.146, -0.036])],
+      from: [wall("spine2"), h([0.038, 0.146, -0.036])],
       to: [`femur.${s}`, h([0.046, 0.134, -0.107])],
       radii: [0.0075, 0.0165],
-      host: "spine1",
+      host: wall("spine1"),
       channel: "none",
       region: Region.Belly,
       fur: 0.014,
@@ -1336,6 +1372,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     tailSegmentLength: TAIL_SEGMENT_LENGTH,
     spineBones: spineNames,
     neckBones: neckNames,
+    bodyWall,
     footRest: {
       FL: [FRONT_KNUCKLE[0], 0, FRONT_KNUCKLE[2]],
       FR: [-FRONT_KNUCKLE[0], 0, FRONT_KNUCKLE[2]],

@@ -18,6 +18,8 @@ import { LEG_IDS, type CatAnatomy, type LegId } from "./anatomy";
  *    (heel rises as the leg trails, paw folds under in swing);
  *  - the shoulder blades are not jointed to the rib cage. They swing with
  *    the stride and ride up past the spine when the cat crouches.
+ *  - the body wall (ribs, flank and belly) lies on the spine and swells out
+ *    from it as the lungs fill.
  *
  * At the rest goals the solve returns exactly the rest pose.
  */
@@ -54,6 +56,8 @@ export class CatPose {
   };
   /** Jaw opening in radians: 0 is shut. */
   jaw = 0;
+  /** How full the lungs are: 0 as the cat was modelled, 1 a full breath, below 0 breathed out. */
+  breath = 0;
   /** Ear rotations in head space: +x tips forward (negative folds back), y swivels, z splays sideways. */
   readonly ears = { L: new THREE.Euler(), R: new THREE.Euler() };
   /** How much the ear tips lag behind (set by secondary motion), radians about X. */
@@ -273,6 +277,8 @@ export class CatRig {
   /** The skin was grown with the mouth this far open; shut is that far back from rest. */
   private readonly jawAjar: number;
   private readonly ears: { ear: number; tip: number; key: "L" | "R" }[] = [];
+  /** The stretches of body wall: each lies on a bone of the spine, and is `wide` and `deep` wider and deeper with the lungs full. */
+  private readonly wall: { bone: number; host: number; wide: number; deep: number }[] = [];
   private readonly jointCount: number;
 
   constructor(private readonly skeleton: CreatureSkeleton, readonly anatomy: CatAnatomy) {
@@ -324,6 +330,9 @@ export class CatRig {
     this.jawAjar = anatomy.landmarks.jawAjar;
     for (const key of ["L", "R"] as const) {
       this.ears.push({ ear: skeleton.index(`ear.${key}`), tip: skeleton.index(`earTip.${key}`), key });
+    }
+    for (const { bone, host, swell } of anatomy.landmarks.bodyWall) {
+      this.wall.push({ bone: skeleton.index(bone), host: skeleton.index(host), wide: swell[0], deep: swell[1] });
     }
     for (let index = 0; index <= anatomy.landmarks.tailSegments; index += 1) this.pose.tail.push(new THREE.Vector3());
     this.setRestPose();
@@ -412,6 +421,7 @@ export class CatRig {
       target.heel = 0;
     }
     pose.jaw = 0;
+    pose.breath = 0;
     pose.ears.L.set(0, 0, 0);
     pose.ears.R.set(0, 0, 0);
     pose.earTips.L = 0;
@@ -480,6 +490,11 @@ export class CatRig {
     for (let index = 2; index < spine.length - 1; index += 1) this.chainOut.push(P[spine[index] as number] as THREE.Vector3);
     solveSplineChain(this.chainOut, 0, start, d0, pose.chestPosition, d1, this.spineLengths, this.spineTotal);
     this.orientChain(spine, 1, pose.pelvisRotation, pose.chestRotation);
+    // The body wall goes wherever the spine that carries it goes.
+    for (const { bone, host } of this.wall) {
+      (P[bone] as THREE.Vector3).copy(P[host] as THREE.Vector3);
+      (Q[bone] as THREE.Quaternion).copy(Q[host] as THREE.Quaternion);
+    }
   }
 
   private readonly chainOut: THREE.Vector3[] = [];
@@ -693,6 +708,10 @@ export class CatRig {
       bone.position.subVectors(P[index] as THREE.Vector3, P[parent] as THREE.Vector3).applyQuaternion(inverse);
       bone.quaternion.copy(inverse).multiply(Q[index] as THREE.Quaternion);
     }
+    // Breathing: the wall swings out sideways and downwards from the spine, and
+    // not along it. Nothing hangs from these bones, so nothing else is scaled.
+    const breath = this.pose.breath;
+    for (const { bone, wide, deep } of this.wall) (bones[bone] as THREE.Bone).scale.set(1 + wide * breath, 1 + deep * breath, 1);
     this.skeleton.root.updateMatrixWorld(true);
   }
 }

@@ -45,6 +45,11 @@ be added. The README has the map of the source tree.
    faults are easiest to see. Parameters are documented at the top of
    `src/main.ts` and `src/lab/lab.ts`; the `drive=` script language is in
    `src/game/script.ts`.
+   Sound cannot be looked at, but it can be measured. `npm run listen --
+   leisure:yawn 3` plays one of the simulation's events and prints how loud it
+   is and where its energy sits over time. Compare a new sound with `meow:1`
+   before deciding it is loud enough, and say that you measured it and did not
+   hear it.
 3. If it changes what can happen in the game, add or extend a test that plays
    it. `src/game/tasks.test.ts` proves every item on the to-do list can be
    done by a scripted cat; keep that true.

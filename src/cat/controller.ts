@@ -3,6 +3,7 @@ import { angleDelta, clamp01, damp, lerp, smoothstep } from "../core/math";
 import type { LegId } from "./anatomy";
 import type { Cat } from "./cat";
 import { CatJump, createJumpTarget, type JumpTarget } from "./jump";
+import { CatLeisure, type LeisureAct } from "./leisure";
 import type { Foot } from "./locomotion";
 
 /**
@@ -14,6 +15,9 @@ import type { Foot } from "./locomotion";
  * keyboards or about the physics scene: whoever drives it (the player, a
  * test, one day an AI) fills in a `CatCommand`, and the world is reached only
  * through the callbacks in `CatSenses`.
+ *
+ * What the cat does when nobody is asking anything of it is decided in
+ * `leisure.ts`; the controller puts those wishes to use along with the rest.
  */
 
 export interface CatCommand {
@@ -55,6 +59,8 @@ export interface CatSenses {
   onPosture?(posture: Posture): void;
   /** Something has given the cat a fright. */
   onStartle?(): void;
+  /** The cat has started on something of its own: a yawn, a wash, a stretch. */
+  onLeisure?(act: Exclude<LeisureAct, "none">): void;
 }
 
 export type Posture = "stand" | "sit" | "lie";
@@ -97,8 +103,10 @@ export class CatController {
   swipePaw: LegId | null = null;
   /** True while the swiping paw is moving fast enough to hit things. */
   striking = false;
-  /** Set to let the cat sit and doze off by itself when left alone. */
+  /** Set to let the cat please itself when left alone: sit, wash, yawn, doze off, stretch. */
   autoRest = true;
+  /** What it does then. */
+  readonly leisure: CatLeisure;
   /** Seconds of fright left. While it lasts the cat bolts, whatever the player wants. */
   spooked = 0;
   /** Extra velocity for this frame, m/s: something is shouldering the cat aside. Cleared once used. */
@@ -131,6 +139,10 @@ export class CatController {
   private sitValue = 0;
   private lieValue = 0;
   private autoPosture = false;
+  /** Eyelids, 0..1, as the cat drops off or wakes. */
+  private sleepLid = 0;
+  /** The last thing the cat was up to that the world was told about. */
+  private toldOf: LeisureAct = "none";
   private readonly eatPoint = new THREE.Vector3();
   private eatClock = 0;
   private readonly spookFrom = new THREE.Vector3();
@@ -142,6 +154,7 @@ export class CatController {
 
   constructor(readonly cat: Cat, readonly senses: CatSenses = {}) {
     this.jump = new CatJump(cat);
+    this.leisure = new CatLeisure(cat);
     this.jump.onTakeoff = () => this.senses.onTakeoff?.();
     this.jump.onTouchdown = (impact) => this.senses.onLanding?.(impact);
     cat.onFootfall = (foot, impact) => this.senses.onFootfall?.(foot, impact);
@@ -245,8 +258,25 @@ export class CatController {
     const acting = wantsMove || command.jump || command.swipe || command.grab || command.meow || command.sit || command.scratch;
     this.idle = acting || jump.active || this.eating > 0 ? 0 : this.idle + dt;
 
+    // ---- left to itself, the cat finds things to do -----------------------------------
+    const leisure = this.leisure;
+    const free = this.autoRest && !acting && !jump.active && this.spooked <= 0 && this.eating <= 0 && !this.carrying
+      && this.swipePhase === "none" && this.dipTime < 0 && this.approach <= 0 && !this.scratching && this.meowTime < 0
+      && this.push.lengthSq() < 1e-4;
+    const restIn = leisure.update(dt, free, this.posture, this.autoPosture, this.sitValue, this.lieValue);
+    if (leisure.act !== this.toldOf) {
+      this.toldOf = leisure.act;
+      if (leisure.act !== "none") this.senses.onLeisure?.(leisure.act);
+    }
+    locomotion.bow = leisure.bow;
+    cat.deepBreath = leisure.deepBreath;
+    cat.taut = leisure.taut;
+    this.sleepLid = damp(this.sleepLid, leisure.asleep ? 1 : 0, 1.5, dt);
+    cat.eyesClosed = Math.max(this.sleepLid, leisure.eyes);
+
     // ---- in the air: nothing to decide but how to come out of it -------------------
     if (jump.active) {
+      leisure.dropPaw();
       this.aiming = false;
       this.jumpWasHeld = command.jump;
       if (jump.airborne) {
@@ -261,25 +291,23 @@ export class CatController {
 
     // ---- posture ----------------------------------------------------------------------
     if (command.sit) {
+      // Told to get up from lying down, with nowhere to be: time for a stretch.
+      const stretch = this.autoRest && this.posture === "lie";
       this.setPosture(this.posture === "stand" ? "sit" : this.posture === "sit" ? "lie" : "stand");
       this.autoPosture = false;
+      if (stretch) leisure.begin("stretch");
     }
     if (this.posture !== "stand" && (wantsMove || command.jump || command.scratch)) this.setPosture("stand");
-    if (this.autoRest && !this.carrying) {
-      // Left alone, a cat sits; left alone for longer, it settles down for a nap.
-      if (this.posture === "stand" && this.idle > 9) {
-        this.setPosture("sit");
-        this.autoPosture = true;
-      } else if (this.posture === "sit" && this.autoPosture && this.idle > 26) {
-        this.setPosture("lie");
-      }
+    if (free && restIn !== this.posture) {
+      // Left alone, a cat sits; left alone for longer, it settles down for a nap, and gets up from it when it likes.
+      this.setPosture(restIn);
+      this.autoPosture = true;
     }
     this.sitValue = damp(this.sitValue, this.posture === "sit" ? 1 : 0, this.posture === "sit" ? 3.2 : 7, dt);
     this.lieValue = damp(this.lieValue, this.posture === "lie" ? 1 : 0, this.posture === "lie" ? 2.6 : 6, dt);
     locomotion.sit = this.sitValue;
     locomotion.lie = this.lieValue;
     const upright = 1 - clamp01((this.sitValue + this.lieValue) * 3);
-    cat.eyesClosed = damp(cat.eyesClosed, this.posture === "lie" && this.idle > 38 ? 1 : 0, 1.5, dt);
 
     // ---- taking aim -------------------------------------------------------------------
     const pressed = command.jump && !this.jumpWasHeld;
@@ -379,8 +407,13 @@ export class CatController {
         hunting = Math.max(hunting, 0.5);
       }
     }
+    if (leisure.advance > 0) {
+      // Coming up out of a bow, the body goes forward over the paws.
+      wantSpeed = Math.max(wantSpeed, leisure.advance);
+      wantYaw = locomotion.yaw;
+    }
     wantSpeed *= upright;
-    if (this.swipePhase !== "none" || this.dipTime >= 0) wantSpeed = Math.min(wantSpeed, 0.3);
+    if (this.swipePhase !== "none" || this.dipTime >= 0 || leisure.paw) wantSpeed = Math.min(wantSpeed, 0.3);
     locomotion.desiredVelocity.set(Math.sin(wantYaw) * wantSpeed, 0, Math.cos(wantYaw) * wantSpeed);
     if (this.push.lengthSq() > 1e-4) {
       if (this.posture !== "stand") this.setPosture("stand");
@@ -469,22 +502,28 @@ export class CatController {
       locomotion.lookAt = this.dipPoint;
     } else if (this.swipePhase !== "none") {
       locomotion.lookAt = this.swipeHit;
-    } else if (this.interest && speed < 2.2) {
+    } else if (this.interest && speed < 2.2 && leisure.act === "none" && !leisure.asleep) {
       locomotion.lookAt = this.interest;
     } else {
       locomotion.lookAt = null;
     }
     // Head carriage: down for a bite, up for a meow or to carry a prize.
     const meow = this.meowTime >= 0 ? Math.sin(Math.PI * clamp01(this.meowTime / this.meowLength)) : 0;
-    locomotion.headOffset.set(0, -dip * 0.1 + meow * 0.012 + (this.carrying ? 0.012 : 0), dip * 0.035 + meow * 0.01);
-    locomotion.headPitch = -dip * 0.55 + meow * 0.3 + (this.carrying ? 0.12 : 0);
-    if (this.posture === "sit" || this.posture === "lie") {
+    locomotion.headOffset.set(0, -dip * 0.1 + meow * 0.012 + (this.carrying ? 0.012 : 0), dip * 0.035 + meow * 0.01).add(leisure.headOffset);
+    locomotion.headPitch = -dip * 0.55 + meow * 0.3 + (this.carrying ? 0.12 : 0) + leisure.headPitch;
+    locomotion.headYaw = leisure.headYaw;
+    locomotion.headRoll = leisure.headRoll;
+    if (leisure.tailUp) {
+      cat.tailOverride = STRETCH_TAIL;
+    } else if (this.posture === "sit") {
       cat.tailOverride = SIT_TAIL;
-    } else if (cat.tailOverride === SIT_TAIL) {
+    } else if (this.posture === "lie") {
+      cat.tailOverride = LIE_TAIL;
+    } else if (cat.tailOverride === SIT_TAIL || cat.tailOverride === LIE_TAIL || cat.tailOverride === STRETCH_TAIL) {
       cat.tailOverride = null;
     }
 
-    cat.update(dt, () => this.posePaws());
+    cat.update(dt, () => this.posePaws(dt));
   }
 
   private setPosture(posture: Posture): void {
@@ -505,6 +544,7 @@ export class CatController {
     }
     if (this.dipTime >= 0) open = Math.max(open, Math.sin(Math.PI * clamp01(this.dipTime / 0.3)) * 0.6);
     if (this.eating > 0) open = Math.max(open, 0.12 + Math.max(0, Math.sin(this.eatClock * 17)) * 0.3);
+    open = Math.max(open, this.leisure.mouth);
     cat.mouthOpen = damp(cat.mouthOpen, open, 30, dt);
   }
 
@@ -590,7 +630,7 @@ export class CatController {
   }
 
   /** Writes the goals for any paw the controller has taken from the locomotion. Runs just before the rig is solved. */
-  private posePaws(): void {
+  private posePaws(dt: number): void {
     const cat = this.cat;
     const locomotion = cat.locomotion;
     const pose = cat.rig.pose;
@@ -692,8 +732,14 @@ export class CatController {
         }
       }
     }
+
+    this.leisure.posePaws(dt);
   }
 }
 
 /** Tail wrapped round the body. */
 const SIT_TAIL = { lift: -0.05, curl: 0.5, sway: 0.95, hook: 0.7 };
+/** Tail laid flat on the floor and curled round beside the haunch. */
+const LIE_TAIL = { lift: -0.2, curl: 0, sway: 2.3, hook: 0.2 };
+/** Tail up and over, as it goes in a stretch. */
+const STRETCH_TAIL = { lift: 0.85, curl: 0.3, sway: 0, hook: 0.55 };

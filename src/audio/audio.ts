@@ -52,7 +52,12 @@ export class GameAudio {
   private master: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private purrGain: GainNode | null = null;
+  private purrSwell: GainNode | null = null;
+  private purrChopper: OscillatorNode | null = null;
   private purrLevel = 0;
+  /** How full the cat's lungs were when last heard of, and when that was. */
+  private purrBreath = 0;
+  private purrHeard = 0;
   private volume = 0.8;
   private lastStep = 0;
   private lastImpact = 0;
@@ -89,6 +94,11 @@ export class GameAudio {
     this.noiseBuffer = buffer;
     this.startRoom();
     this.startPurr();
+  }
+
+  /** Where everything the game plays ends up, once the sound has started: somewhere to hang a meter. */
+  get output(): AudioNode | null {
+    return this.master;
   }
 
   setVolume(volume: number): void {
@@ -130,10 +140,27 @@ export class GameAudio {
     }
   }
 
-  /** How contented the cat is, 0..1: it purrs accordingly. */
-  setPurr(level: number): void {
+  /**
+   * How contented the cat is, 0..1: it purrs accordingly, and in time with
+   * the breath that can be seen in its sides. `breath` is how full its lungs
+   * are, as the rig has it.
+   */
+  setPurr(level: number, breath = 0): void {
     this.purrLevel = level;
-    if (this.purrGain && this.context) this.purrGain.gain.setTargetAtTime(level * 0.5, this.context.currentTime, 0.4);
+    const context = this.context;
+    if (!context || !this.purrGain) return;
+    const now = context.currentTime;
+    this.purrGain.gain.setTargetAtTime(level * 0.5, now, 0.4);
+    const elapsed = now - this.purrHeard;
+    if (elapsed < 0.004) return;
+    // A purr is air moving either way past the voice box: a little stronger
+    // and higher going in, and with a lull as the breath turns round.
+    const flow = elapsed < 0.5 ? (breath - this.purrBreath) / elapsed : 0;
+    const moving = Math.min(1, Math.abs(flow) / 0.5);
+    this.purrSwell?.gain.setTargetAtTime(0.4 + moving * (flow > 0 ? 0.6 : 0.42), now, 0.07);
+    this.purrChopper?.frequency.setTargetAtTime(flow > 0 ? 25.5 : 23, now, 0.12);
+    this.purrBreath = breath;
+    this.purrHeard = now;
   }
 
   /** The simulation events this engine wants to hear about. */
@@ -152,6 +179,10 @@ export class GameAudio {
       footfall: (_foot, impact) => this.step(where.cat(), impact),
       scratch: (point) => this.scratch(point),
       startle: () => this.hiss(where.cat()),
+      leisure: (act) => {
+        if (act === "yawn") this.yawn(where.cat());
+        else if (act === "stretch") this.trill(where.cat());
+      },
       eat: () => this.crunch(where.cat()),
       says: (text, mood) => {
         const at = where.human();
@@ -411,21 +442,101 @@ export class GameAudio {
     const chop = context.createGain();
     chop.gain.value = 0.5;
     chopper.connect(chop).connect(pulse.gain);
-    // In and out with the breath.
+    // In and out with the breath: `setPurr` is told how the cat is breathing and works this gain.
     const breath = context.createGain();
     breath.gain.value = 0.7;
-    const lungs = context.createOscillator();
-    lungs.frequency.value = 0.42;
-    const swell = context.createGain();
-    swell.gain.value = 0.3;
-    lungs.connect(swell).connect(breath.gain);
     const level = context.createGain();
     level.gain.value = this.purrLevel * 0.5;
     source.connect(filter).connect(pulse).connect(breath).connect(level).connect(master);
     source.start();
     chopper.start();
-    lungs.start();
     this.purrGain = level;
+    this.purrSwell = breath;
+    this.purrChopper = chopper;
+  }
+
+  /** A breath through the mouth: a hiss that swells and dies away slowly, changing colour as the mouth changes shape. */
+  private breath(destination: AudioNode, start: number, length: number, from: number, to: number, level: number, fullAt: number): void {
+    const context = this.context;
+    if (!context || !this.noiseBuffer) return;
+    const source = context.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    source.loop = true;
+    const filter = context.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.value = 1;
+    filter.frequency.setValueAtTime(from, start);
+    filter.frequency.linearRampToValueAtTime(to, start + length);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(level, start + length * fullAt);
+    gain.gain.linearRampToValueAtTime(0, start + length);
+    source.connect(filter).connect(gain).connect(destination);
+    source.start(start, Math.random() * 1.5);
+    source.stop(start + length + 0.02);
+  }
+
+  /**
+   * A yawn: a long breath drawn in as the mouth opens, a small creak at the
+   * top of it, and the breath let go. Timed to the yawn the cat is seen to do.
+   */
+  private yawn(position: THREE.Vector3): void {
+    const context = this.context;
+    const voice = this.at(position, 0.26);
+    if (!context || !voice) return;
+    const now = context.currentTime;
+    this.breath(voice.input, now + 0.1, 1.15, 700, 1700, 0.45, 0.75);
+    // The creak: a thin voice that slides up and falls away.
+    const creak = context.createOscillator();
+    creak.type = "triangle";
+    creak.frequency.setValueAtTime(760, now + 1.12);
+    creak.frequency.linearRampToValueAtTime(1180, now + 1.3);
+    creak.frequency.linearRampToValueAtTime(640, now + 1.62);
+    const envelope = context.createGain();
+    envelope.gain.setValueAtTime(0, now + 1.12);
+    envelope.gain.linearRampToValueAtTime(0.11, now + 1.22);
+    envelope.gain.linearRampToValueAtTime(0, now + 1.62);
+    creak.connect(envelope).connect(voice.input);
+    creak.start(now + 1.12);
+    creak.stop(now + 1.65);
+    this.breath(voice.input, now + 1.45, 1.15, 1500, 600, 0.75, 0.25);
+  }
+
+  /** The small rising "mrrp" of a cat getting up to stretch: a voice with a roll in it. */
+  private trill(position: THREE.Vector3): void {
+    const context = this.context;
+    const voice = this.at(position, 0.4);
+    if (!context || !voice) return;
+    const now = context.currentTime + 0.25;
+    const length = 0.3 + Math.random() * 0.06;
+    const base = 430 + Math.random() * 50;
+    const source = context.createOscillator();
+    source.type = "sawtooth";
+    source.frequency.setValueAtTime(base, now);
+    source.frequency.linearRampToValueAtTime(base * 1.5, now + length);
+    // The roll: the voice is let through about thirty times a second.
+    const roll = context.createOscillator();
+    roll.frequency.value = 29;
+    const depth = context.createGain();
+    depth.gain.value = 0.4;
+    const rolled = context.createGain();
+    rolled.gain.value = 0.6;
+    roll.connect(depth).connect(rolled.gain);
+    const envelope = context.createGain();
+    envelope.gain.setValueAtTime(0, now);
+    envelope.gain.linearRampToValueAtTime(0.5, now + 0.05);
+    envelope.gain.linearRampToValueAtTime(0.38, now + length * 0.7);
+    envelope.gain.linearRampToValueAtTime(0, now + length);
+    const mouth = context.createBiquadFilter();
+    mouth.type = "bandpass";
+    mouth.Q.value = 3;
+    mouth.frequency.setValueAtTime(900, now);
+    mouth.frequency.linearRampToValueAtTime(1700, now + length);
+    source.connect(rolled).connect(envelope).connect(mouth).connect(voice.input);
+    source.start(now);
+    roll.start(now);
+    source.stop(now + length + 0.03);
+    roll.stop(now + length + 0.03);
   }
 
   /** The room itself: a very quiet hush, so that silence is not digital silence. */

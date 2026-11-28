@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+/**
+ * A meter for the game's sounds, for when there are no ears to hand: plays
+ * one in a headless browser and prints how loud it was and where its energy
+ * sat, every twentieth of a second.
+ *
+ *   node scripts/listen.mjs meow:1
+ *   node scripts/listen.mjs leisure:yawn 3
+ *   node scripts/listen.mjs purr 5
+ *
+ * A sound is the name of one of the simulation's events (see `listener` in
+ * src/audio/audio.ts) and what it is called with, after a colon. `purr` is
+ * the odd one out: it is held on, and breathed through as a resting cat
+ * breathes. Events that are handed a prop (impact, shatter) are not catered
+ * for. The source is a metre in front of the listener.
+ *
+ * This says whether a sound is there, how long it lasts, how it compares
+ * with the others and roughly what pitch it is. It does not say whether it
+ * sounds like a cat.
+ */
+import { chromium } from "playwright";
+import { existsSync } from "node:fs";
+
+const [sound = "meow:1", length = "1.5"] = process.argv.slice(2);
+const seconds = Number(length);
+const [name, given = ""] = sound.split(":");
+const args = given === "" ? [] : given.split(",").map((value) => (Number.isNaN(Number(value)) ? value : Number(value)));
+
+const executablePath = process.env.CATSCAPADES_CHROMIUM
+  ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+
+async function reachable(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+let base = process.env.CATSCAPADES_URL ?? "http://127.0.0.1:5173";
+let server = null;
+if (!(await reachable(base))) {
+  const { createServer } = await import("vite");
+  server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "error" });
+  await server.listen();
+  base = `http://127.0.0.1:${server.httpServer.address().port}`;
+}
+
+const browser = await chromium.launch({
+  ...(executablePath ? { executablePath } : {}),
+  // Sound without a click first, which a browser does not otherwise allow.
+  args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"],
+});
+const page = await browser.newPage();
+const problems = [];
+page.on("pageerror", (error) => problems.push(String(error.stack ?? error)));
+// An empty page on the dev server, so that the game's modules can be asked for by name.
+await page.route("**/__listen.html", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>listen</title>" }));
+await page.goto(`${base}/__listen.html`);
+
+const heard = await page.evaluate(async ({ name, args, seconds }) => {
+  const { GameAudio } = await import("/src/audio/audio.ts");
+  const audio = new GameAudio();
+  audio.start();
+  const output = audio.output;
+  if (!output) return { error: "this browser has no sound" };
+  const context = output.context;
+  await context.resume();
+  const meter = context.createAnalyser();
+  meter.fftSize = 2048;
+  output.connect(meter);
+  const here = { x: 0, y: 0, z: -1 };
+  const events = audio.listener({ cat: () => here, human: () => here });
+  if (name !== "purr" && typeof events[name] !== "function") return { error: `no such sound: ${name}. Known: purr, ${Object.keys(events).join(", ")}` };
+
+  const wave = new Float32Array(meter.fftSize);
+  const spectrum = new Float32Array(meter.frequencyBinCount);
+  const smooth = (from, to, value) => {
+    const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
+    return t * t * (3 - 2 * t);
+  };
+  const rows = [];
+  const started = context.currentTime;
+  if (name !== "purr") events[name](...args);
+  await new Promise((resolve) => {
+    const timer = setInterval(() => {
+      const time = context.currentTime - started;
+      if (name === "purr") {
+        // In for a third of the breath, out for rather more, then a pause: as in Cat.updateBreath.
+        const phase = (time * 0.42) % 1;
+        const filled = phase < 0.36 ? smooth(0, 0.36, phase) : 1 - smooth(0.36, 0.8, phase);
+        audio.setPurr(typeof args[0] === "number" ? args[0] : 0.85, 0.5 * (filled - 0.35));
+      }
+      meter.getFloatTimeDomainData(wave);
+      meter.getFloatFrequencyData(spectrum);
+      let squares = 0;
+      let peak = 0;
+      for (const value of wave) {
+        squares += value * value;
+        peak = Math.max(peak, Math.abs(value));
+      }
+      let power = 0;
+      let weighted = 0;
+      let loudest = -Infinity;
+      let loudestAt = 0;
+      for (let bin = 2; bin < spectrum.length; bin += 1) {
+        const share = 10 ** (spectrum[bin] / 10);
+        const hertz = (bin * context.sampleRate) / meter.fftSize;
+        power += share;
+        weighted += share * hertz;
+        if (spectrum[bin] > loudest) {
+          loudest = spectrum[bin];
+          loudestAt = hertz;
+        }
+      }
+      rows.push([time, Math.sqrt(squares / wave.length), peak, power > 0 ? weighted / power : 0, loudestAt]);
+      if (time >= seconds) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 50);
+  });
+  return { state: context.state, rows };
+}, { name, args, seconds });
+
+await browser.close();
+if (server) await server.close();
+
+if (heard.error) {
+  console.error(heard.error);
+  process.exitCode = 1;
+} else {
+  console.log(`${sound}, sound ${heard.state}. The room's own hush is about 0.001.`);
+  console.log(" time     level    peak   middle   loudest");
+  for (const [time, level, peak, middle, loudest] of heard.rows) {
+    const bar = "#".repeat(Math.min(60, Math.round(level * 400)));
+    console.log(`${time.toFixed(2).padStart(5)}s  ${level.toFixed(4)}  ${peak.toFixed(3)}  ${String(Math.round(middle)).padStart(5)} Hz  ${String(Math.round(loudest)).padStart(5)} Hz  ${bar}`);
+  }
+}
+if (problems.length > 0) {
+  console.error(`${problems.length} page problem(s):`);
+  for (const problem of [...new Set(problems)].slice(0, 12)) console.error(`  ${problem}`);
+  process.exitCode = 1;
+}
