@@ -81,6 +81,9 @@ const SCAN_COUNT = 54;
 const EDGE = 0.13;
 const SAME = 0.05;
 const BOOSTS = [0, 0.14, 0.3] as const;
+/** Sideways offsets of the lines `plan` looks along, metres; straight ahead first. */
+const SHIFTS = [0, 0.1, -0.1, 0.2, -0.2] as const;
+const NO_SHIFT = [0] as const;
 
 interface Candidate {
   x: number;
@@ -129,6 +132,8 @@ export class CatJump {
   exitSpeed = 0;
 
   private time = 0;
+  /** How far the floor runs on unbroken straight ahead, from the last look. */
+  private level = 0;
   private crouchTime = 0.2;
   private thrustTime = 0.09;
   private flightTime = 0.4;
@@ -215,11 +220,44 @@ export class CatJump {
     const dz = Math.cos(yaw);
     const half = locomotion.restLength / 2;
     const speed = Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
+    // The line the cat is looking along, and then lines a little to either side of it: a shelf
+    // that is nearly straight ahead is what was meant, and a cat would not miss it by a whisker.
+    for (const shift of fleeing ? NO_SHIFT : SHIFTS) {
+      if (this.scan(origin, yaw, shift, power, speed, fleeing, out)) return true;
+    }
+
+    // ---- nothing to jump onto: a hop along the floor, as far as there is floor -------
+    const wanted = clamp(0.45 + speed * 0.3 + power * 0.7, 0.45, 1.6);
+    va.set(origin.x, base + 0.2, origin.z);
+    vb.set(origin.x + dx * (wanted + half + 0.1), base + 0.2, origin.z + dz * (wanted + half + 0.1));
+    const open = environment.sweep(va, vb, 0.07) * (wanted + half + 0.1) - half - 0.1;
+    const length = Math.max(0, Math.min(wanted, this.level - half - 0.06, open));
+    out.point.set(origin.x + dx * length, base, origin.z + dz * length);
+    out.yaw = yaw;
+    out.kind = "hop";
+    out.clearY = base;
+    return this.fit(out, power);
+  }
+
+  /**
+   * Reads the ground along one line and tries to land on what it finds.
+   * `shift` moves the line sideways (to the left, metres); off the centre
+   * line only somewhere higher is worth having.
+   */
+  private scan(origin: THREE.Vector3, yaw: number, shift: number, power: number, speed: number, fleeing: boolean, out: JumpTarget): boolean {
+    const locomotion = this.cat.locomotion;
+    const environment = this.cat.environment;
+    const base = origin.y;
+    const dx = Math.sin(yaw);
+    const dz = Math.cos(yaw);
+    const half = locomotion.restLength / 2;
     const top = base + MAX_JUMP_UP + 0.01;
     const bottom = base - MAX_JUMP_DOWN;
+    const startX = origin.x + dz * shift;
+    const startZ = origin.z - dx * shift;
     // Height of the ground `distance` ahead and `lateral` to the left of the line, or NaN.
     const heightAt = (distance: number, lateral = 0): number =>
-      environment.sampleGround(origin.x + dx * distance + dz * lateral, origin.z + dz * distance - dx * lateral, top, bottom, sample)
+      environment.sampleGround(startX + dx * distance + dz * lateral, startZ + dz * distance - dx * lateral, top, bottom, sample)
         ? sample.y
         : Number.NaN;
 
@@ -251,6 +289,7 @@ export class CatJump {
       clear = Math.max(clear, h);
       const rise = h - base;
       const kind: JumpKind = rise > EDGE ? "up" : rise < -EDGE ? "down" : "over";
+      if (shift !== 0 && kind !== "up") continue;
       let reachable: boolean;
       if (kind === "up") reachable = rise <= MAX_JUMP_UP && distance <= lerp(1.5, 0.9, rise / MAX_JUMP_UP) + speed * 0.12;
       else if (kind === "down") reachable = distance <= 0.85 + speed * 0.2;
@@ -290,8 +329,8 @@ export class CatJump {
       if (depth >= inset + half * 2 + 0.09) {
         // Room to land facing the way it jumped.
         const along = near + inset + half + 0.04;
-        candidate.x = origin.x + dx * along;
-        candidate.z = origin.z + dz * along;
+        candidate.x = startX + dx * along;
+        candidate.z = startZ + dz * along;
         candidate.yaw = yaw;
         count += 1;
         continue;
@@ -311,10 +350,10 @@ export class CatJump {
       const right = extent(-1);
       const need = half + 0.07;
       if (left + right < need * 2) continue;
-      const shift = left < need ? left - need : right < need ? need - right : 0;
+      const slide = left < need ? left - need : right < need ? need - right : 0;
       const faceLeft = Math.abs(left - right) > 0.1 ? left > right : angleDelta(yaw, locomotion.yaw) >= 0;
-      candidate.x = origin.x + dx * middle + dz * shift;
-      candidate.z = origin.z + dz * middle - dx * shift;
+      candidate.x = startX + dx * middle + dz * slide;
+      candidate.z = startZ + dz * middle - dx * slide;
       candidate.yaw = yaw + (faceLeft ? Math.PI / 2 : -Math.PI / 2);
       count += 1;
     }
@@ -334,6 +373,7 @@ export class CatJump {
       if (upA === 0) return a.distance - b.distance;
       return Math.abs(b.y - a.y) > 0.02 ? b.y - a.y : a.distance - b.distance;
     });
+    if (shift === 0) this.level = level;
     for (const candidate of order) {
       out.point.set(candidate.x, candidate.y, candidate.z);
       out.yaw = candidate.yaw;
@@ -341,18 +381,7 @@ export class CatJump {
       out.clearY = candidate.clearY;
       if (this.fit(out, power)) return true;
     }
-
-    // ---- nothing to jump onto: a hop along the floor, as far as there is floor -------
-    const wanted = clamp(0.45 + speed * 0.3 + power * 0.7, 0.45, 1.6);
-    va.set(origin.x, base + 0.2, origin.z);
-    vb.set(origin.x + dx * (wanted + half + 0.1), base + 0.2, origin.z + dz * (wanted + half + 0.1));
-    const open = environment.sweep(va, vb, 0.07) * (wanted + half + 0.1) - half - 0.1;
-    const length = Math.max(0, Math.min(wanted, level - half - 0.06, open));
-    out.point.set(origin.x + dx * length, base, origin.z + dz * length);
-    out.yaw = yaw;
-    out.kind = "hop";
-    out.clearY = base;
-    return this.fit(out, power);
+    return false;
   }
 
   /** Finds the lowest arc to `target` that touches nothing. */
