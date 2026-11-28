@@ -5,11 +5,14 @@ import { createCommand, type CatCommand } from "../cat/controller";
 import { clamp, damp } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
 import { HumanModel } from "../human/human-model";
+import type { DayStats, Prompt } from "../ui/hud";
+import { propName } from "../world/names";
 import type { Prop } from "../world/props";
 import { FollowCamera } from "./camera";
 import { Graphics, type Quality } from "./graphics";
 import type { InputState } from "./input";
 import { Simulation } from "./simulation";
+import { Tasks } from "./tasks";
 
 /**
  * The game as the player sees it: the simulation, plus a renderer, a camera
@@ -31,6 +34,7 @@ const SHELLS: Record<Quality, number> = { low: 8, medium: 16, high: 24 };
 const MAX_STEP = 1 / 50;
 
 const centre = new THREE.Vector3();
+const projected = new THREE.Vector3();
 
 export class Game {
   static async create(canvas: HTMLCanvasElement, options: GameOptions): Promise<Game> {
@@ -54,6 +58,9 @@ export class Game {
   readonly command: CatCommand = createCommand();
   /** Seconds of play. */
   time = 0;
+  readonly tasks: Tasks;
+  /** What the day has cost the household so far. */
+  readonly stats = { knocked: 0, broken: 0, shooed: 0, meows: 0 };
   private readonly aimMarker: THREE.Group;
   private aimShown = 0;
   private readonly lampLights: { prop: Prop; light: THREE.PointLight; bulb: THREE.Object3D; level: number }[] = [];
@@ -98,6 +105,20 @@ export class Game {
     this.aimMarker.visible = false;
     scene.add(this.aimMarker);
 
+    this.tasks = new Tasks(simulation);
+    const stats = this.stats;
+    simulation.listen({
+      fall: () => (stats.knocked += 1),
+      shatter: () => {
+        stats.knocked += 1;
+        stats.broken += 1;
+      },
+      meow: () => (stats.meows += 1),
+      moment: (moment) => {
+        if (moment === "shoo") stats.shooed += 1;
+      },
+    });
+
     this.camera = new FollowCamera(graphics.camera, simulation.physics);
     simulation.cat.centre(centre);
     this.camera.snap(centre, simulation.cat.locomotion.yaw);
@@ -135,6 +156,7 @@ export class Game {
     const step = Math.min(dt / steps, 1 / 24);
     for (let index = 0; index < steps; index += 1) {
       this.simulation.step(step, command);
+      this.tasks.update(step);
       // Buttons that fire once must not fire again in the same frame.
       if (index === 0 && steps > 1) {
         command.swipe = false;
@@ -188,6 +210,77 @@ export class Game {
 
   render(): void {
     this.graphics.render();
+  }
+
+  /** The day's figures, for the end card. */
+  get day(): DayStats {
+    return { seconds: this.time, ...this.stats };
+  }
+
+  /** What the buttons would do at this moment. */
+  prompts(out: Prompt[]): Prompt[] {
+    out.length = 0;
+    const simulation = this.simulation;
+    const controller = simulation.controller;
+    if (controller.jump.active || controller.spooked > 0) return out;
+    if (controller.aiming) {
+      out.push({ action: "jump", text: controller.aimValid ? "Let go to leap" : "Nowhere to land" });
+      return out;
+    }
+    if (controller.eating > 0) return out;
+    if (simulation.carried) out.push({ action: "grab", text: `Drop the ${propName(simulation.carried.kind)}` });
+    else if (simulation.canEat) out.push({ action: "grab", text: "Eat" });
+    else if (simulation.pickable) out.push({ action: "grab", text: `Pick up the ${propName(simulation.pickable.kind)}` });
+    if (simulation.focus) out.push({ action: "swipe", text: `Swat the ${propName(simulation.focus.kind)}` });
+    return out;
+  }
+
+  /**
+   * Where on the screen something in the world is, in pixels from the top
+   * left of a `width` by `height` picture. `ahead` is false if it is behind
+   * the camera.
+   */
+  project(point: THREE.Vector3, width: number, height: number, out: { x: number; y: number; ahead: boolean }): void {
+    const camera = this.graphics.camera;
+    projected.copy(point).applyMatrix4(camera.matrixWorldInverse);
+    out.ahead = projected.z < -0.05;
+    projected.applyMatrix4(camera.projectionMatrix);
+    out.x = (projected.x * 0.5 + 0.5) * width;
+    out.y = (-projected.y * 0.5 + 0.5) * height;
+  }
+
+  /** Just above the human's head, where a speech bubble goes. Returns false if there is nobody in. */
+  speechPoint(out: THREE.Vector3): boolean {
+    const human = this.simulation.human;
+    if (!human) return false;
+    human.body.crown(out);
+    out.y += 0.14;
+    return true;
+  }
+
+  /** Puts the camera in front of the cat, looking back at it: for the title screen. */
+  faceCat(): void {
+    const cat = this.simulation.cat;
+    cat.centre(centre);
+    this.camera.pitch = 0.17;
+    this.camera.distance = 1.2;
+    this.camera.snap(centre, cat.locomotion.yaw + 2.5);
+    this.camera.hands = 0;
+  }
+
+  /** Swings the camera slowly round the cat: for the title screen. */
+  drift(dt: number): void {
+    this.camera.yaw += dt * 0.07;
+    this.camera.hands = 0;
+  }
+
+  /** Hands the camera back to the player: behind the cat, at its usual distance. */
+  followCat(): void {
+    const cat = this.simulation.cat;
+    cat.centre(centre);
+    this.camera.pitch = 0.3;
+    this.camera.distance = 1.4;
+    this.camera.snap(centre, cat.locomotion.yaw);
   }
 }
 

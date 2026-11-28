@@ -1,0 +1,469 @@
+import type { Quality } from "../game/graphics";
+import type { Settings } from "../game/settings";
+import type { Task } from "../game/tasks";
+import type { HumanMood } from "../human/human";
+import "./hud.css";
+
+/**
+ * Everything drawn over the game: the to-do note, the button prompts, what
+ * the human says, and the title, pause and end screens. Plain DOM; the game
+ * tells it what to show and it reports back what was clicked.
+ */
+
+export type PromptAction = "swipe" | "grab" | "jump" | "meow" | "sit" | "scratch" | "list";
+
+export interface Prompt {
+  readonly action: PromptAction;
+  readonly text: string;
+}
+
+export interface DayStats {
+  readonly seconds: number;
+  readonly knocked: number;
+  readonly broken: number;
+  readonly shooed: number;
+  readonly meows: number;
+}
+
+export interface CoatChoice {
+  readonly id: string;
+  readonly label: string;
+}
+
+const GLYPHS: Record<PromptAction, { key: string; pad: string }> = {
+  swipe: { key: "E", pad: "X" },
+  grab: { key: "F", pad: "B" },
+  jump: { key: "Space", pad: "A" },
+  meow: { key: "Q", pad: "Y" },
+  sit: { key: "Z", pad: "D-pad down" },
+  scratch: { key: "R", pad: "RB" },
+  list: { key: "Tab", pad: "Back" },
+};
+
+const CONTROLS: readonly (readonly [keys: string, pad: string, what: string])[] = [
+  ["W A S D", "Left stick", "Walk"],
+  ["Mouse", "Right stick", "Look around"],
+  ["Shift", "RT", "Run"],
+  ["Ctrl", "LT", "Creep"],
+  ["Space", "A", "Jump: hold to aim, let go to leap"],
+  ["E", "X", "Swat with a paw"],
+  ["F", "B", "Pick up, put down, eat"],
+  ["R", "RB", "Scratch"],
+  ["Q", "Y", "Meow"],
+  ["Z", "D-pad down", "Sit, then lie down"],
+  ["Tab", "Back", "The to-do list"],
+  ["Esc", "Start", "Pause"],
+];
+
+const QUALITY_LABEL: Record<Quality, string> = { low: "Low", medium: "Medium", high: "High" };
+const QUALITIES: readonly Quality[] = ["low", "medium", "high"];
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function button(label: string, className: string, onClick: () => void): HTMLButtonElement {
+  const node = el("button", className, label);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+export class Hud {
+  /** The player has asked to begin. */
+  onStart: (() => void) | null = null;
+  onResume: (() => void) | null = null;
+  /** Start the day again from the beginning. */
+  onRestart: (() => void) | null = null;
+  /** A setting changed. `rebuild` is true when it needs the cat or the renderer built again. */
+  onSettings: ((settings: Settings, rebuild: boolean) => void) | null = null;
+
+  private readonly root: HTMLElement;
+  private readonly note: HTMLElement;
+  private readonly noteCount: HTMLElement;
+  private readonly noteList: HTMLElement;
+  private readonly noteFoot: HTMLElement;
+  private readonly tab: HTMLElement;
+  private readonly prompts: HTMLElement;
+  private readonly toast: HTMLElement;
+  private readonly speech: HTMLElement;
+  private readonly title: HTMLElement;
+  private readonly pause: HTMLElement;
+  private readonly end: HTMLElement;
+  private readonly endStats: HTMLElement;
+  private readonly rows = new Map<string, { item: HTMLElement; count: HTMLElement }>();
+  private readonly toasts: { text: string; fresh: boolean }[] = [];
+  private toastTimer = 0;
+  private speechTimer = 0;
+  private promptKey = "";
+  private listOpen = true;
+  private playing = false;
+  private gamepad = false;
+
+  constructor(parent: HTMLElement, private readonly tasks: readonly Task[], private readonly settings: Settings, private readonly coats: readonly CoatChoice[]) {
+    const root = el("div");
+    root.id = "hud";
+    this.root = root;
+
+    // ---- the note ----
+    this.note = el("div", "note");
+    const heading = el("div", "note-title", "To do");
+    this.noteCount = el("small");
+    heading.append(this.noteCount);
+    this.noteList = el("ul", "note-list");
+    this.noteFoot = el("div", "note-foot");
+    this.note.append(heading, this.noteList, this.noteFoot);
+    this.tab = el("div", "tab");
+    for (const task of tasks) if (!task.hidden) this.addRow(task, false);
+    this.note.dataset.open = "false";
+    this.tab.dataset.open = "false";
+
+    this.prompts = el("div", "prompts");
+    this.toast = el("div", "toast");
+    this.speech = el("div", "speech");
+
+    this.title = this.buildTitle();
+    this.pause = this.buildPause();
+    this.pause.hidden = true;
+    this.endStats = el("div", "stats");
+    this.end = this.buildEnd();
+    this.end.hidden = true;
+
+    root.append(this.note, this.tab, this.prompts, this.toast, this.speech, this.title, this.pause, this.end);
+    parent.append(root);
+    this.refreshNote();
+  }
+
+  // ---- building ----------------------------------------------------------------------------
+
+  private keys(): HTMLElement {
+    const list = el("dl", "keys");
+    for (const [keys, pad, what] of CONTROLS) {
+      const term = el("dt");
+      term.append(el("kbd", "", keys), " ", el("kbd", "pad", pad));
+      list.append(term, el("dd", "", what));
+    }
+    return list;
+  }
+
+  private stepper(label: string, read: () => string, step: (direction: 1 | -1) => void): HTMLElement {
+    const row = el("div", "row");
+    const value = el("span", "value", read());
+    const controls = el("span", "stepper");
+    const move = (direction: 1 | -1) => (): void => {
+      step(direction);
+      value.textContent = read();
+    };
+    controls.append(button("‹", "small", move(-1)), value, button("›", "small", move(1)));
+    row.append(el("span", "", label), controls);
+    return row;
+  }
+
+  private slider(label: string, minimum: number, maximum: number, read: () => number, write: (value: number) => void): HTMLElement {
+    const row = el("label", "row");
+    const input = el("input");
+    input.type = "range";
+    input.min = String(minimum);
+    input.max = String(maximum);
+    input.step = String((maximum - minimum) / 20);
+    input.value = String(read());
+    input.addEventListener("change", () => write(Number(input.value)));
+    row.append(el("span", "", label), input);
+    return row;
+  }
+
+  private changed(rebuild: boolean): void {
+    this.onSettings?.(this.settings, rebuild);
+  }
+
+  private buildTitle(): HTMLElement {
+    const settings = this.settings;
+    const screen = el("div", "screen title");
+    const main = el("div", "main");
+    const wordmark = el("h1", "wordmark");
+    wordmark.append("Cat", el("em", "", "scapades"));
+    const start = button("Start the day", "primary", () => this.onStart?.());
+    const buttons = el("div", "buttons");
+    buttons.append(start);
+    main.append(wordmark, el("p", "tagline", "A day in the life of a small domestic menace."), buttons);
+
+    const side = el("div", "panel side");
+    side.append(el("h2", "", "The cat"));
+    const coatIndex = (): number => Math.max(0, this.coats.findIndex((coat) => coat.id === settings.coat));
+    side.append(
+      this.stepper(
+        "Coat",
+        () => this.coats[coatIndex()]?.label ?? settings.coat,
+        (direction) => {
+          const next = this.coats[(coatIndex() + direction + this.coats.length) % this.coats.length];
+          if (!next) return;
+          settings.coat = next.id;
+          this.changed(true);
+        },
+      ),
+      this.slider("Chonk", 0, 1, () => settings.chonk, (value) => {
+        settings.chonk = value;
+        this.changed(true);
+      }),
+      this.stepper(
+        "Picture",
+        () => QUALITY_LABEL[settings.quality],
+        (direction) => {
+          settings.quality = QUALITIES[(QUALITIES.indexOf(settings.quality) + direction + QUALITIES.length) % QUALITIES.length] as Quality;
+          this.changed(true);
+        },
+      ),
+    );
+    side.append(el("h2", "", "How to be a cat"), this.keys());
+    screen.append(main, side);
+    return screen;
+  }
+
+  private buildPause(): HTMLElement {
+    const settings = this.settings;
+    const screen = el("div", "screen centre pause");
+    const panel = el("div", "panel");
+    panel.append(el("h2", "", "Paused"));
+    panel.append(
+      this.slider("Sound", 0, 1, () => settings.volume, (value) => {
+        settings.volume = value;
+        this.changed(false);
+      }),
+      this.slider("Look speed", 0.3, 2.5, () => settings.sensitivity, (value) => {
+        settings.sensitivity = value;
+        this.changed(false);
+      }),
+    );
+    const invert = el("label", "row");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = settings.invertY;
+    box.addEventListener("change", () => {
+      settings.invertY = box.checked;
+      this.changed(false);
+    });
+    invert.append(el("span", "", "Flip looking up and down"), box);
+    panel.append(invert);
+    const buttons = el("div", "buttons");
+    buttons.append(
+      button("Back to it", "primary", () => this.onResume?.()),
+      button("Start the day again", "", () => this.onRestart?.()),
+    );
+    panel.append(buttons, el("p", "note-line", "Coat, chonk and picture quality are chosen on the title screen."));
+    const side = el("div", "panel side");
+    side.append(el("h2", "", "How to be a cat"), this.keys());
+    screen.append(panel, side);
+    return screen;
+  }
+
+  private buildEnd(): HTMLElement {
+    const screen = el("div", "screen centre end");
+    const panel = el("div", "panel");
+    panel.append(
+      el("h2", "", "A good day's work"),
+      el("p", "", "Everything that needed doing has been done, and there was a nap in the sun to finish. The human will be finding things for weeks."),
+      this.endStats,
+    );
+    const buttons = el("div", "buttons");
+    buttons.append(
+      button("Stay a while", "primary", () => this.onResume?.()),
+      button("Start a new day", "", () => this.onRestart?.()),
+    );
+    panel.append(buttons);
+    screen.append(panel);
+    return screen;
+  }
+
+  // ---- the note ------------------------------------------------------------------------------
+
+  private addRow(task: Task, fresh: boolean): void {
+    const item = el("li", "task");
+    const count = el("span", "count");
+    item.append(el("span", "box"), el("span", "text", task.text), count);
+    if (fresh) item.classList.add("new");
+    this.noteList.append(item);
+    this.rows.set(task.id, { item, count });
+    this.paintRow(task, false);
+  }
+
+  private paintRow(task: Task, fresh: boolean): void {
+    const row = this.rows.get(task.id);
+    if (!row) return;
+    row.item.classList.toggle("done", task.done);
+    if (fresh && task.done) row.item.classList.add("fresh");
+    row.count.textContent = task.goal > 1 && !task.done ? `${task.count}/${task.goal}` : "";
+  }
+
+  private refreshNote(): void {
+    let done = 0;
+    let total = 0;
+    for (const task of this.tasks) {
+      if (task.hidden) continue;
+      total += 1;
+      if (task.done) done += 1;
+    }
+    this.noteCount.textContent = `${done} of ${total}`;
+    const glyph = this.gamepad ? GLYPHS.list.pad : GLYPHS.list.key;
+    this.noteFoot.textContent = `${glyph} folds this away`;
+    this.tab.replaceChildren(`To do · ${done}/${total}`, this.kbd(glyph));
+    const show = this.playing;
+    this.note.dataset.open = String(show && this.listOpen);
+    this.tab.dataset.open = String(show && !this.listOpen);
+  }
+
+  private kbd(label: string): HTMLElement {
+    return el("kbd", this.gamepad ? "pad" : "", label);
+  }
+
+  /** A task has moved on: a step, a tick, or a new one on the list. */
+  progress(task: Task): void {
+    if (!this.rows.has(task.id)) {
+      this.addRow(task, true);
+      this.toasts.push({ text: task.text, fresh: true });
+    } else {
+      this.paintRow(task, true);
+      if (task.done) this.toasts.push({ text: task.text, fresh: false });
+    }
+    this.refreshNote();
+  }
+
+  toggleList(): void {
+    this.listOpen = !this.listOpen;
+    this.refreshNote();
+  }
+
+  // ---- while playing ---------------------------------------------------------------------------
+
+  /** What the buttons would do right now. */
+  setPrompts(prompts: readonly Prompt[], gamepad: boolean): void {
+    if (gamepad !== this.gamepad) {
+      this.gamepad = gamepad;
+      this.promptKey = "";
+      this.refreshNote();
+    }
+    const key = prompts.map((prompt) => `${prompt.action}:${prompt.text}`).join("|");
+    if (key === this.promptKey) return;
+    this.promptKey = key;
+    this.prompts.replaceChildren(
+      ...prompts.map((prompt) => {
+        const node = el("span", "prompt");
+        const glyph = GLYPHS[prompt.action];
+        node.append(this.kbd(gamepad ? glyph.pad : glyph.key), prompt.text);
+        return node;
+      }),
+    );
+  }
+
+  /** Puts words in the human's mouth. */
+  speak(text: string, mood: HumanMood): void {
+    this.speech.textContent = text;
+    this.speech.dataset.mood = mood;
+    this.speech.dataset.show = "true";
+    this.speechTimer = 1.6 + text.length * 0.055;
+  }
+
+  /**
+   * Where the speech bubble's tail should point, in pixels from the top
+   * left. `ahead` is false when the speaker is behind the camera.
+   */
+  placeSpeech(x: number, y: number, ahead: boolean): void {
+    if (this.speechTimer <= 0) return;
+    const width = this.speech.offsetWidth;
+    const height = this.speech.offsetHeight;
+    const margin = 14;
+    const maxX = window.innerWidth - width - margin;
+    const maxY = window.innerHeight - height - margin - 60;
+    let left = x - width / 2;
+    let top = y - height - 16;
+    if (!ahead) {
+      // Somewhere behind: park it at the bottom edge, on the side they are on.
+      left = x < window.innerWidth / 2 ? margin : maxX;
+      top = maxY;
+    }
+    const clampedX = Math.min(Math.max(left, margin), Math.max(margin, maxX));
+    const clampedY = Math.min(Math.max(top, margin + 50), Math.max(margin, maxY));
+    this.speech.dataset.edge = String(!ahead || Math.abs(clampedX - left) > 4 || Math.abs(clampedY - top) > 4);
+    this.speech.style.transform = `translate(${Math.round(clampedX)}px, ${Math.round(clampedY)}px)`;
+  }
+
+  update(dt: number): void {
+    if (this.speechTimer > 0) {
+      this.speechTimer -= dt;
+      if (this.speechTimer <= 0) this.speech.dataset.show = "false";
+    }
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0.4) this.toast.dataset.show = "false";
+    }
+    if (this.toastTimer <= 0 && this.toasts.length > 0 && this.playing) {
+      const next = this.toasts.shift();
+      if (next) {
+        const mark = el("span", "mark", next.fresh ? "+" : "✓");
+        const words = next.fresh ? el("span", "", next.text) : el("s", "", next.text);
+        this.toast.replaceChildren(mark, words, el("small", "", next.fresh ? "One more thing" : "Done"));
+        this.toast.dataset.show = "true";
+        this.toastTimer = 3.1;
+      }
+    }
+  }
+
+  // ---- screens ---------------------------------------------------------------------------------
+
+  /** Shows or hides everything that belongs to play rather than to a menu. */
+  private setPlaying(playing: boolean): void {
+    this.playing = playing;
+    this.prompts.hidden = !playing;
+    this.refreshNote();
+  }
+
+  showTitle(): void {
+    this.title.hidden = false;
+    this.pause.hidden = true;
+    this.end.hidden = true;
+    this.setPlaying(false);
+  }
+
+  showPlay(): void {
+    this.title.hidden = true;
+    this.pause.hidden = true;
+    this.end.hidden = true;
+    this.setPlaying(true);
+  }
+
+  showPause(): void {
+    this.pause.hidden = false;
+    this.setPlaying(false);
+  }
+
+  showEnd(stats: DayStats): void {
+    const minutes = Math.floor(stats.seconds / 60);
+    const seconds = Math.floor(stats.seconds % 60);
+    const rows: readonly (readonly [string, string])[] = [
+      ["Time taken", `${minutes}:${String(seconds).padStart(2, "0")}`],
+      ["Things knocked off things", String(stats.knocked)],
+      ["Things broken", String(stats.broken)],
+      ["Times shooed", String(stats.shooed)],
+      ["Meows", String(stats.meows)],
+    ];
+    this.endStats.replaceChildren(...rows.flatMap(([label, value]) => [el("span", "", label), el("b", "", value)]));
+    this.end.hidden = false;
+    this.setPlaying(false);
+  }
+
+  /** Stops everything animating, so that a screenshot shows things as they end up. */
+  freeze(): void {
+    this.root.classList.add("still");
+  }
+
+  /** True while a menu is up. */
+  get busy(): boolean {
+    return !this.playing;
+  }
+
+  dispose(): void {
+    this.root.remove();
+  }
+}

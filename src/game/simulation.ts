@@ -180,6 +180,14 @@ export class Simulation implements HumanWorld {
 
   // ---- what the person can see of the world, and do to it ----------------------------------
 
+  /** True when the cat has its nose over a full bowl. */
+  get canEat(): boolean {
+    if (!this.bowlFull || this.carried) return false;
+    const bowl = this.level.bowl;
+    const mouth = this.controller.mouth(vc);
+    return Math.hypot(mouth.x - bowl.x, mouth.z - bowl.z) < 0.3 && Math.abs(mouth.y - bowl.y) < 0.45;
+  }
+
   get bowlFull(): boolean {
     return this.kibble > 0.02;
   }
@@ -233,7 +241,7 @@ export class Simulation implements HumanWorld {
     const controller = this.controller;
     this.updateFocus();
     controller.interest = this.pickInterest();
-    controller.reachFor = this.pickable ? this.pickable.position : null;
+    controller.reachFor = this.canEat ? this.level.bowl : this.pickable ? this.pickable.position : null;
     controller.update(dt, command);
     this.updateStrike(dt);
     this.body.update(null, controller.jump.airborne);
@@ -432,7 +440,7 @@ export class Simulation implements HumanWorld {
   private bite(mouth: THREE.Vector3): boolean {
     if (this.carried) return false;
     const bowl = this.level.bowl;
-    if (this.bowlFull && Math.hypot(mouth.x - bowl.x, mouth.z - bowl.z) < 0.2 && Math.abs(mouth.y - bowl.y) < 0.25) {
+    if (this.bowlFull && Math.hypot(mouth.x - bowl.x, mouth.z - bowl.z) < 0.22 && Math.abs(mouth.y - bowl.y) < 0.25) {
       // Dinner comes before theft.
       this.controller.eat(bowl, this.kibble * 3.4);
       this.emit("eat");

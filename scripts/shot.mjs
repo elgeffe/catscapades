@@ -2,7 +2,7 @@
 /**
  * Headless screenshot of any page served by the dev server.
  *
- *   node scripts/shot.mjs "lab.html?views=side,front" out.png [--width 1600] [--height 900] [--eval "js"]
+ *   node scripts/shot.mjs "lab.html?views=side,front" out.png [--width 1600] [--height 900] [--eval "js"] [--wait ms]
  *
  * The page signals readiness by setting `window.__ready = true`. If a dev
  * server is already listening on CATSCAPADES_URL (default
@@ -75,6 +75,7 @@ if (flags.has("eval")) {
   const result = await page.evaluate(flags.get("eval"));
   if (result !== undefined) console.log(typeof result === "string" ? result : JSON.stringify(result, null, 2));
 }
+if (flags.has("wait")) await page.waitForTimeout(Number(flags.get("wait")));
 await mkdir(path.dirname(path.resolve(output)), { recursive: true });
 await page.screenshot({ path: output });
 const info = await page.evaluate(() => window.__info ?? null);
