@@ -1,170 +1,157 @@
-# Catscapades — A Perfectly Quiet Morning
+# Catscapades
 
-A desktop browser stealth-comedy MVP about an extremely innocent cat. Observe a morning routine, create distractions, steal and carry evidence, prepare a domestic catastrophe, and make it back to the garden box before the homeowner catches you.
+A small game about being a cat in somebody's flat. You have a to-do list. The
+person who lives there has a day of their own and would like to get on with it.
 
-## Included
-
-- A fully rigged tabby cat with a curved skinned torso, a short muzzle and recessed almond eyes, cupped ears, tapered digitigrade limbs with buried shoulder/hip joins, padded paws, and a continuous tail; expressive pupils and eyelids, four blended gaits, gaze stabilisation, and authored pose states
-- Rapier 3D physics: a kinematic character controller for the cat and homeowner, dynamic rigid bodies for every swipeable prop, and real vertical traversal
-- Contextual leaps onto authored ledges — chair to table, floor to worktop to wall shelf, planter, box, sideboard, washing machine — plus a forward ledge probe so unauthored geometry is climbable too
-- Four authored semi-fixed camera compositions, including utility-nook coverage, with dead zones, look-ahead, FOV blending, separated movement-basis blending, and transition hysteresis
-- A three-room house built from typed level data: kitchen, breakfast room, utility nook and garden, with procedural wood, tile, grass and plaster surfaces
-- Contextual paw actions, five carryable item types, and escalating disaster states (running sink → pooling → overflow, punctured flour, opened cupboard, broken crockery)
-- One homeowner with a morning routine, stimulus investigation, suspicion, pursuit and forgiving catch/reset behaviour
-- Six-stage objective chain, multi-condition finale, and four optional challenges
-- A standalone model viewer plus headless model inspection and screenshot tooling
-- Desktop keyboard and standard gamepad controls
-- Pause/settings menu, graphics mode, independent quiet music/effects controls, local persistence, and developer diagnostics including Rapier collider wireframes
-- Procedural primitive art; no external assets
-- Relative Vite base path, suitable for GitHub Pages builds
-
-## Run
+Everything in it is generated when the page loads: the cat is grown from a
+description of its bones, muscles and fat, the flat is built from code, and
+every sound is synthesised. There are no model, texture or audio files.
 
 ```bash
 npm install
-npm run dev
+npm run dev        # then open the address Vite prints
 ```
 
-Then open the local URL shown by Vite.
+## What is in it
 
-## Production build
-
-```bash
-npm run build
-npm run preview
-```
-
-The built static site is written to `dist/`.
+- **A cat built from anatomy.** A skeleton, two dozen muscles, nine fat pads
+  and the skin that follows from them, with shell fur, seven coats and a
+  slider from lean to round.
+- **Movement that is solved, not played back.** Paws are planted on the real
+  floor, the spine bends into turns, the hips follow the shoulders, and the
+  rump and belly carry on moving after the rest of the cat has stopped.
+- **Leaps that look before they go.** Hold jump to see where the cat will land:
+  up onto a worktop, down off a shelf, across a gap, along a narrow ledge.
+- **A flat full of things that are not nailed down.** Four rooms and about 75
+  loose objects with real physics: mugs smash, plants tip, the fish is there
+  for the taking.
+- **A person with a routine.** They work, make coffee, read, doze off, come
+  running at a crash, put things back, shoo cats off worktops, fill the bowl
+  when asked loudly enough, and occasionally fall over the cat.
+- **A to-do list.** Fourteen small ambitions, from "Knock the mug off the
+  desk" to "Leave the toy mouse on the human's pillow", ending in a nap.
 
 ## Controls
 
-| Desktop | Action |
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Move | WASD or arrows | Left stick |
+| Look | Mouse | Right stick |
+| Zoom | Mouse wheel | |
+| Run | Shift | Right trigger |
+| Creep | Ctrl or C | Left trigger |
+| Jump (hold to aim, let go to leap) | Space | A |
+| Swat | E or left click | X |
+| Pick up, put down, eat | F or right click | B |
+| Meow | Q | Y |
+| Sit, then lie down | Z or X | D-pad down |
+| Scratch | R | Right bumper |
+| To-do list | Tab | Back |
+| Pause | Esc or P | Start |
+
+Prompts on screen follow whichever of the two you touched last. Coat, build,
+picture quality, sound level and look speed are on the title and pause screens
+and are remembered.
+
+## Commands
+
+```bash
+npm run dev          # development server
+npm run build        # type-check, then build the static site into dist/
+npm run preview      # serve the built site
+npm run typecheck    # strict TypeScript, no emit
+npm test             # the whole game, played headless by vitest
+npm run shot -- "<page and query>" out.png    # one headless screenshot
+```
+
+Pushing to `main` builds and publishes `dist/` to GitHub Pages.
+
+## How the cat is made
+
+1. **Anatomy** (`src/cat/anatomy.ts`). Joints at real feline proportions, then
+   the masses that hang on them: rib cage, shoulder blades, the long thigh
+   muscles, the belly pouch, rump fat. Each mass is a signed-distance shape
+   that knows which bone, muscle or fat pad owns it.
+2. **Skin** (`src/creature/`). The smooth union of those shapes is skinned with
+   Surface Nets into one watertight mesh. Every vertex asks which masses it is
+   the surface of and inherits their bone weights, fur length, groom direction
+   and coat region. Nothing is painted by hand: change a muscle and the
+   silhouette, the skinning and the wobble all follow.
+3. **Coat and fur** (`src/cat/coat.ts`, `src/creature/fur.ts`). Patterns are
+   evaluated per vertex in the rest pose, so stripes slide with the muscle
+   under them. Fur is a stack of instanced shells with tapering strands and
+   its own inertia.
+4. **Rig** (`src/cat/rig.ts`). The pose is a few world-space goals: where the
+   hips and shoulders are, where each paw stands, what the head looks at. The
+   rig solves the rest: spline spine and neck, two-bone leg chains with
+   digitigrade feet, shoulder blades that ride free on the rib cage.
+5. **Soft tissue** (`src/creature/soft-tissue.ts`). Once the bones are posed,
+   each muscle is re-hung between its attachments, stretches, swells as it
+   shortens and stiffens when its group fires; each fat pad is a looser sprung
+   mass that sags, lags and squashes. Slack tissue ripples on a landing and a
+   driving haunch does not.
+6. **Locomotion and jumping** (`src/cat/locomotion.ts`, `src/cat/jump.ts`).
+   A stride clock decides when a paw may lift; a lifted paw is aimed at real
+   ground under where its hip will be. Jumps are planned arcs to a landing
+   found by reading the scene, with crouch, thrust, flight and landing all
+   solved by the same rig.
+
+## Where things are
+
+| Path | What it is |
 |---|---|
-| WASD / arrows | Move |
-| Shift | Scamper |
-| Ctrl | Stalk |
-| E | Contextual paw / swipe / steal / act innocent |
-| Q | Meow and create a sound stimulus |
-| Space | Contextual leap — leaps onto the named ledge when one is offered |
-| Escape | Pause/settings |
-| Backquote | Developer diagnostics |
+| `src/main.ts` | Start-up, the frame loop, title, pause and end |
+| `src/game/simulation.ts` | The game without the picture: physics, flat, props, cat, human and the rules between them. Runs headless |
+| `src/game/game.ts` | The simulation plus renderer, camera, prompts and day's statistics |
+| `src/game/tasks.ts` | The to-do list. It only watches the simulation |
+| `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard and gamepad, saved settings |
+| `src/game/script.ts` | Scripted input for tests and screenshots |
+| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, tail, eyes, ears, whiskers |
+| `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue |
+| `src/human/` | The person: generated body, rig, way-finding and the brain |
+| `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
+| `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic |
+| `src/audio/audio.ts` | Every sound, synthesised |
+| `src/ui/` | The heads-up display, in plain DOM and CSS |
+| `src/lab/lab.ts`, `lab.html` | The creature lab: the cat or the human alone on a contact sheet |
+| `scripts/shot.mjs` | Headless screenshots of either page |
 
-Gamepads use the left stick to move, A to interact, B to leap, X to meow, LB to stalk, RB to scamper, and Menu to pause. Prompts automatically switch to the active device.
+## Looking at things without playing
 
-## Programmatic playtesting
-
-The level has a rendering-independent, event-driven model. It exposes valid commands for the current state, rejects impossible actions, and emits events for movement, stimuli, items, preparations, objectives, and completion. Run the canonical playthrough without a browser:
+The game and the lab both take their set-up from the address, and both set
+`window.__ready` and `window.__info` when a frame is done, which is what
+`scripts/shot.mjs` waits for.
 
 ```bash
-npm run playtest
+# The cat from four sides, then in clay, then a trot as six successive moments
+npm run shot -- "lab.html?views=side,quarter,front,face" cat.png
+npm run shot -- "lab.html?views=side,quarter&mat=clay" clay.png
+npm run shot -- "lab.html?scene=walk&speed=1.9&t=2&strip=6&interval=0.06" trot.png
+
+# One frame of the game: start by the sofa, scratch it for five seconds, look from the side
+npm run shot -- "index.html?shot=1&hud=play&at=-2.62,0,-1.6,-90&drive=idle:0.4,scratch:5&t=0.3&orbit=20,18,1.5" sofa.png
 ```
 
-The same model is exercised by tests for the critical path, the key's counter-jump prerequisite, alternate preparation order, and action availability. This makes objective deadlocks and unclear prerequisites reproducible before tuning the Three.js presentation.
-
-Agentic development instructions live in `.agents/skills/catscapades-playtest`. An agent can invoke the bundled validation workflow directly:
-
-```bash
-.agents/skills/catscapades-playtest/scripts/run-playtest.sh
-```
-
-## Architecture
-
-`src/main.ts` owns bootstrap and pause/settings wiring. `src/input.ts` centralizes keyboard and gamepad actions. `src/core/gameplay.ts` contains pure interaction, stimulus, suspicion, camera-hysteresis, and objective rules; `src/core/pathfinding.ts` contains the rendering-independent A* floor-grid solver. `src/settings.ts` provides guarded localStorage persistence. `src/game.ts` composes the Three.js world, kinematic collision, authored cameras, cat, homeowner, props, objectives, and presentation while the prototype is incrementally extracted.
-
-The simulation runs at a fixed 60 Hz with capped frame accumulation. The cat stays kinematic and the project retains its small authored collision layer rather than adding a rigid-body dependency.
+The parameters are listed at the top of `src/main.ts` and `src/lab/lab.ts`,
+and the little language `drive=` speaks is described in `src/game/script.ts`.
 
 ## Tests
 
-```bash
-npm run typecheck
-npm test
-npm run build
-npm audit
-```
-
-## GitHub Pages
-
-The Vite configuration uses a relative base path and `.github/workflows/deploy.yml` builds and uploads `dist/`. Enable GitHub Pages with **GitHub Actions** as the source, then push to `main`. No backend, secret, or root-relative runtime asset path is required.
+`npm test` plays the game without a renderer: the rig returns the rest pose for
+the rest goals, paws do not slide in stance, the belly swings when the cat
+brakes and then settles, the jump planner reaches the worktop but not the top
+of the wardrobe, the human makes coffee, comes running, shoos, tidies and
+feeds, and a scripted cat gets through every item on the to-do list.
 
 ## Known limitations
 
-- The cat uses a purpose-built procedural character mesh and rig; most scenery, prop art, animation, and sound remain stylised procedural assets rather than an external production asset pipeline.
-- Navigation and prop motion are authored for this single compact level rather than general-purpose physics or navmesh systems.
-- The developer panel reports runtime state but visual collider/route overlays remain an authoring follow-up.
+- Desktop browsers with WebGL 2 only. There are no touch controls.
+- The picture is tuned by eye in a software renderer; sharpness adapts to the
+  frame rate, and "Picture" on the title screen trades fur and shadows for
+  speed.
+- Sound has only been checked for not throwing: mixing it needs ears.
+- One flat, one person, one day.
 
-## Prototype notes
+## Licence
 
-This deliberately uses a tiny hand-rolled collision layer rather than Rapier. It is appropriate for this controlled grey-box: static axis-aligned walls and furniture, planar cat movement, and a few scripted dynamic props. A production level with arbitrary meshes, stairs, moving platforms, and many interacting rigid bodies is where a dedicated physics/query layer becomes more attractive.
-
-The camera is authored by zone. Each zone provides a fixed composition, a target dead zone, soft follow factors and transition thresholds. Movement is calculated from the camera's current projected forward/right basis, so it remains continuous during camera blends.
-
-## Architecture
-
-| Area | Module |
-|---|---|
-| Bootstrap, loop, settings | `src/main.ts`, `src/settings.ts`, `src/input.ts` |
-| Orchestration | `src/game.ts` |
-| Physics | `src/physics/physics-world.ts` (Rapier world, character controller, dynamic bodies, ledge probe) |
-| Cat locomotion | `src/cat/cat-controller.ts` |
-| Animation | `src/anim/cat-animator.ts`, `src/anim/leg-ik.ts`, `src/anim/owner-animator.ts` |
-| Camera | `src/camera/camera-director.ts` |
-| Models | `src/models/` — `cat.ts`, `cat-geometry.ts`, `owner.ts`, `furniture.ts`, `props.ts`, `materials.ts`, `registry.ts`, `inspect.ts` |
-| Level | `src/level/level-data.ts` (authored data), `src/level/level-builder.ts` (scene + colliders) |
-| Rendering-independent rules | `src/core/` — `gameplay.ts`, `level-model.ts`, `math.ts`, `pathfinding.ts` |
-| Model viewer | `viewer.html`, `src/viewer/` |
-
-Visuals and collision come from one source: each furniture builder returns its own
-collision boxes, so a piece can never be visible-but-not-solid. Level geometry,
-camera framing, jump targets, interaction stations, and the homeowner's routine are
-typed data in `src/level/level-data.ts` rather than being embedded in controllers.
-
-### Physics
-
-Rapier replaced the original hand-rolled circle-vs-AABB collision layer. The MVP
-needs the cat to climb onto counters, chairs, boxes and tables; the previous solver
-was a set of 2D rectangles with no notion of "on top of", so vertical traversal
-could only ever be faked with proximity flags. Rapier supplies grounded checks,
-auto-step, ground snapping and slide-along-wall, and makes swiped crockery behave
-without per-object code.
-
-Locomotion feel stays authored. The cat and homeowner are kinematic; only props are
-dynamic, capped in number, and allowed to sleep. Contextual leaps follow an authored
-arc to a known landing point rather than a ballistic trajectory, because a ballistic
-arc has to clear the lip of a surface using horizontal speed the cat usually does not
-have when taking off pressed against a cupboard face.
-
-## Model viewer and inspection
-
-Every visual asset is registered in `src/models/registry.ts` and can be built,
-measured, animated and screenshotted in isolation.
-
-```bash
-npm run models                  # list every registered model
-npm run models -- cat --clips   # bounds, geometry, joint tree, per-clip motion
-npm run models -- --all         # audit everything; exits non-zero on warnings
-npm run models:capture -- cat   # screenshots from hero/front/side/top
-npm run dev                     # then open /viewer.html for interactive review
-```
-
-`scripts/capture-game.mjs` photographs the running game, and can drop the cat
-anywhere in the level and drive the simulation deterministically:
-
-```bash
-node scripts/capture-game.mjs --at 5.3,-5.0 --drive "w:0.6,jump:0.3,idle:0.5"
-```
-
-See `.agents/skills/catscapades-model-viewer/SKILL.md` for the full workflow.
-
-## Known limitations
-
-- Music and effects are synthesized rather than recorded assets, and there are no subtitles yet.
-- The homeowner uses an obstacle-aware A* floor grid sourced from the same
-  collider boxes as the rendered furniture. Moving props are intentionally not
-  baked into the route grid; the kinematic controller pushes or slides around
-  those lightweight pieces at runtime.
-- The production JavaScript chunk exceeds Vite's 500 kB warning threshold now that
-  Rapier is bundled. Load performance is within the desktop target; splitting the
-  viewer and debug modules is the next step if it grows.
-- Headless Chromium renders through SwiftShader at single-digit frame rates, so the
-  capture tooling should use `--drive` rather than real key presses for anything
-  timing-sensitive.
+Apache 2.0. See `LICENSE`.
