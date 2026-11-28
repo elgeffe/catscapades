@@ -37,6 +37,8 @@ const GROUPS = {
   obstacle: interaction(LAYER.OBSTACLE, LAYER.PROP | LAYER.DEBRIS | LAYER.CAT | LAYER.HUMAN),
   prop: interaction(LAYER.PROP, SOLID | LAYER.PROP | LAYER.CAT | LAYER.HUMAN | LAYER.DEBRIS),
   debris: interaction(LAYER.DEBRIS, SOLID | LAYER.PROP | LAYER.DEBRIS),
+  /** A prop the cat has just let go of: it must fall clear of the cat before the cat can touch it again. */
+  loose: interaction(LAYER.PROP, SOLID | LAYER.PROP | LAYER.HUMAN | LAYER.DEBRIS),
   cat: interaction(LAYER.CAT, LAYER.PROP),
   human: interaction(LAYER.HUMAN, LAYER.PROP),
   /** Queries: what holds a paw up. */
@@ -47,7 +49,7 @@ const GROUPS = {
   querySolid: interaction(0xffff, SOLID),
 } as const;
 
-export type BodyLayer = "ground" | "obstacle" | "prop" | "debris" | "cat" | "human";
+export type BodyLayer = "ground" | "obstacle" | "prop" | "debris" | "loose" | "cat" | "human";
 
 export interface DynamicOptions {
   readonly position: THREE.Vector3;

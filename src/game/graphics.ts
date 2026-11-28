@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { LampSpec, Zone } from "../world/level";
@@ -17,20 +17,39 @@ import type { LampSpec, Zone } from "../world/level";
 
 export type Quality = "low" | "medium" | "high";
 
-/** Ambient occlusion that skips things which should not occlude: fur shells, glass, whiskers. */
+/**
+ * Ambient occlusion for this scene.
+ *
+ * The stock pass draws everything with one plain material to find depths and
+ * normals. That is wrong for two kinds of thing here. Fur shells, glass and
+ * whiskers should not occlude at all, so they are hidden for that drawing
+ * (`userData.noAO`, or any transparent material). And the cat's skin is
+ * deformed by its own shader, which the plain material knows nothing about,
+ * so it is hidden too and then drawn into the same buffer with a material
+ * that does (`special`).
+ */
 class SceneAmbientOcclusion extends GTAOPass {
   private readonly hidden: THREE.Object3D[] = [];
 
-  constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number) {
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    width: number,
+    height: number,
+    special: readonly AmbientOcclusionSpecial[],
+  ) {
     super(scene, camera, width, height);
-    const pass = this as unknown as { _overrideVisibility: () => void; _restoreVisibility: () => void };
+    const pass = this as unknown as { _overrideVisibility: () => void; _restoreVisibility: () => void; normalRenderTarget: THREE.WebGLRenderTarget };
     const override = pass._overrideVisibility.bind(this);
     const restore = pass._restoreVisibility.bind(this);
+    const set = new Set<THREE.Object3D>(special.map((entry) => entry.mesh));
     pass._overrideVisibility = () => {
       override();
       this.hidden.length = 0;
       scene.traverse((object) => {
         const skip = object.userData.noAO === true
+          || set.has(object)
           || ((object as THREE.Mesh).isMesh && ((object as THREE.Mesh).material as THREE.Material).transparent === true);
         if (skip && object.visible) {
           object.visible = false;
@@ -42,7 +61,109 @@ class SceneAmbientOcclusion extends GTAOPass {
       for (const object of this.hidden) object.visible = true;
       this.hidden.length = 0;
       restore();
+      if (special.length === 0) return;
+      const target = renderer.getRenderTarget();
+      const autoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.setRenderTarget(pass.normalRenderTarget);
+      for (const entry of special) {
+        if (!entry.mesh.visible) continue;
+        const original = entry.mesh.material;
+        entry.mesh.material = entry.material;
+        renderer.render(entry.mesh, camera);
+        entry.mesh.material = original;
+      }
+      renderer.setRenderTarget(target);
+      renderer.autoClear = autoClear;
     };
+  }
+}
+
+/** A mesh that needs its own material when depths and normals are drawn for ambient occlusion. */
+export interface AmbientOcclusionSpecial {
+  readonly mesh: THREE.Mesh;
+  readonly material: THREE.Material;
+}
+
+/**
+ * The last step: film-like tone mapping, then a gentle grade (a little more
+ * colour and contrast than the raw render, darker corners) and enough noise
+ * to keep the soft gradients on the walls from banding.
+ */
+class GradePass extends Pass {
+  private readonly quad: FullScreenQuad;
+  private readonly material: THREE.ShaderMaterial;
+
+  constructor() {
+    super();
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null },
+        exposure: { value: 1 },
+        saturation: { value: 1.14 },
+        contrast: { value: 1.07 },
+        vignette: { value: 0.3 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4( position.xy, 0.0, 1.0 );
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        uniform float exposure;
+        uniform float saturation;
+        uniform float contrast;
+        uniform float vignette;
+        varying vec2 vUv;
+
+        vec3 fit( vec3 v ) {
+          vec3 a = v * ( v + 0.0245786 ) - 0.000090537;
+          vec3 b = v * ( 0.983729 * v + 0.4329510 ) + 0.238081;
+          return a / b;
+        }
+
+        // The ACES filmic curve, as fitted by Stephen Hill.
+        vec3 film( vec3 colour ) {
+          const mat3 toAces = mat3( 0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777 );
+          const mat3 fromAces = mat3( 1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602 );
+          colour = fromAces * fit( toAces * ( colour * exposure / 0.6 ) );
+          return clamp( colour, 0.0, 1.0 );
+        }
+
+        void main() {
+          vec3 colour = film( texture2D( tDiffuse, vUv ).rgb );
+          colour = mix( colour * 12.92, pow( colour, vec3( 0.41666 ) ) * 1.055 - 0.055, step( 0.0031308, colour ) );
+          float luma = dot( colour, vec3( 0.2126, 0.7152, 0.0722 ) );
+          colour = mix( vec3( luma ), colour, saturation );
+          colour = ( colour - 0.5 ) * contrast + 0.5;
+          vec2 fromCentre = vUv - 0.5;
+          colour *= 1.0 - vignette * smoothstep( 0.18, 0.75, dot( fromCentre, fromCentre ) * 1.6 );
+          float grain = fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+          colour += ( grain - 0.5 ) / 255.0;
+          gl_FragColor = vec4( clamp( colour, 0.0, 1.0 ), 1.0 );
+        }`,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.quad = new FullScreenQuad(this.material);
+  }
+
+  set exposure(value: number) {
+    (this.material.uniforms.exposure as THREE.IUniform<number>).value = value;
+  }
+
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
+    (this.material.uniforms.tDiffuse as THREE.IUniform<THREE.Texture | null>).value = readBuffer.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+
+  override dispose(): void {
+    this.material.dispose();
+    this.quad.dispose();
   }
 }
 
@@ -52,6 +173,8 @@ export class Graphics {
   readonly camera = new THREE.PerspectiveCamera(48, 1, 0.04, 80);
   readonly sun: THREE.DirectionalLight;
   quality: Quality;
+  /** Meshes with shaders of their own; set before the first `resize`. */
+  readonly special: AmbientOcclusionSpecial[] = [];
   private composer: EffectComposer | null = null;
   private ao: SceneAmbientOcclusion | null = null;
   private bloom: UnrealBloomPass | null = null;
@@ -64,7 +187,7 @@ export class Graphics {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 0.98;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -72,10 +195,10 @@ export class Graphics {
     scene.background = skyTexture();
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.42;
+    scene.environmentIntensity = 0.36;
     pmrem.dispose();
 
-    scene.add(new THREE.HemisphereLight(0xdcebff, 0xb89f84, 0.62));
+    scene.add(new THREE.HemisphereLight(0xdcebff, 0xb89f84, 0.5));
     this.sun = new THREE.DirectionalLight(0xffe0b8, 5.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
@@ -132,29 +255,31 @@ export class Graphics {
 
   private buildComposer(): void {
     this.composer?.dispose();
-    this.composer = null;
     this.ao = null;
     this.bloom = null;
-    if (this.quality === "low") return;
     const w = this.width * this.pixelRatio;
     const h = this.height * this.pixelRatio;
-    const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+    const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.quality === "low" ? 2 : 4 });
     const composer = new EffectComposer(this.renderer, target);
     composer.setPixelRatio(1);
     composer.setSize(w, h);
     composer.addPass(new RenderPass(this.scene, this.camera));
     if (this.quality === "high") {
-      const ao = new SceneAmbientOcclusion(this.scene, this.camera, w, h);
+      const ao = new SceneAmbientOcclusion(this.renderer, this.scene, this.camera, w, h, this.special);
       ao.blendIntensity = 0.85;
       ao.updateGtaoMaterial({ radius: 0.32, distanceExponent: 1.4, thickness: 1.2, scale: 1.15, samples: 12, screenSpaceRadius: false });
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
       composer.addPass(ao);
       this.ao = ao;
     }
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.6, 0.92);
-    composer.addPass(bloom);
-    this.bloom = bloom;
-    composer.addPass(new OutputPass());
+    if (this.quality !== "low") {
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.6, 0.92);
+      composer.addPass(bloom);
+      this.bloom = bloom;
+    }
+    const grade = new GradePass();
+    grade.exposure = this.renderer.toneMappingExposure;
+    composer.addPass(grade);
     this.composer = composer;
   }
 
@@ -163,12 +288,12 @@ export class Graphics {
     else this.renderer.render(this.scene, this.camera);
   }
 
-  get postProcessing(): boolean {
-    return this.composer !== null;
+  get hasAmbientOcclusion(): boolean {
+    return this.ao !== null;
   }
 
-  get hasAmbientOcclusion(): boolean {
-    return this.ao !== null && this.bloom !== null;
+  get hasBloom(): boolean {
+    return this.bloom !== null;
   }
 }
 

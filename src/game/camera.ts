@@ -13,11 +13,11 @@ import type { Physics } from "../physics/physics";
 export class FollowCamera {
   yaw = 0;
   pitch = 0.3;
-  distance = 1.55;
+  distance = 1.4;
   /** Seconds since the player last moved the camera. */
   hands = 10;
   private readonly focus = new THREE.Vector3();
-  private boom = 1.55;
+  private boom = 1.4;
   private started = false;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, private readonly physics: Physics) {}

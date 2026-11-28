@@ -59,6 +59,9 @@ export type Posture = "stand" | "sit" | "lie";
 
 export const SPEED = { sneak: 0.45, walk: 0.85, trot: 1.9, run: 3.7 } as const;
 
+/** How far ahead of its chest a standing cat can bat something, metres along the ground. */
+const SWIPE_REACH = 0.23;
+
 const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
 const vc = new THREE.Vector3();
@@ -97,6 +100,9 @@ export class CatController {
   private swipePhase: SwipePhase = "none";
   private swipeTime = 0;
   private swipeSide: 1 | -1 = 1;
+  /** Seconds left to get within reach of something before swiping at it anyway. */
+  private approach = 0;
+  private readonly approachPoint = new THREE.Vector3();
   private readonly swipeFrom = new THREE.Vector3();
   private readonly swipeCock = new THREE.Vector3();
   private readonly swipeHit = new THREE.Vector3();
@@ -138,7 +144,7 @@ export class CatController {
 
   /** True when the cat is doing something that movement should not interrupt. */
   get busy(): boolean {
-    return this.jump.active || this.swipePhase !== "none" || this.dipTime >= 0;
+    return this.jump.active || this.swipePhase !== "none" || this.dipTime >= 0 || this.approach > 0;
   }
 
   /** Asks the cat to drop what it is carrying. */
@@ -236,6 +242,7 @@ export class CatController {
     }
     if (leaping) {
       this.scratching = false;
+      this.approach = 0;
       this.endSwipe();
       locomotion.hipSway = 0;
       locomotion.rearUp = 0;
@@ -259,6 +266,34 @@ export class CatController {
       hunting = 1;
       const wiggle = smoothstep(0.3, 0.7, this.holdTime) * (wantSpeed > 0 ? 0.3 : 1);
       locomotion.hipSway = Math.sin(this.holdTime * 23) * 0.0075 * wiggle;
+    }
+    // ---- a paw: close the distance first if the thing is just out of reach -----------------
+    if (command.swipe && this.swipePhase === "none" && this.approach <= 0 && !this.scratching && this.posture !== "lie" && this.dipTime < 0 && !this.aiming) {
+      forward.set(Math.sin(locomotion.yaw), 0, Math.cos(locomotion.yaw));
+      const chest = locomotion.chest;
+      if (
+        this.senses.swipeTarget?.(chest, forward, this.approachPoint)
+        && Math.hypot(this.approachPoint.x - chest.x, this.approachPoint.z - chest.z) > SWIPE_REACH
+      ) {
+        this.approach = 0.8;
+        if (this.posture !== "stand") this.setPosture("stand");
+      } else {
+        this.beginSwipe();
+      }
+    }
+    if (this.approach > 0) {
+      this.approach -= dt;
+      const chest = locomotion.chest;
+      const dx = this.approachPoint.x - chest.x;
+      const dz = this.approachPoint.z - chest.z;
+      if (Math.hypot(dx, dz) <= SWIPE_REACH || this.approach <= 0) {
+        this.approach = 0;
+        this.beginSwipe();
+      } else {
+        wantYaw = Math.atan2(dx, dz);
+        wantSpeed = 0.5;
+        hunting = Math.max(hunting, 0.5);
+      }
     }
     wantSpeed *= upright;
     if (this.swipePhase !== "none" || this.dipTime >= 0) wantSpeed = Math.min(wantSpeed, 0.3);
@@ -286,8 +321,6 @@ export class CatController {
     locomotion.rearUp = damp(locomotion.rearUp, this.scratching && this.scratchSurface > 0 ? 1 : 0, 6, dt);
     if (this.scratching) this.scratchClock += dt;
 
-    // ---- a paw ------------------------------------------------------------------------
-    if (command.swipe && this.swipePhase === "none" && !this.scratching && this.posture !== "lie" && this.dipTime < 0) this.beginSwipe();
     this.advanceSwipe(dt);
 
     // ---- the mouth --------------------------------------------------------------------
