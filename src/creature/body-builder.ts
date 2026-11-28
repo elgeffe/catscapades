@@ -33,6 +33,12 @@ export interface BodyPart {
   readonly shape: SdfShape;
   /** Carve this shape out instead of adding it (eye sockets, mouth, ear cups). */
   readonly subtract?: boolean;
+  /**
+   * Claim the skin nearby (its bones, fur and region) without adding any
+   * flesh. A cut has two faces and they are bound to belong to different
+   * bones; a ghost on each side says which is whose.
+   */
+  readonly ghost?: boolean;
   /** Blend radius with the body built so far, in metres. */
   readonly k: number;
   /**
@@ -117,7 +123,7 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
   const timings: Record<string, number> = {};
   let stamp = now();
 
-  const ops: SdfOp[] = parts.map((part) => ({ shape: part.shape, subtract: part.subtract ?? false, k: part.k }));
+  const ops: SdfOp[] = parts.filter((part) => !part.ghost).map((part) => ({ shape: part.shape, subtract: part.subtract ?? false, k: part.k }));
   const surface = extractSurface(ops, { cell: options.cell, smoothing: options.smoothing ?? 0 });
   timings.surface = (now() - stamp) / 1000;
   stamp = now();

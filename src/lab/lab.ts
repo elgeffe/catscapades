@@ -5,6 +5,8 @@ import { Cat } from "../cat/cat";
 import { CatModel } from "../cat/cat-model";
 import { BoxEnvironment } from "../cat/environment";
 import { CatJump, createJumpTarget } from "../cat/jump";
+import { CatRig } from "../cat/rig";
+import { clamp01 } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
 import { HumanBody, type Gesture } from "../human/human-body";
 import { HumanModel, type Expression } from "../human/human-model";
@@ -15,6 +17,7 @@ import { HumanModel, type Expression } from "../human/human-model";
  * motion.
  *
  *   lab.html?views=side,quarter,face&coat=ginger&chonk=0.8&mat=clay
+ *   lab.html?views=face&jaw=1                                                      mouth open; 0 is shut
  *   lab.html?views=side,rearQuarter&mat=clay&weights=femur.L,m:bicepsFemoris.L    how much of the skin those bones own
  *   lab.html?scene=walk&speed=1.7&t=2&strip=8&interval=0.05&views=side
  *   lab.html?scene=steps&speed=0.7&t=1.6&strip=6
@@ -189,6 +192,14 @@ if (params.get("bones") === "1") {
 }
 
 const cat = sceneName === "model" || human ? null : new Cat(environment, { model });
+// The skin is grown with the mouth ajar, which is not how a cat holds it. So
+// the bare model is shown as the rig holds it at rest: mouth shut, or as far
+// open as `jaw` says.
+if (sceneName === "model") {
+  const rig = new CatRig(model.skeleton, model.anatomy);
+  rig.pose.jaw = clamp01(number("jaw", 0)) * 0.5;
+  rig.solve();
+}
 window.__cat = cat ?? undefined;
 const jump = cat ? new CatJump(cat) : null;
 const jumpTarget = createJumpTarget();
@@ -223,6 +234,7 @@ function drive(time: number): void {
   cat.mood.annoyed = number("annoyed", 0);
   cat.mood.smug = number("smug", 0);
   cat.mood.hunting = number("hunting", 0);
+  cat.mouthOpen = number("jaw", 0);
   const stopAt = number("stop", Infinity);
   const startAt = number("start", 0.2);
   const yaw = heading + turn * Math.max(0, time - startAt);

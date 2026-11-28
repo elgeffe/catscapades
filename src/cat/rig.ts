@@ -52,7 +52,7 @@ export class CatPose {
     HL: new LegTarget(),
     HR: new LegTarget(),
   };
-  /** Jaw opening in radians. */
+  /** Jaw opening in radians: 0 is shut. */
   jaw = 0;
   /** Ear rotations in head space: +x tips forward (negative folds back), y swivels, z splays sideways. */
   readonly ears = { L: new THREE.Euler(), R: new THREE.Euler() };
@@ -270,6 +270,8 @@ export class CatRig {
   private readonly restDirections: THREE.Vector3[] = [];
   private readonly legs: LegChain[] = [];
   private readonly jaw: number;
+  /** The skin was grown with the mouth this far open; shut is that far back from rest. */
+  private readonly jawAjar: number;
   private readonly ears: { ear: number; tip: number; key: "L" | "R" }[] = [];
   private readonly jointCount: number;
 
@@ -319,6 +321,7 @@ export class CatRig {
 
     for (const id of LEG_IDS) this.legs.push(this.buildLeg(id));
     this.jaw = skeleton.index("jaw");
+    this.jawAjar = anatomy.landmarks.jawAjar;
     for (const key of ["L", "R"] as const) {
       this.ears.push({ ear: skeleton.index(`ear.${key}`), tip: skeleton.index(`earTip.${key}`), key });
     }
@@ -538,7 +541,7 @@ export class CatRig {
     const headRest = this.restOf(head);
 
     (P[this.jaw] as THREE.Vector3).subVectors(this.restOf(this.jaw), headRest).applyQuaternion(headRotation).add(headPosition);
-    (Q[this.jaw] as THREE.Quaternion).copy(headRotation).multiply(qa.setFromAxisAngle(X_AXIS, pose.jaw));
+    (Q[this.jaw] as THREE.Quaternion).copy(headRotation).multiply(qa.setFromAxisAngle(X_AXIS, pose.jaw - this.jawAjar));
 
     for (const { ear, tip, key } of this.ears) {
       const earRotation = (Q[ear] as THREE.Quaternion).copy(headRotation).multiply(qa.setFromEuler(pose.ears[key]));

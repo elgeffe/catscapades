@@ -1,4 +1,5 @@
-import { Ellipsoid, Limb, Loft, RadialFlow, spanBasis, type SdfShape, type V3 } from "../creature/sdf";
+import { Cut, Ellipsoid, evaluateOps, Feather, Fused, Limb, Loft, Moved, RadialFlow, spanBasis, type SdfOp, type SdfShape, type V3 } from "../creature/sdf";
+import { smoothstep } from "../core/math";
 import type { BindFunction, BodyPart, BoneWeight } from "../creature/body-builder";
 import {
   SkeletonBuilder,
@@ -49,6 +50,18 @@ export type LegId = "FL" | "FR" | "HL" | "HR";
 export const LEG_IDS: readonly LegId[] = ["FL", "FR", "HL", "HR"];
 
 /** Rest-pose measurements the rig and the locomotion model are built from. */
+export interface MouthSkin {
+  /**
+   * Where the skin is when the mouth is shut. 0 is the line the lips meet
+   * along. At -1 and below it is inside the mouth and out of sight; at 1 and
+   * above it is outside, in plain view. Between the two is the rim of the
+   * lips: a rounded edge, so a little of it shows on either side of the line.
+   */
+  cover: number;
+  /** How much of it belongs to the lower jaw, 0..1. */
+  jaw: number;
+}
+
 export interface CatLandmarks {
   /** Number of caudal segments. */
   readonly tailSegments: number;
@@ -67,6 +80,12 @@ export interface CatLandmarks {
   readonly earTip: Readonly<Record<"L" | "R", V3>>;
   readonly noseTip: V3;
   readonly mouth: V3;
+  /** How far open the mouth is in the rest pose, radians. The rig holds the jaw shut by this much. */
+  readonly jawAjar: number;
+  /** Where the jaw hinges. */
+  readonly jawHinge: V3;
+  /** What a point of rest-pose skin has to do with the mouth. */
+  readonly mouthSkin: (x: number, y: number, z: number, out: MouthSkin) => void;
   readonly whiskerRoot: Readonly<Record<"L" | "R", V3>>;
   /** Centre of the brain case and the head's scale, for head-local detail. */
   readonly skull: V3;
@@ -139,6 +158,25 @@ const H = (x: number, y: number, z: number): V3 => [
 const HR = (x: number, y: number, z: number): V3 => [x * 0.01 * HEAD_SCALE, y * 0.01 * HEAD_SCALE, z * 0.01 * HEAD_SCALE];
 const HEAD: V3 = H(0, -1.0, -2.45);
 const JAW: V3 = H(0, -1.55, -0.9);
+/**
+ * A mouth needs an inside, and skin can only be grown where there is a gap to
+ * grow it in. So the cat is modelled with its mouth ajar by this many radians,
+ * and the rig holds the jaw shut. Parts of the lower jaw are written where
+ * they sit with the mouth closed and swung open about the hinge with `swing`.
+ */
+const JAW_AJAR = 0.24;
+/**
+ * The lips, by distance from the jaw's hinge: nearer than the first they do
+ * not move with the jaw at all, further than the second they go all the way.
+ */
+const LIP_SOFT: readonly [number, number] = [2.0 * 0.01 * HEAD_SCALE, 4.4 * 0.01 * HEAD_SCALE];
+const swing = (p: V3, angle: number): V3 => {
+  const y = p[1] - JAW[1];
+  const z = p[2] - JAW[2];
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return [p[0], JAW[1] + y * c - z * s, JAW[2] + y * s + z * c];
+};
 const NOSE_TIP: V3 = H(0, -1.25, 5.95);
 const EYE: V3 = H(1.98, 0.42, 2.12);
 const EYE_RADIUS = 0.0116 * HEAD_SCALE;
@@ -244,12 +282,14 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       lean?: number;
       relax?: number;
       subtract?: boolean;
+      ghost?: boolean;
     },
   ): void => {
     pending.push({
       name,
       shape,
       subtract: options.subtract,
+      ghost: options.ghost,
       k: options.k ?? 0.012,
       bind: options.bind,
       falloff: options.falloff,
@@ -572,7 +612,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       falloff: 0.016,
       flow: [side * 0.75, -0.25, -0.6],
     });
-    part(`whiskerPad.${s}`, face(new Ellipsoid(H(side * 1.0, -1.88, 4.8), HR(1.1, 0.9, 0.98))), {
+    part(`whiskerPad.${s}`, face(new Ellipsoid(H(side * 1.0, -1.96, 4.8), HR(1.1, 0.94, 0.98))), {
       bind: "head",
       k: 0.0055,
       region: Region.Muzzle,
@@ -589,19 +629,161 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     falloff: 0.006,
     strength: 3,
   });
-  part("chin", face(new Ellipsoid(H(0, -3.0, 4.45), HR(1.12, 0.78, 1.15))), {
-    bind: "jaw",
-    k: 0.0045,
-    region: Region.Chin,
-    fur: 0.004,
-    falloff: 0.012,
-  });
-  part("jawline", face(new Limb(H(0, -2.55, 0.9), H(0, -2.85, 3.4), [0.0185 * HEAD_SCALE, 0.0075 * HEAD_SCALE], [0.0120 * HEAD_SCALE, 0.0068 * HEAD_SCALE])), {
-    bind: "jaw",
+  // ---- mouth ------------------------------------------------------------------------
+  // The lower jaw is written where it lies with the mouth shut. `grow` fattens
+  // it, in metres.
+  const chinShape = (grow = 0): SdfShape => new Ellipsoid(H(0, -3.0, 4.45), add(HR(1.12, 0.78, 1.15), [grow, grow, grow]));
+  const jawlineShape = (grow = 0): SdfShape => new Limb(
+    H(0, -2.55, 0.9),
+    H(0, -2.85, 3.4),
+    [0.0185 * HEAD_SCALE + grow, 0.0075 * HEAD_SCALE + grow],
+    [0.0120 * HEAD_SCALE + grow, 0.0068 * HEAD_SCALE + grow],
+  );
+  // Chin and jawline are one bone under one skin, and what is carved to fit
+  // them has to fit the fillet between them too.
+  const jawShape = (grow = 0): SdfShape => new Fused(jawlineShape(grow), chinShape(grow), 0.006);
+  const jawShut = jawShape();
+  /**
+   * How much of the jaw's swing the flesh at a point takes up, 0..1. Lips are
+   * soft. At the front they go wherever the jaw goes; towards the corner of
+   * the mouth they are carried less and less of the way, and behind it jaw and
+   * cheek are one skin that does not move at all. So the mouth opens as a
+   * wedge from its corner, and the skin there has little to fold away when it
+   * shuts. The share goes by distance from the hinge, which swinging about the
+   * hinge does not change: a point keeps its share wherever it is carried.
+   */
+  const lipShare = (y: number, z: number): number => smoothstep(LIP_SOFT[0], LIP_SOFT[1], Math.hypot(y - JAW[1], z - JAW[2]));
+  const ajarCos = Math.cos(JAW_AJAR);
+  const ajarSin = Math.sin(JAW_AJAR);
+  /**
+   * Where a point of the modelled, ajar cat goes when the mouth shuts, if the
+   * jaw carries it `share` of the way. This is the very sum the rig does with
+   * a skin weight of `share`, so flesh that is modelled through it shuts
+   * exactly.
+   */
+  const shutTo = (x: number, y: number, z: number, share: number, out: [number, number, number]): void => {
+    const dy = y - JAW[1];
+    const dz = z - JAW[2];
+    out[0] = x;
+    out[1] = y + share * (dy * ajarCos + dz * ajarSin - dy);
+    out[2] = z + share * (dz * ajarCos - dy * ajarSin - dz);
+  };
+  /** A shape of the shut jaw as it lies in the modelled pose: let fall as far as the lips there go. */
+  const ajar = (shape: SdfShape): SdfShape => {
+    const fallen = swing([shape.cx, shape.cy, shape.cz], JAW_AJAR);
+    const centre: V3 = [shape.cx, (shape.cy + fallen[1]) / 2, (shape.cz + fallen[2]) / 2];
+    const reach = Math.hypot(fallen[1] - shape.cy, fallen[2] - shape.cz) / 2;
+    return new Moved(shape, (x, y, z, out) => shutTo(x, y, z, lipShare(y, z), out), centre, shape.radius + reach);
+  };
+  // A hair's breadth between the lips is the dark line they meet along.
+  const LIP_CLEARANCE = 0.0005;
+  // How thick the upper lip is at its edge.
+  const LIP_EDGE = 0.0035;
+  /** How far a point is from the place the shut jaw fills. Within the lips' clearance counts as in it. */
+  const outsideJaw = (x: number, y: number, z: number): number => jawShut.distance(x, y, z) - LIP_CLEARANCE;
+  const carried: [number, number, number] = [0, 0, 0];
+  const outsideJawCarried = (x: number, y: number, z: number, share: number): number => {
+    shutTo(x, y, z, share, carried);
+    return outsideJaw(carried[0], carried[1], carried[2]);
+  };
+  /**
+   * How much of the jaw's swing a point of skin about the mouth takes up, 0..1.
+   *
+   * Skin on the jaw takes what its place along the lips gives it, and skin on
+   * the head above takes none. What is strung between the two at the corner of
+   * the mouth has to fold away to nothing when the mouth shuts. It does if
+   * each point of it is carried just as far as it can go without leaving the
+   * place the shut jaw fills: then it comes to rest in the seam between the
+   * lips, neither left behind as a flap nor pushed up into the lip.
+   */
+  const mouthShare = (x: number, y: number, z: number): number => {
+    const share = lipShare(y, z);
+    if (share <= 0) return 0;
+    if (outsideJawCarried(x, y, z, share) <= 0) return share;
+    const STEPS = 8;
+    let above = share;
+    for (let step = STEPS - 1; step >= 0; step -= 1) {
+      let within = (share * step) / STEPS;
+      if (outsideJawCarried(x, y, z, within) > 0) {
+        above = within;
+        continue;
+      }
+      for (let pass = 0; pass < 10; pass += 1) {
+        const middle = (within + above) / 2;
+        if (outsideJawCarried(x, y, z, middle) <= 0) within = middle;
+        else above = middle;
+      }
+      return within;
+    }
+    // It is never where the shut jaw is. Above the jaw it is the head's; below,
+    // it hangs from the jaw and goes with it.
+    const step = 0.0004;
+    const rise = (outsideJaw(x, y + step, z) - outsideJaw(x, y - step, z)) / (2 * step);
+    return share * smoothstep(0.3, -0.1, rise);
+  };
+  const headBone = sk.index("head");
+  const jawBone = sk.index("jaw");
+  const mouthBind: BindFunction = (x, y, z, out) => {
+    const share = mouthShare(x, y, z);
+    const head = out[0] as BoneWeight;
+    const jaw = out[1] as BoneWeight;
+    head.bone = headBone;
+    head.weight = 1 - share;
+    jaw.bone = jawBone;
+    jaw.weight = share;
+    return 2;
+  };
+  /**
+   * The lips part from the front of the mouth back to its corner, under the
+   * eye. Behind the corner jaw and cheek are one flesh, which reaches from
+   * where the jaw lies ajar up to where it lies shut.
+   */
+  const CORNER: V3 = H(0, -2.7, 2.15);
+  part("commissure", face(new Cut(jawShut, CORNER, [0, 0, -1])), {
+    bind: mouthBind,
     k: 0.007,
     region: Region.Chin,
     fur: 0.006,
+    falloff: 0.008,
+  });
+  // The upper lip is carved to fit the jaw that shuts into it, so the lips meet
+  // all the way round with nothing to spare. What the head was before the cut
+  // is kept: the coat asks it which skin the shut lips cover.
+  const mouthAt = H(0, -2.8, 3.8);
+  const upperFlesh: SdfOp[] = pending
+    .filter((entry) => !entry.ghost && Math.hypot(entry.shape.cx - mouthAt[0], entry.shape.cy - mouthAt[1], entry.shape.cz - mouthAt[2]) - entry.shape.radius < 0.035)
+    .map((entry) => ({ shape: entry.shape, subtract: entry.subtract ?? false, k: entry.k }));
+  const jawSocket = new Cut(jawShape(LIP_CLEARANCE), CORNER, [0, 0, 1]);
+  // Where the jaw comes out from under the lip, the lip would thin away to
+  // nothing, or end in an edge too sharp to draw. A real lip has a blunt
+  // edge, so this one is cut back to one.
+  const lipEdge = new Feather(upperFlesh, jawSocket, LIP_EDGE, mouthAt, 0.035);
+  const mouthCut: SdfOp[] = [
+    { shape: jawSocket, subtract: true, k: 0.002 },
+    { shape: lipEdge, subtract: true, k: 0 },
+  ];
+  part("jawSocket", jawSocket, { ...(mouthCut[0] as SdfOp), region: Region.Muzzle, fur: 0 });
+  part("lipEdge", lipEdge, { ...(mouthCut[1] as SdfOp), region: Region.Muzzle, fur: 0 });
+  // The head as the jaw finds it when it shuts.
+  const headShut: SdfOp[] = [...upperFlesh, ...mouthCut];
+  part("jaw", face(ajar(jawShut)), {
+    bind: mouthBind,
+    k: 0.007,
+    region: Region.Chin,
+    fur: 0.005,
     falloff: 0.014,
+  });
+  // The muzzle is close enough to the jaw's lip to take a share of it, and a
+  // lip that only mostly follows the jaw does not quite shut. So the jaw's own
+  // skin is told outright that it is the jaw's.
+  part("lowerLip", face(ajar(new Cut(jawShut, add(CORNER, [0, 0, -0.006]), [0, 0, 1]))), {
+    ghost: true,
+    bind: mouthBind,
+    k: 0,
+    region: Region.Chin,
+    fur: 0.005,
+    falloff: 0.003,
+    strength: 120,
   });
 
   // ---- tail -------------------------------------------------------------------------
@@ -943,6 +1125,112 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     return { ...entry, bind };
   });
 
+  const mouthSpot: [number, number, number] = [0, 0, 0];
+  /**
+   * How far apart the lips are at a point on or between them, with the mouth
+   * shut. For the head's skin that is how far off the jaw is, and for the
+   * jaw's how far off the head.
+   */
+  const lipsApart = (x: number, y: number, z: number): number =>
+    Math.max(jawShut.distance(x, y, z), evaluateOps(headShut, x, y, z));
+  // Lips this far apart or less are touching. A little more than the hair's
+  // breadth they are held apart by, since the fillet of the cut adds to it.
+  const LIPS_MEET = 0.0009;
+  // Outside the line the lips meet along, they are bare until this much
+  // further apart. It is not far: a cat is furred to the edge of its mouth.
+  const LIP_BARE = 0.0006;
+  // Inside it, they are pigmented for this far before the lining begins. It
+  // has to be more than the skin's vertices are apart, or lining shows at the
+  // line.
+  const LIP_RIM = 0.005;
+  const RIM_STEPS = 3;
+  const RIM_WAYS = 8;
+  const jawNormal: [number, number, number] = [0, 0, 0];
+  /** Which way the shut jaw's surface faces at a point on or near it. */
+  const jawFacing = (x: number, y: number, z: number, out: [number, number, number]): void => {
+    const e = 0.0003;
+    const nx = jawShut.distance(x + e, y, z) - jawShut.distance(x - e, y, z);
+    const ny = jawShut.distance(x, y + e, z) - jawShut.distance(x, y - e, z);
+    const nz = jawShut.distance(x, y, z + e) - jawShut.distance(x, y, z - e);
+    const length = Math.hypot(nx, ny, nz) || 1;
+    out[0] = nx / length;
+    out[1] = ny / length;
+    out[2] = nz / length;
+  };
+  /**
+   * How far in from the line the lips meet along a point of the seam between
+   * them is, up to `LIP_RIM`. It walks out over the jaw every way from under
+   * the point until it comes to where the lips have parted.
+   */
+  const insideLips = (x: number, y: number, z: number): number => {
+    const stride = LIP_RIM / RIM_STEPS;
+    jawFacing(x, y, z, jawNormal);
+    let [nx, ny, nz] = jawNormal;
+    // Down onto the jaw.
+    const down = jawShut.distance(x, y, z);
+    const fx = x - nx * down;
+    const fy = y - ny * down;
+    const fz = z - nz * down;
+    const under = evaluateOps(headShut, fx, fy, fz);
+    if (under >= LIPS_MEET) return 0;
+    // Two directions along the jaw's surface, square to each other.
+    let ux = 0;
+    let uy = -nz;
+    let uz = ny;
+    if (Math.abs(nx) > 0.9) {
+      ux = -nz;
+      uy = 0;
+      uz = nx;
+    }
+    const ul = Math.hypot(ux, uy, uz) || 1;
+    ux /= ul;
+    uy /= ul;
+    uz /= ul;
+    const vx = ny * uz - nz * uy;
+    const vy = nz * ux - nx * uz;
+    const vz = nx * uy - ny * ux;
+    let depth = LIP_RIM;
+    for (let way = 0; way < RIM_WAYS; way += 1) {
+      const c = Math.cos((way * 2 * Math.PI) / RIM_WAYS);
+      const s = Math.sin((way * 2 * Math.PI) / RIM_WAYS);
+      let dx = ux * c + vx * s;
+      let dy = uy * c + vy * s;
+      let dz = uz * c + vz * s;
+      let qx = fx;
+      let qy = fy;
+      let qz = fz;
+      let before = under;
+      for (let step = 1; step <= RIM_STEPS; step += 1) {
+        if ((step - 1) * stride >= depth) break;
+        qx += dx * stride;
+        qy += dy * stride;
+        qz += dz * stride;
+        // Back onto the jaw, and on the same way along it.
+        jawFacing(qx, qy, qz, jawNormal);
+        [nx, ny, nz] = jawNormal;
+        const off = jawShut.distance(qx, qy, qz);
+        qx -= nx * off;
+        qy -= ny * off;
+        qz -= nz * off;
+        const along = dx * nx + dy * ny + dz * nz;
+        dx -= nx * along;
+        dy -= ny * along;
+        dz -= nz * along;
+        const dl = Math.hypot(dx, dy, dz) || 1;
+        dx /= dl;
+        dy /= dl;
+        dz /= dl;
+        const apart = evaluateOps(headShut, qx, qy, qz);
+        if (apart >= LIPS_MEET) {
+          const reached = (step - 1 + (LIPS_MEET - before) / (apart - before)) * stride;
+          if (reached < depth) depth = reached;
+          break;
+        }
+        before = apart;
+      }
+    }
+    return depth;
+  };
   const landmarks: CatLandmarks = {
     tailSegments: TAIL_SEGMENTS,
     tailSegmentLength: TAIL_SEGMENT_LENGTH,
@@ -961,6 +1249,25 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     earTip: { L: EAR_TIP, R: mirror(EAR_TIP, -1) },
     noseTip: NOSE_TIP,
     mouth: H(0, -2.3, 5.4),
+    jawAjar: JAW_AJAR,
+    jawHinge: JAW,
+    mouthSkin: (x, y, z, out) => {
+      const whole = lipShare(y, z);
+      // Only the jaw's own skin, and what is strung across the mouth, goes
+      // with the jaw here: the cheek beside it hangs from it but stays put.
+      const onJaw = smoothstep(0.003, 0.001, outsideJawCarried(x, y, z, whole));
+      const between = outsideJaw(x, y, z) <= 0 ? 1 : 0;
+      const share = mouthShare(x, y, z) * Math.max(onJaw, between);
+      // Where the skin is once the mouth has shut, and how far apart the lips
+      // are there.
+      shutTo(x, y, z, share, mouthSpot);
+      const [sx, sy, sz] = mouthSpot;
+      const apart = lipsApart(sx, sy, sz);
+      const cover = apart >= LIPS_MEET ? (apart - LIPS_MEET) / LIP_BARE : -insideLips(sx, sy, sz) / LIP_RIM;
+      out.jaw = whole > 1e-4 ? share / whole : 0;
+      // Behind the corner of the mouth there are no lips.
+      out.cover = Math.max(cover, (CORNER[2] - z) / 0.001);
+    },
     whiskerRoot: { L: H(1.45, -1.85, 5.05), R: H(-1.45, -1.85, 5.05) },
     skull: SKULL,
     headScale: HEAD_SCALE,
