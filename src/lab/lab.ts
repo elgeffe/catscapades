@@ -1,21 +1,28 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { DEFAULT_BUILD } from "../cat/anatomy";
+import { DEFAULT_BUILD, LEG_IDS } from "../cat/anatomy";
+import { Cat } from "../cat/cat";
 import { CatModel } from "../cat/cat-model";
+import { BoxEnvironment } from "../cat/environment";
 import { installCreatureShader } from "../creature/fur";
 
 /**
- * Creature lab: the generated cat on a contact sheet of fixed views, so the
- * anatomy, coat and fur can be judged (and regression-captured) without the
- * game around it.
+ * Creature lab: the generated cat on a contact sheet, without the game
+ * around it. Used to judge (and regression-capture) anatomy, coat, rig and
+ * motion.
  *
- *   lab.html?views=side,quarter,face&coat=ginger&chonk=0.8&mat=clay&shells=0
+ *   lab.html?views=side,quarter,face&coat=ginger&chonk=0.8&mat=clay
+ *   lab.html?scene=walk&speed=1.7&t=2&strip=8&interval=0.05&views=side
+ *   lab.html?scene=steps&speed=0.7&t=1.6&strip=6
+ *
+ * `strip=N` renders N successive moments instead of N views.
  */
 
 declare global {
   interface Window {
     __ready?: boolean;
     __info?: unknown;
+    __cat?: Cat;
   }
 }
 
@@ -24,17 +31,19 @@ const number = (name: string, fallback: number): number => {
   const raw = params.get(name);
   return raw === null || raw === "" || Number.isNaN(Number(raw)) ? fallback : Number(raw);
 };
-const viewNames = (params.get("views") ?? "side,quarter,front,top").split(",");
+const sceneName = params.get("scene") ?? "model";
+const viewNames = (params.get("views") ?? (sceneName === "model" ? "side,quarter,front,top" : "side")).split(",");
 const material = params.get("mat") ?? "fur";
+const strip = Math.max(0, Math.floor(number("strip", 0)));
 
 const canvas = document.querySelector<HTMLCanvasElement>("#lab")!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.autoClear = false;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x2a2d33);
@@ -42,7 +51,6 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
 scene.environmentIntensity = 0.55;
 const key = new THREE.DirectionalLight(0xfff1dc, 2.4);
-key.position.set(-0.8, 1.6, 1.0);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
 key.shadow.camera.left = -0.8;
@@ -50,28 +58,47 @@ key.shadow.camera.right = 0.8;
 key.shadow.camera.top = 0.8;
 key.shadow.camera.bottom = -0.8;
 key.shadow.camera.near = 0.1;
-key.shadow.camera.far = 5;
+key.shadow.camera.far = 6;
 key.shadow.bias = -0.0006;
 key.shadow.normalBias = 0.004;
-scene.add(key);
+scene.add(key, key.target);
 const rim = new THREE.DirectionalLight(0x9db8ff, 1.0);
 rim.position.set(1.2, 0.8, -1.4);
 scene.add(rim);
 
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(6, 6),
+  new THREE.PlaneGeometry(40, 40),
   new THREE.MeshStandardMaterial({ color: 0x51555e, roughness: 0.95 }),
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 if (params.get("grid") !== "0") {
-  const grid = new THREE.GridHelper(2, 20, 0x8a8f9a, 0x676c76);
+  const grid = new THREE.GridHelper(40, 400, 0x8a8f9a, 0x676c76);
   grid.position.y = 0.0005;
   scene.add(grid);
 }
 
-// ---- build ---------------------------------------------------------------------
+// ---- world ---------------------------------------------------------------------
+const environment = new BoxEnvironment();
+const addBox = (minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): void => {
+  environment.addBox(minX, minY, minZ, maxX, maxY, maxZ);
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(maxX - minX, maxY - minY, maxZ - minZ),
+    new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 0.8 }),
+  );
+  mesh.position.set((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+};
+if (sceneName === "steps") {
+  addBox(-0.5, 0, 0.55, 0.5, 0.07, 0.95);
+  addBox(-0.5, 0, 0.95, 0.5, 0.14, 1.6);
+  addBox(-0.5, 0, 1.6, 0.5, 0.07, 1.9);
+}
+
+// ---- cat -----------------------------------------------------------------------
 const model = new CatModel({
   build: { chonk: number("chonk", DEFAULT_BUILD.chonk), fluff: number("fluff", DEFAULT_BUILD.fluff) },
   coat: params.get("coat") ?? "tabby",
@@ -96,89 +123,196 @@ if (params.get("wire") === "1") {
 if (params.get("bones") === "1") {
   const helper = new THREE.SkeletonHelper(model.skeleton.root);
   (helper.material as THREE.LineBasicMaterial).depthTest = false;
+  helper.renderOrder = 10;
   scene.add(helper);
+}
+
+const cat = sceneName === "model" ? null : new Cat(environment, { model });
+window.__cat = cat ?? undefined;
+const footMarkers: THREE.Mesh[] = [];
+if (cat && params.get("feet") === "1") {
+  for (let index = 0; index < 4; index += 1) {
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.008, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff3366, depthTest: false }));
+    marker.renderOrder = 11;
+    footMarkers.push(marker);
+    scene.add(marker);
+  }
+}
+
+const speed = number("speed", 0.7);
+const turn = number("turn", 0);
+const heading = number("heading", 0);
+const STEP = 1 / 60;
+let clock = 0;
+
+/** Scripted input for the motion scenes. */
+function drive(time: number): void {
+  if (!cat) return;
+  const locomotion = cat.locomotion;
+  locomotion.crouch = number("crouch", 0);
+  cat.mood.alert = number("alert", 0.5);
+  cat.mood.annoyed = number("annoyed", 0);
+  cat.mood.smug = number("smug", 0);
+  cat.mood.hunting = number("hunting", 0);
+  const stopAt = number("stop", Infinity);
+  const startAt = number("start", 0.2);
+  const yaw = heading + turn * Math.max(0, time - startAt);
+  const moving = time >= startAt && time < stopAt;
+  locomotion.desiredVelocity.set(Math.sin(yaw) * (moving ? speed : 0), 0, Math.cos(yaw) * (moving ? speed : 0));
+}
+
+function simulate(seconds: number): void {
+  if (!cat) return;
+  const steps = Math.round(seconds / STEP);
+  for (let index = 0; index < steps; index += 1) {
+    drive(clock);
+    cat.update(STEP);
+    clock += STEP;
+  }
 }
 
 // ---- views ---------------------------------------------------------------------
 interface View {
-  camera: THREE.Camera;
+  readonly camera: THREE.Camera;
+  readonly position: THREE.Vector3;
+  readonly target: THREE.Vector3;
 }
 
 function ortho(position: THREE.Vector3, target: THREE.Vector3, up: THREE.Vector3, halfWidth: number): View {
   const camera = new THREE.OrthographicCamera(-halfWidth, halfWidth, halfWidth, -halfWidth, 0.01, 10);
-  camera.position.copy(position);
   camera.up.copy(up);
-  camera.lookAt(target);
   camera.userData.halfWidth = halfWidth;
-  return { camera };
+  return { camera, position, target };
 }
 
 function perspective(position: THREE.Vector3, target: THREE.Vector3, fov = 28): View {
-  const camera = new THREE.PerspectiveCamera(fov, 1, 0.01, 20);
-  camera.position.copy(position);
-  camera.lookAt(target);
-  return { camera };
+  return { camera: new THREE.PerspectiveCamera(fov, 1, 0.01, 30), position, target };
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const v3 = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 const VIEWS: Record<string, View> = {
-  side: ortho(new THREE.Vector3(-2, 0.185, -0.1), new THREE.Vector3(0, 0.185, -0.1), UP, 0.46),
-  front: ortho(new THREE.Vector3(0, 0.2, 2), new THREE.Vector3(0, 0.2, 0), UP, 0.24),
-  rear: ortho(new THREE.Vector3(0, 0.2, -2), new THREE.Vector3(0, 0.2, 0), UP, 0.24),
-  top: ortho(new THREE.Vector3(0, 2, -0.1), new THREE.Vector3(0, 0, -0.1), new THREE.Vector3(1, 0, 0), 0.46),
-  quarter: perspective(new THREE.Vector3(-0.62, 0.42, 0.78), new THREE.Vector3(0, 0.17, 0.0)),
-  rearQuarter: perspective(new THREE.Vector3(-0.7, 0.4, -0.75), new THREE.Vector3(0, 0.16, -0.08)),
-  hero: perspective(new THREE.Vector3(-0.42, 0.24, 0.62), new THREE.Vector3(0, 0.2, 0.06), 24),
-  face: perspective(new THREE.Vector3(-0.1, 0.3, 0.62), new THREE.Vector3(0, 0.285, 0.25), 14),
-  faceSide: ortho(new THREE.Vector3(-2, 0.29, 0.25), new THREE.Vector3(0, 0.29, 0.25), UP, 0.085),
-  faceFront: ortho(new THREE.Vector3(0, 0.29, 2), new THREE.Vector3(0, 0.29, 0), UP, 0.085),
-  paw: perspective(new THREE.Vector3(-0.16, 0.1, 0.3), new THREE.Vector3(0.02, 0.02, 0.11), 16),
-  rump: perspective(new THREE.Vector3(-0.3, 0.3, -0.62), new THREE.Vector3(0, 0.17, -0.14), 20),
+  side: ortho(v3(-2, 0.185, -0.06), v3(0, 0.185, -0.06), UP, number("zoom", 0.42)),
+  front: ortho(v3(0, 0.2, 2), v3(0, 0.2, 0), UP, 0.24),
+  rear: ortho(v3(0, 0.2, -2), v3(0, 0.2, 0), UP, 0.24),
+  top: ortho(v3(0, 2, -0.06), v3(0, 0, -0.06), v3(1, 0, 0), number("zoom", 0.42)),
+  quarter: perspective(v3(-0.62, 0.42, 0.78), v3(0, 0.17, 0.0)),
+  rearQuarter: perspective(v3(-0.7, 0.4, -0.75), v3(0, 0.16, -0.08)),
+  hero: perspective(v3(-0.55, 0.3, 0.8), v3(0, 0.19, 0.04), 24),
+  low: perspective(v3(-0.75, 0.1, 0.5), v3(0, 0.17, 0.0), 24),
+  face: perspective(v3(-0.1, 0.3, 0.62), v3(0, 0.275, 0.25), 14),
+  faceSide: ortho(v3(-2, 0.28, 0.24), v3(0, 0.28, 0.24), UP, 0.085),
+  faceFront: ortho(v3(0, 0.28, 2), v3(0, 0.28, 0), UP, 0.085),
+  paw: perspective(v3(-0.16, 0.1, 0.3), v3(0.02, 0.02, 0.11), 16),
+  rump: perspective(v3(-0.3, 0.3, -0.62), v3(0, 0.17, -0.1), 20),
 };
+
+// lab.html?views=custom&cam=-0.5,0.2,0.1&look=0,0.12,-0.05&fov=12
+const vectorParam = (name: string, fallback: THREE.Vector3): THREE.Vector3 => {
+  const parts = (params.get(name) ?? "").split(",").map(Number);
+  return parts.length === 3 && parts.every((value) => Number.isFinite(value)) ? v3(parts[0]!, parts[1]!, parts[2]!) : fallback;
+};
+VIEWS.custom = perspective(vectorParam("cam", v3(-0.6, 0.3, 0.6)), vectorParam("look", v3(0, 0.15, 0)), number("fov", 20));
+
+const focus = new THREE.Vector3();
+const focusYaw = { value: 0 };
+
+function renderCell(view: View, x: number, y: number, w: number, h: number): void {
+  renderer.setViewport(x, y, w, h);
+  renderer.setScissor(x, y, w, h);
+  const aspect = w / h;
+  const camera = view.camera;
+  // Views are authored around a cat at the origin facing +Z; carry them to the cat.
+  const follow = params.get("follow") !== "0";
+  const turnBy = follow && params.get("spin") === "1" ? focusYaw.value : 0;
+  camera.position.copy(view.position).applyAxisAngle(UP, turnBy);
+  const target = view.target.clone().applyAxisAngle(UP, turnBy);
+  if (follow) {
+    camera.position.add(focus);
+    target.add(focus);
+  }
+  camera.lookAt(target);
+  if (camera instanceof THREE.PerspectiveCamera) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  } else if (camera instanceof THREE.OrthographicCamera) {
+    const half = camera.userData.halfWidth as number;
+    camera.left = -half;
+    camera.right = half;
+    camera.top = half / aspect;
+    camera.bottom = -half / aspect;
+    camera.updateProjectionMatrix();
+  }
+  key.position.set(focus.x - 0.8, focus.y + 1.6, focus.z + 1.0);
+  key.target.position.copy(focus);
+  key.target.updateMatrixWorld();
+  renderer.clear(true, true, true);
+  renderer.render(scene, camera);
+}
+
+function updateFocus(): void {
+  if (!cat) return;
+  cat.locomotion.centre(focus);
+  focus.y = Math.min(cat.locomotion.frontPoint.y, cat.locomotion.rearPoint.y);
+  focusYaw.value = cat.locomotion.yaw;
+  footMarkers.forEach((marker, index) => {
+    marker.position.copy(cat.locomotion.feet[LEG_IDS[index] as (typeof LEG_IDS)[number]].position);
+  });
+}
 
 function render(): void {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   renderer.setSize(width, height, false);
   renderer.setScissorTest(true);
-  const columns = Math.ceil(Math.sqrt(viewNames.length));
-  const rows = Math.ceil(viewNames.length / columns);
-  viewNames.forEach((name, index) => {
-    const view = VIEWS[name];
-    if (!view) return;
-    const column = index % columns;
-    const row = Math.floor(index / columns);
-    const w = Math.floor(width / columns);
-    const h = Math.floor(height / rows);
-    const x = column * w;
-    const y = height - (row + 1) * h;
-    renderer.setViewport(x, y, w, h);
-    renderer.setScissor(x, y, w, h);
-    const aspect = w / h;
-    const camera = view.camera;
-    if (camera instanceof THREE.PerspectiveCamera) {
-      camera.aspect = aspect;
-      camera.updateProjectionMatrix();
-    } else if (camera instanceof THREE.OrthographicCamera) {
-      const half = camera.userData.halfWidth as number;
-      camera.left = -half;
-      camera.right = half;
-      camera.top = half / aspect;
-      camera.bottom = -half / aspect;
-      camera.updateProjectionMatrix();
-    }
-    renderer.render(scene, camera);
-  });
+  const cells = strip > 0 ? strip : viewNames.length;
+  const columns = strip > 0 ? Math.min(cells, Math.floor(number("columns", Math.ceil(Math.sqrt(cells * 1.6))))) : Math.ceil(Math.sqrt(cells));
+  const rows = Math.ceil(cells / columns);
+  const w = Math.floor(width / columns);
+  const h = Math.floor(height / rows);
+  for (let index = 0; index < cells; index += 1) {
+    const view = VIEWS[strip > 0 ? (viewNames[0] as string) : (viewNames[index] as string)];
+    if (!view) continue;
+    if (strip > 0 && index > 0) simulate(number("interval", 1 / 15));
+    updateFocus();
+    renderCell(view, (index % columns) * w, height - (Math.floor(index / columns) + 1) * h, w, h);
+  }
 }
 
+simulate(number("t", sceneName === "model" ? 0 : 1.5));
 render();
-const info = {
+
+const info: Record<string, unknown> = {
   vertices: model.body.vertexCount,
   triangles: model.body.indices.length / 3,
   bones: model.anatomy.boneCount,
   buildMs: Math.round(model.buildSeconds * 1000),
-  timings: model.body.timings,
 };
+if (cat) {
+  const locomotion = cat.locomotion;
+  info.time = Number(clock.toFixed(3));
+  info.gait = locomotion.gait;
+  info.speed = Number(locomotion.velocity.length().toFixed(3));
+  info.position = locomotion.centre(new THREE.Vector3()).toArray().map((value) => Number(value.toFixed(3)));
+  info.reach = Object.fromEntries(LEG_IDS.map((id) => [id, Number(cat.rig.reachError[id].toFixed(4))]));
+}
 document.querySelector("#hud")!.textContent = JSON.stringify(info);
 window.__info = info;
 window.__ready = true;
+
+// Live preview when opened by hand.
+if (params.get("live") === "1" && cat) {
+  let last = performance.now();
+  const frame = (now: number): void => {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    drive(clock);
+    cat.update(dt);
+    clock += dt;
+    updateFocus();
+    const view = VIEWS[viewNames[0] as string] ?? VIEWS.quarter!;
+    renderCell(view, 0, 0, canvas.clientWidth, canvas.clientHeight);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}

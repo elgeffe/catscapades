@@ -131,7 +131,7 @@ export function createFurUniforms(boneCount: number, shells: number): FurUniform
     furDensity: { value: 1 / 0.0125 },
     furLagTexture: { value: createFurLagTexture(boneCount) },
     furGravity: { value: new THREE.Vector3(0, -0.1, 0) },
-    furRootShade: { value: 0.42 },
+    furRootShade: { value: 0.5 },
     furLengthScale: { value: 1 },
   };
 }
@@ -229,8 +229,12 @@ const FRAGMENT_COLOR = /* glsl */`
 		float furReach = mix( 0.5, 1.0, furSample.g * furSample.g );
 		float furH = vFurHeight / furReach;
 		if ( furH > 1.0 ) discard;
-		// Strands are fat and merged at the root, fine at the tip.
-		if ( furSample.r < mix( 0.06, 0.9, furH * sqrt( furH ) ) ) discard;
+		// Strands are fat and merged at the root, fine at the tip. Seen edge-on
+		// the shells would show as separate sheets, so strands thicken towards
+		// the silhouette to close the gaps.
+		float furFacing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+		float furTaper = mix( 0.06, 0.9, furH * sqrt( furH ) ) * mix( 0.3, 1.0, smoothstep( 0.05, 0.6, furFacing ) );
+		if ( furSample.r < furTaper ) discard;
 		float furShade = mix( furRootShade, 1.0, pow( vFurHeight, 0.75 ) );
 		diffuseColor.rgb *= furShade * mix( 0.84, 1.14, furSample.b );
 	#else
