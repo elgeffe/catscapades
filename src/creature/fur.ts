@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { hash3 } from "../core/math";
+import { hash3, smoothstep } from "../core/math";
 
 /**
  * Shell fur for skinned creatures.
@@ -239,6 +239,7 @@ const FRAGMENT_COLOR = /* glsl */`
 		diffuseColor.rgb *= furShade * mix( 0.84, 1.14, furSample.b );
 	#else
 		// Skin under a coat sits in its shadow; bare leather does not.
+		// underFurShade() below is the same sum.
 		diffuseColor.rgb *= mix( 1.0, furRootShade, smoothstep( 0.0005, 0.003, vFurLength ) );
 	#endif
 `;
@@ -273,16 +274,23 @@ export interface FurMaterials {
   readonly uniforms: FurUniforms;
 }
 
+/** How skin takes the light, furred or bare. Anything that is to pass for skin is given the same. */
+export const SKIN_SURFACE = {
+  roughness: 0.82,
+  metalness: 0,
+  sheen: 0.55,
+  sheenRoughness: 0.55,
+  sheenColor: 0xfff2e0,
+} as const;
+
+/** How dark skin is drawn under fur of a given length, as the skin's shader works it out. */
+export function underFurShade(length: number, rootShade: number): number {
+  return 1 + (rootShade - 1) * smoothstep(0.0005, 0.003, length);
+}
+
 export function createFurMaterials(boneCount: number, shells: number): FurMaterials {
   const uniforms = createFurUniforms(boneCount, shells);
-  const common = {
-    vertexColors: true,
-    roughness: 0.82,
-    metalness: 0,
-    sheen: 0.55,
-    sheenRoughness: 0.55,
-    sheenColor: new THREE.Color(0xfff2e0),
-  };
+  const common = { vertexColors: true, ...SKIN_SURFACE, sheenColor: new THREE.Color(SKIN_SURFACE.sheenColor) };
   const skin = new THREE.MeshPhysicalMaterial(common);
   const shell = new THREE.MeshPhysicalMaterial(common);
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });

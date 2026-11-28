@@ -62,6 +62,16 @@ export interface MouthSkin {
   jaw: number;
 }
 
+/** A tooth in rest space, from its root, sunk in the gum, to its tip. */
+export interface Tooth {
+  readonly root: V3;
+  readonly tip: V3;
+  /** Half its width at the root: across the jaw, and along it. */
+  readonly radius: readonly [number, number];
+  /** 1 tapers straight to a point, as a cone does. More is rounder at the end. */
+  readonly blunt: number;
+}
+
 export interface CatLandmarks {
   /** Number of caudal segments. */
   readonly tailSegments: number;
@@ -86,6 +96,20 @@ export interface CatLandmarks {
   readonly jawHinge: V3;
   /** What a point of rest-pose skin has to do with the mouth. */
   readonly mouthSkin: (x: number, y: number, z: number, out: MouthSkin) => void;
+  /**
+   * The teeth where they stand in the rest pose. The upper ones are fixed in
+   * the head and the lower ones in the jaw.
+   */
+  readonly teeth: {
+    readonly upper: readonly Tooth[];
+    readonly lower: readonly Tooth[];
+    /**
+     * How far a point of a tooth, given where it is in the rest pose, is from
+     * the edge of its gum: above zero under the gum, below where the enamel
+     * is bare.
+     */
+    readonly gum: (upper: boolean, x: number, y: number, z: number) => number;
+  };
   readonly whiskerRoot: Readonly<Record<"L" | "R", V3>>;
   /** Centre of the brain case and the head's scale, for head-local detail. */
   readonly skull: V3;
@@ -1231,6 +1255,82 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     }
     return depth;
   };
+
+  // ---- teeth ------------------------------------------------------------------------
+  // Teeth are written where they stand with the mouth shut: each rooted in the
+  // gum of its own jaw and reaching into the flesh of the other. That is why
+  // none of them shows until the mouth opens.
+  /** How high the gum is at a place over the shut jaw: the top of the jaw there. */
+  const gumLine = (x: number, z: number): number => {
+    let above = H(0, -1.6, 0)[1];
+    let within = H(0, -2.95, 0)[1];
+    for (let pass = 0; pass < 24; pass += 1) {
+      const middle = (above + within) / 2;
+      if (jawShut.distance(x, middle, z) > 0) above = middle;
+      else within = middle;
+    }
+    return (above + within) / 2;
+  };
+  // How far a tooth's root goes into its own gum.
+  const TOOTH_SUNK = 0.0015;
+  // A shut tooth is buried in the other jaw, all but where it crosses the
+  // hair's breadth between the lips, and that much of it can be glimpsed
+  // along the seam. So the gum is made to climb the tooth that far and a
+  // little further, and enamel begins this deep in the flesh opposite. What
+  // is glimpsed is then gum, which is what lies behind a cat's lips.
+  const ENAMEL_DEEP = 0.0004;
+  const toothSpot: [number, number, number] = [0, 0, 0];
+  const toothGum = (upper: boolean, x: number, y: number, z: number): number => {
+    if (upper) return jawShut.distance(x, y, z) + ENAMEL_DEEP;
+    // The jaw's teeth are asked about where the jaw has them when it is shut.
+    shutTo(x, y, z, 1, toothSpot);
+    return evaluateOps(headShut, toothSpot[0], toothSpot[1], toothSpot[2]) + ENAMEL_DEEP;
+  };
+  const upperTeeth: Tooth[] = [];
+  const lowerTeeth: Tooth[] = [];
+  /**
+   * A tooth on each side. In head centimetres: where it leaves the gum, how
+   * long it is, how wide across the jaw and along it, how blunt, and how far
+   * its tip leans out to the side and forward.
+   */
+  const tooth = (
+    upper: boolean,
+    hx: number,
+    hz: number,
+    length: number,
+    width: readonly [number, number],
+    blunt: number,
+    lean: readonly [number, number] = [0, 0],
+  ): void => {
+    const cm = 0.01 * HEAD_SCALE;
+    for (const side of [1, -1]) {
+      const [x, , z] = H(hx * side, 0, hz);
+      // The lower teeth stand on the jaw. The upper ones hang from the roof
+      // carved to fit it, a hair's breadth higher.
+      const gum = gumLine(x, z) + (upper ? LIP_CLEARANCE : 0);
+      const out = upper ? -1 : 1;
+      // The jaw's teeth go with it to where the skin was grown.
+      const stand = (p: V3): V3 => (upper ? p : swing(p, JAW_AJAR));
+      (upper ? upperTeeth : lowerTeeth).push({
+        root: stand([x, gum - out * TOOTH_SUNK, z]),
+        tip: stand([x + lean[0] * side * cm, gum + out * length * cm, z + lean[1] * cm]),
+        radius: [width[0] * cm, width[1] * cm],
+        blunt,
+      });
+    }
+  };
+  // Fangs, the upper pair outside the lower and behind them, as a cat's are.
+  tooth(true, 0.72, 4.42, 0.68, [0.15, 0.15], 1.35, [0.03, -0.07]);
+  tooth(false, 0.48, 4.52, 0.5, [0.11, 0.11], 1.35, [0.02, -0.04]);
+  // Six small incisors between each pair, the upper row just ahead of the lower.
+  for (const hx of [0.09, 0.26, 0.42]) tooth(true, hx, 4.66 - 0.5 * hx * hx, 0.2, [0.06, 0.05], 2.2);
+  for (const hx of [0.07, 0.2, 0.32]) tooth(false, hx, 4.58 - 0.6 * hx * hx, 0.18, [0.05, 0.045], 2.2);
+  // Cheek teeth: blades set along the jaw, in the upper jaw only. That far
+  // back the lower lip is soft and goes only part of the way with the jaw, so
+  // nothing stiff can sit in it.
+  tooth(true, 0.68, 3.98, 0.26, [0.085, 0.17], 1.25);
+  tooth(true, 0.7, 3.52, 0.32, [0.095, 0.22], 1.25);
+
   const landmarks: CatLandmarks = {
     tailSegments: TAIL_SEGMENTS,
     tailSegmentLength: TAIL_SEGMENT_LENGTH,
@@ -1268,6 +1368,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       // Behind the corner of the mouth there are no lips.
       out.cover = Math.max(cover, (CORNER[2] - z) / 0.001);
     },
+    teeth: { upper: upperTeeth, lower: lowerTeeth, gum: toothGum },
     whiskerRoot: { L: H(1.45, -1.85, 5.05), R: H(-1.45, -1.85, 5.05) },
     skull: SKULL,
     headScale: HEAD_SCALE,

@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { buildBody, mergeBodies, type BodyMesh } from "../creature/body-builder";
 import { CreatureSkeleton } from "../creature/creature-skeleton";
 import { createFurMaterials, type FurMaterials } from "../creature/fur";
+import { skinColorNear } from "../creature/skin-color";
 import { buildCatAnatomy, DEFAULT_BUILD, type CatAnatomy, type CatBuild } from "./anatomy";
 import { coatById, createCoat, type CatCoat, type CoatStyle } from "./coat";
 import { buildEar } from "./ears";
 import { CatEyes } from "./eyes";
+import { CatTeeth } from "./teeth";
 import { CatWhiskers } from "./whiskers";
 
 export interface CatModelOptions {
@@ -20,8 +22,8 @@ export interface CatModelOptions {
 }
 
 /**
- * The renderable cat: generated skin, fur shells, eyes, whiskers and the
- * skeleton that drives them. Everything is built at load from
+ * The renderable cat: generated skin, fur shells, eyes, whiskers, teeth and
+ * the skeleton that drives them. Everything is built at load from
  * `buildCatAnatomy`; there are no model files.
  */
 export class CatModel {
@@ -33,6 +35,7 @@ export class CatModel {
   readonly fur: FurMaterials;
   readonly eyes: CatEyes;
   readonly whiskers: CatWhiskers;
+  readonly teeth: CatTeeth;
   readonly skinMesh: THREE.SkinnedMesh;
   readonly shellMesh: THREE.SkinnedMesh;
   readonly body: BodyMesh;
@@ -107,6 +110,9 @@ export class CatModel {
 
     this.eyes = new CatEyes(this.skeleton, this.anatomy, style);
     this.whiskers = new CatWhiskers(this.skeleton, this.anatomy);
+    // The gum on the teeth takes its colour from the skin beside it.
+    const skin = skinColorNear(trunk, this.anatomy.landmarks.mouth, 0.035, this.fur.uniforms.furRootShade.value);
+    this.teeth = new CatTeeth(this.skeleton, this.anatomy, skin);
 
     this.buildSeconds = (performance.now() - started) / 1000;
   }
@@ -126,5 +132,6 @@ export class CatModel {
     this.fur.depth.dispose();
     this.fur.uniforms.furNoise.value.dispose();
     this.fur.uniforms.furLagTexture.value.dispose();
+    this.teeth.dispose();
   }
 }
