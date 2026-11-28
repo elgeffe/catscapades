@@ -86,6 +86,11 @@ class Girdle {
 
 /** The deepest drop the cat will walk down rather than jump. */
 export const MAX_STEP_DOWN = 0.24;
+/** Height of the pelvis joint with the rump on the floor. */
+const SIT_PELVIS = 0.094;
+const LIE_PELVIS = 0.09;
+/** Height of the chest joint with the brisket on the floor. */
+const SPHINX_CHEST = 0.112;
 /** Gravity, for scaling gaits to the animal. */
 const GRAVITY = 9.81;
 /**
@@ -131,6 +136,12 @@ export class CatLocomotion {
   headPitch = 0;
   /** Sideways offset of the hips, metres: the wiggle before a pounce. */
   hipSway = 0;
+  /** 0 standing .. 1 sitting on its haunches. */
+  sit = 0;
+  /** 0 standing .. 1 lying down, legs folded under. */
+  lie = 0;
+  /** 0 .. 1 rearing up at the front (reaching up a sofa arm to scratch it). */
+  rearUp = 0;
 
   readonly feet: Record<LegId, Foot>;
   /** Heading of the body, radians about +Y; 0 faces +Z. */
@@ -503,11 +514,15 @@ export class CatLocomotion {
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     // Left of the heading is (fz, -fx).
-    const lateral = foot.homeX * track;
+    const sit = clamp01(this.sit);
+    const lie = clamp01(this.lie);
+    // Sitting, the hind paws sit forward of the hips and a little wide; lying, all four tuck in.
+    const lateral = foot.homeX * track * (foot.front ? 1 - 0.1 * lie : 1 + 0.22 * sit + 0.1 * lie);
+    const along = foot.homeZ + (foot.front ? 0.05 * lie - 0.012 * sit : 0.072 * sit + 0.05 * lie);
     return out.set(
-      girdle.point.x + fz * lateral + fx * foot.homeZ,
+      girdle.point.x + fz * lateral + fx * along,
       girdle.point.y,
-      girdle.point.z - fx * lateral + fz * foot.homeZ,
+      girdle.point.z - fx * lateral + fz * along,
     );
   }
 
@@ -688,6 +703,15 @@ export class CatLocomotion {
     const carriage = this.posture() - moving * lerp(0.03, 0.045, trot);
     const padHeight = this.rig.anatomy.landmarks.padHeight;
     const lean = clamp(this.turnRate * v * 0.05, -0.22, 0.22);
+    const sit = clamp01(this.sit);
+    const lie = clamp01(this.lie);
+    const rearing = clamp01(this.rearUp);
+    // Height of each girdle joint above its paws for the posture asked for.
+    const stance = (girdle: Girdle): number => {
+      const standing = girdle.rest * carriage;
+      if (girdle === this.front) return lerp(lerp(standing, girdle.rest * 0.985, sit), SPHINX_CHEST, lie) + rearing * 0.075;
+      return lerp(lerp(standing, SIT_PELVIS, sit), LIE_PELVIS, lie) - rearing * 0.02;
+    };
 
     const solve = (girdle: Girdle, left: Foot, right: Foot, yawGain: number): void => {
       const sl = left.support();
@@ -705,7 +729,7 @@ export class CatLocomotion {
         down += 1;
       }
       const flight = down === 0 ? 0.012 : 0;
-      const target = support + girdle.rest * carriage + (down > 0 ? (bounce / down) * bounceAmplitude : 0) + flight;
+      const target = support + stance(girdle) + (down > 0 ? (bounce / down) * bounceAmplitude : 0) + flight;
       girdle.height.step(target, lerp(4.2, 6.5, clamp01(v / 3)), 0.85, dt);
 
       // Never stand taller than the planted legs can reach.
@@ -741,7 +765,8 @@ export class CatLocomotion {
 
     // The spine shortens as the hind paws come under the body and lengthens as they drive.
     const reachSpan = this.front.feetForward - this.rear.feetForward;
-    const lengthTarget = this.restLength * (1 + clamp((0.55 * reachSpan) / this.restLength, -0.16, 0.05) - 0.05 * clamp01(this.crouch));
+    const lengthTarget = this.restLength
+      * (1 + clamp((0.55 * reachSpan) / this.restLength, -0.16, 0.05) - 0.05 * clamp01(this.crouch) - 0.25 * sit - 0.05 * lie - 0.1 * rearing);
     this.length.step(lengthTarget, 7, 0.9, dt);
 
     const rise = (this.front.height.value - this.front.rest) - (this.rear.height.value - this.rear.rest);
@@ -762,7 +787,9 @@ export class CatLocomotion {
     // Paws under the body tuck the pelvis and arch the back; paws out behind hollow it.
     const tuck = clamp(rear.feetForward / 0.11, -1, 1) * 0.42 * flex;
     const dip = clamp(front.feetForward / 0.11, -1, 1) * 0.2 * flex;
-    pose.pelvisRotation.setFromEuler(euler.set(-(this.pitch + tuck), this.yaw + rear.yawOffset - this.hipSway * 9, rear.roll));
+    // Sitting, the pelvis rocks back onto the haunches further than the spine alone would take it.
+    const haunch = clamp01(this.sit) * 0.42 - clamp01(this.lie) * 0.05;
+    pose.pelvisRotation.setFromEuler(euler.set(-(this.pitch + tuck + haunch), this.yaw + rear.yawOffset - this.hipSway * 9, rear.roll));
     pose.chestRotation.setFromEuler(euler.set(-(this.pitch + dip), this.yaw + front.yawOffset, front.roll));
 
     for (const id of LEG_IDS) {
@@ -774,7 +801,8 @@ export class CatLocomotion {
       target.yaw = foot.yaw;
       target.flex = foot.flex;
       target.droop = foot.droop;
-      target.heel = 0;
+      // Hocks on the floor when sitting or lying, but not while the paw is being moved.
+      target.heel = foot.front ? 0 : Math.max(clamp01(this.sit), clamp01(this.lie)) * (foot.planted ? 1 : 1 - Math.sin(Math.PI * foot.swing));
     }
 
     // ---- head: steady, level, and looking somewhere ------------------------------
