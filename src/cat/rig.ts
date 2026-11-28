@@ -100,8 +100,16 @@ const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const SCAPULA_SWING = 0.85;
 /** How much of a shortened foreleg the scapula absorbs by sliding up the ribs. */
 const SCAPULA_LIFT = 0.5;
+/**
+ * How far a wrist or hock folds at full flex, radians. The two joints bend
+ * opposite ways: a wrist folds the paw back under the forearm, a hock draws
+ * the foot forward and up towards the shin.
+ */
 const FRONT_FLEX = 1.2;
-const HIND_FLEX = 0.72;
+const HIND_FLEX = -0.55;
+/** How closely the long bone of the foot leans after the limb as the limb swings fore and aft. */
+const FRONT_FOLLOW = 0.34;
+const HIND_FOLLOW = 0.95;
 
 const SPLINE_SAMPLES = 20;
 
@@ -578,7 +586,7 @@ export class CatRig {
     const toRoot = va.subVectors(root, knuckle).normalize();
     const metaUp = vb.copy(chain.metaUpRest).applyQuaternion(heading);
     const toRootRest = vc.copy(chain.toRootRest).applyQuaternion(heading);
-    const blend = chain.front ? 0.34 : 0.5;
+    const blend = chain.front ? FRONT_FOLLOW : HIND_FOLLOW;
     metaUp.addScaledVector(toRoot, blend).addScaledVector(toRootRest, -blend).normalize();
     if (target.flex > 0) {
       const lateral = vc.copy(X_AXIS).applyQuaternion(heading);

@@ -615,7 +615,8 @@ export class CatLocomotion {
   private swingHeightFor(foot: Foot): number {
     const pace = clamp01(this.strideSpeed / 2);
     const height = lerp(0.026, 0.048, pace) + this.gallop * 0.03 + clamp01(this.crouch) * 0.012;
-    return foot.front ? height : height * 0.82;
+    // Hind paws skim: the hock folds and the foot is carried through low.
+    return foot.front ? height : height * 0.58;
   }
 
   private beginSwing(foot: Foot, duration: number, height: number): void {

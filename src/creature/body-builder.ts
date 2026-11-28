@@ -10,6 +10,14 @@ import type { SdfOp, SdfShape } from "./sdf";
  * inherits their bone weights, fur length, groom direction and coat region.
  * There is no hand-painted weight map anywhere: change a muscle and the
  * silhouette, the skinning and the jiggle all follow.
+ *
+ * Ownership alone gives hard borders: where a thigh meets a flank the weights
+ * change over a centimetre, and the thigh moves like a flap laid on the body.
+ * Hide is not like that. So where a part says its skin is loose (`relax`), the
+ * weights are then let run across the surface from vertex to vertex, which
+ * turns each border into a slope several centimetres wide. Because they
+ * travel along the skin and not through space, the inside of one leg never
+ * picks up the other.
  */
 
 export interface BoneWeight {
@@ -42,6 +50,12 @@ export interface BodyPart {
   readonly fur: number;
   /** 0 = fur stands straight out, 1 = fur lies flat along the groom flow. */
   readonly lean?: number;
+  /**
+   * How loose the skin over this part is, 0..1: how freely its bone weights
+   * spread into the skin around it. 0 (the default) keeps the part crisp,
+   * which is right for a face or a toe; 1 suits a haunch or a shoulder.
+   */
+  readonly relax?: number;
 }
 
 export interface CoatSample {
@@ -74,6 +88,11 @@ export interface BodyBuildOptions {
   /** Sample cell size in metres: the body's tessellation density. */
   readonly cell: number;
   readonly smoothing?: number;
+  /**
+   * How far bone weights spread across fully loose skin, in metres. 0 leaves
+   * every border as hard as the parts made it.
+   */
+  readonly relaxReach?: number;
   readonly coat: CoatFunction;
 }
 
@@ -110,6 +129,9 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
   const skinWeight1 = new Float32Array(count * 4);
   const colors = new Float32Array(count * 3);
   const fur = new Float32Array(count * 4);
+  const skinBone = new Uint16Array(count * INFLUENCES);
+  const skinWeight = new Float32Array(count * INFLUENCES);
+  const looseness = new Float32Array(count);
 
   // Parts that own skin, with their influence radius precomputed.
   const owners = parts.filter((part) => !part.subtract);
@@ -139,6 +161,7 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
     let total = 0;
     let furLength = 0;
     let lean = 0;
+    let relax = 0;
     let gx = 0;
     let gy = 0;
     let gz = 0;
@@ -162,6 +185,7 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
       regions[part.region] = (regions[part.region] as number) + influence;
       furLength += part.fur * influence;
       lean += (part.lean ?? DEFAULT_LEAN) * influence;
+      relax += (part.relax ?? 0) * influence;
       shape.flow(x, y, z, flow);
       gx += flow[0] * influence;
       gy += flow[1] * influence;
@@ -222,15 +246,14 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
         }
       }
     }
-    for (let n = 0; n < 4; n += 1) {
-      skinIndex0[v * 4 + n] = Math.max(0, best[n] as number);
-      skinWeight0[v * 4 + n] = (bestWeight[n] as number) / weightSum;
-      skinIndex1[v * 4 + n] = Math.max(0, best[n + 4] as number);
-      skinWeight1[v * 4 + n] = (bestWeight[n + 4] as number) / weightSum;
+    for (let n = 0; n < INFLUENCES; n += 1) {
+      skinBone[v * INFLUENCES + n] = Math.max(0, best[n] as number);
+      skinWeight[v * INFLUENCES + n] = (bestWeight[n] as number) / weightSum;
     }
 
     // ---- fur: blend length and groom, keep the groom in the tangent plane --
     const inverse = total > 0 ? 1 / total : 0;
+    looseness[v] = relax * inverse;
     for (let r = 0; r < regionCount; r += 1) regions[r] = (regions[r] as number) * inverse;
     let dominant = 0;
     for (let r = 1; r < regionCount; r += 1) if ((regions[r] as number) > (regions[dominant] as number)) dominant = r;
@@ -275,8 +298,235 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
     fur[v * 4 + 3] = furLength * inverse * coatOut.furScale;
   }
   timings.skin = (now() - stamp) / 1000;
+  stamp = now();
+
+  relaxWeights(surface, boneCount, skinBone, skinWeight, looseness, options.relaxReach ?? 0);
+  for (let v = 0; v < count; v += 1) {
+    for (let n = 0; n < 4; n += 1) {
+      skinIndex0[v * 4 + n] = skinBone[v * INFLUENCES + n] as number;
+      skinWeight0[v * 4 + n] = skinWeight[v * INFLUENCES + n] as number;
+      skinIndex1[v * 4 + n] = skinBone[v * INFLUENCES + n + 4] as number;
+      skinWeight1[v * 4 + n] = skinWeight[v * INFLUENCES + n + 4] as number;
+    }
+  }
+  timings.relax = (now() - stamp) / 1000;
 
   return { ...surface, skinIndex0, skinWeight0, skinIndex1, skinWeight1, colors, fur, timings };
+}
+
+/**
+ * Lets bone weights spread across the skin. Each pass, every vertex of loose
+ * skin moves towards the average of itself and its neighbours, by as much as
+ * it is loose, and keeps its eight strongest bones. Weights stay sorted
+ * strongest first and summing to one.
+ *
+ * A pass only carries a weight as far as the next vertex, so a slope several
+ * centimetres wide would take hundreds of them. Most of the distance is
+ * covered in long strides instead (neighbours four edges away, then two), and
+ * only the last few passes use the mesh's own edges, to smooth what the
+ * strides left behind. `reach` is the standard deviation of the whole blur
+ * over fully loose skin, in metres.
+ */
+function relaxWeights(
+  surface: SurfaceMesh,
+  boneCount: number,
+  bone: Uint16Array,
+  weight: Float32Array,
+  looseness: Float32Array,
+  reach: number,
+): void {
+  if (reach <= 0) return;
+  const count = surface.vertexCount;
+  const indices = surface.indices;
+  const active: number[] = [];
+  for (let v = 0; v < count; v += 1) if ((looseness[v] as number) > 0.02) active.push(v);
+  if (active.length === 0) return;
+
+  // Who touches whom. A triangle gives each corner the next corner round; on a
+  // closed surface wound one way, that names every neighbour exactly once.
+  const start = new Uint32Array(count + 1);
+  for (let i = 0; i < indices.length; i += 1) start[(indices[i] as number) + 1] = (start[(indices[i] as number) + 1] as number) + 1;
+  for (let v = 0; v < count; v += 1) start[v + 1] = (start[v + 1] as number) + (start[v] as number);
+  const cursor = start.slice(0, count);
+  const edges = new Uint32Array(indices.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] as number;
+    const b = indices[i + 1] as number;
+    const c = indices[i + 2] as number;
+    edges[cursor[a] as number] = b;
+    cursor[a] = (cursor[a] as number) + 1;
+    edges[cursor[b] as number] = c;
+    cursor[b] = (cursor[b] as number) + 1;
+    edges[cursor[c] as number] = a;
+    cursor[c] = (cursor[c] as number) + 1;
+  }
+
+  // Finest first. Three passes at each of the two finer strides are enough to
+  // smooth over the coarser one; whatever distance is left goes to the longest.
+  const FINE_PASSES = 3;
+  const STRIDES = 3;
+  const plan: { readonly neighbours: Uint32Array; readonly passes: number }[] = [];
+  let variance = reach * reach;
+  let neighbours: Uint32Array = edges;
+  for (let level = 0; level < STRIDES && variance > 0; level += 1) {
+    if (level > 0) neighbours = further(start, neighbours, surface.positions, count);
+    const each = spreadOf(start, neighbours, surface.positions, active);
+    if (each <= 0) break;
+    const wanted = variance / each;
+    const passes = level < STRIDES - 1 ? Math.min(FINE_PASSES, Math.ceil(wanted)) : Math.round(wanted);
+    plan.push({ neighbours, passes });
+    variance -= passes * each;
+  }
+
+  let fromBone: Uint16Array = bone;
+  let fromWeight: Float32Array = weight;
+  let toBone: Uint16Array = bone.slice();
+  let toWeight: Float32Array = weight.slice();
+  const sum = new Float32Array(boneCount);
+  const seen = new Int32Array(boneCount).fill(-1);
+  const touched = new Int32Array(boneCount);
+  let mark = 0;
+
+  for (let level = plan.length - 1; level >= 0; level -= 1) {
+    const stride = plan[level] as (typeof plan)[number];
+    const around = stride.neighbours;
+    for (let pass = 0; pass < stride.passes; pass += 1) {
+      for (let a = 0; a < active.length; a += 1) {
+        const v = active[a] as number;
+        const begin = start[v] as number;
+        const end = start[v + 1] as number;
+        const loose = looseness[v] as number;
+        const each = loose / (end - begin + 1);
+        const own = 1 - loose + each;
+        let found = 0;
+        mark += 1;
+
+        let base = v * INFLUENCES;
+        for (let n = 0; n < INFLUENCES; n += 1) {
+          const w = fromWeight[base + n] as number;
+          if (w <= 0) break;
+          const b = fromBone[base + n] as number;
+          seen[b] = mark;
+          touched[found] = b;
+          found += 1;
+          sum[b] = w * own;
+        }
+        for (let e = begin; e < end; e += 1) {
+          base = (around[e] as number) * INFLUENCES;
+          for (let n = 0; n < INFLUENCES; n += 1) {
+            const w = fromWeight[base + n] as number;
+            if (w <= 0) break;
+            const b = fromBone[base + n] as number;
+            if (seen[b] !== mark) {
+              seen[b] = mark;
+              touched[found] = b;
+              found += 1;
+              sum[b] = w * each;
+            } else {
+              sum[b] = (sum[b] as number) + w * each;
+            }
+          }
+        }
+
+        // Keep the eight strongest, strongest first.
+        base = v * INFLUENCES;
+        let kept = 0;
+        for (let n = 0; n < INFLUENCES; n += 1) {
+          let top = -1;
+          let topWeight = 0;
+          for (let t = 0; t < found; t += 1) {
+            const w = sum[touched[t] as number] as number;
+            if (w > topWeight) {
+              topWeight = w;
+              top = t;
+            }
+          }
+          if (top < 0) {
+            toBone[base + n] = 0;
+            toWeight[base + n] = 0;
+            continue;
+          }
+          const b = touched[top] as number;
+          toBone[base + n] = b;
+          toWeight[base + n] = topWeight;
+          kept += topWeight;
+          sum[b] = 0;
+        }
+        const scale = kept > 0 ? 1 / kept : 0;
+        for (let n = 0; n < INFLUENCES; n += 1) toWeight[base + n] = (toWeight[base + n] as number) * scale;
+      }
+      const swapBone = fromBone;
+      fromBone = toBone;
+      toBone = swapBone;
+      const swapWeight = fromWeight;
+      fromWeight = toWeight;
+      toWeight = swapWeight;
+    }
+  }
+  if (fromBone !== bone) {
+    bone.set(fromBone);
+    weight.set(fromWeight);
+  }
+}
+
+/**
+ * Neighbours about twice as far away: for each neighbour of a vertex, whichever
+ * of that neighbour's own neighbours lies furthest from the vertex. The list
+ * keeps the shape of the one it was made from, so the same offsets index both.
+ */
+function further(start: Uint32Array, neighbours: Uint32Array, positions: Float32Array, count: number): Uint32Array {
+  const out = new Uint32Array(neighbours.length);
+  for (let v = 0; v < count; v += 1) {
+    const x = positions[v * 3] as number;
+    const y = positions[v * 3 + 1] as number;
+    const z = positions[v * 3 + 2] as number;
+    for (let e = start[v] as number; e < (start[v + 1] as number); e += 1) {
+      const near = neighbours[e] as number;
+      let best = near;
+      let bestDistance = -1;
+      for (let f = start[near] as number; f < (start[near + 1] as number); f += 1) {
+        const far = neighbours[f] as number;
+        const dx = (positions[far * 3] as number) - x;
+        const dy = (positions[far * 3 + 1] as number) - y;
+        const dz = (positions[far * 3 + 2] as number) - z;
+        const distance = dx * dx + dy * dy + dz * dz;
+        if (distance > bestDistance) {
+          bestDistance = distance;
+          best = far;
+        }
+      }
+      out[e] = best;
+    }
+  }
+  return out;
+}
+
+/**
+ * How much one pass of averaging over these neighbours widens the blur: the
+ * variance it adds along any one direction on the skin, in square metres.
+ */
+function spreadOf(start: Uint32Array, neighbours: Uint32Array, positions: Float32Array, active: readonly number[]): number {
+  let total = 0;
+  for (let a = 0; a < active.length; a += 1) {
+    const v = active[a] as number;
+    const x = positions[v * 3] as number;
+    const y = positions[v * 3 + 1] as number;
+    const z = positions[v * 3 + 2] as number;
+    const begin = start[v] as number;
+    const end = start[v + 1] as number;
+    let squared = 0;
+    for (let e = begin; e < end; e += 1) {
+      const n = neighbours[e] as number;
+      const dx = (positions[n * 3] as number) - x;
+      const dy = (positions[n * 3 + 1] as number) - y;
+      const dz = (positions[n * 3 + 2] as number) - z;
+      squared += dx * dx + dy * dy + dz * dz;
+    }
+    // The vertex itself is one of the things averaged, at no distance.
+    total += squared / (end - begin + 1);
+  }
+  // The skin is a surface: half of the squared distance lies along each of its two directions.
+  return total / active.length / 2;
 }
 
 const DEFAULT_FALLOFF = 0.02;
