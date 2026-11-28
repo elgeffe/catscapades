@@ -21,6 +21,11 @@ npm run dev        # then open the address Vite prints
 - **Movement that is solved, not played back.** Paws are planted on the real
   floor, the spine bends into turns, the hips follow the shoulders, and the
   rump and belly carry on moving after the rest of the cat has stopped.
+- **A cat with a life of its own.** Leave it alone and it sits down, licks a
+  paw and washes its face with it, yawns, lies down and goes to sleep with its
+  chin on the floor. Later it wakes, yawns again, gets up and has a long
+  stretch. It breathes all the while, in its ribs, flank and belly: hard after
+  a run, slow and deep asleep. Touch a key and it drops all of it.
 - **Leaps that look before they go.** Hold jump to see where the cat will land:
   up onto a worktop, down off a shelf, across a gap, along a narrow ledge.
 - **A flat full of things that are not nailed down.** Four rooms and about 75
@@ -63,6 +68,7 @@ npm run preview      # serve the built site
 npm run typecheck    # strict TypeScript, no emit
 npm test             # the whole game, played headless by vitest
 npm run shot -- "<page and query>" out.png    # one headless screenshot
+npm run listen -- leisure:yawn 3              # a level meter for one of the sounds
 ```
 
 Pushing to `main` builds and publishes `dist/` to GitHub Pages.
@@ -87,7 +93,9 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 4. **Rig** (`src/cat/rig.ts`). The pose is a few world-space goals: where the
    hips and shoulders are, where each paw stands, what the head looks at. The
    rig solves the rest: spline spine and neck, two-bone leg chains with
-   digitigrade feet, shoulder blades that ride free on the rib cage.
+   digitigrade feet, shoulder blades that ride free on the rib cage. The body
+   wall hangs on bones of its own along the spine, which swell with the breath
+   and carry the belly and the muscles slung from them out with it.
 5. **Soft tissue** (`src/creature/soft-tissue.ts`). Once the bones are posed,
    each muscle is re-hung between its attachments, stretches, swells as it
    shortens and stiffens when its group fires; each fat pad is a looser sprung
@@ -98,6 +106,12 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
    ground under where its hip will be. Jumps are planned arcs to a landing
    found by reading the scene, with crouch, thrust, flight and landing all
    solved by the same rig.
+7. **Leisure** (`src/cat/leisure.ts`). What the cat does when nothing is asked
+   of it, as goals for the same rig: a paw held up in front of a head that
+   leans into it, forepaws walked out ahead of a chest that goes down to the
+   floor, a jaw let go as far as it opens. Nothing here is a recorded
+   movement either, so a stretch stops at a wall and a wash ends the moment
+   the cat is wanted.
 
 ## Where things are
 
@@ -109,7 +123,7 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 | `src/game/tasks.ts` | The to-do list. It only watches the simulation |
 | `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard and gamepad, saved settings |
 | `src/game/script.ts` | Scripted input for tests and screenshots |
-| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, tail, eyes, ears, whiskers, teeth |
+| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth |
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
 | `src/human/` | The person: generated body, rig, way-finding and the brain |
 | `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
@@ -118,6 +132,7 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 | `src/ui/` | The heads-up display, in plain DOM and CSS |
 | `src/lab/lab.ts`, `lab.html` | The creature lab: the cat or the human alone on a contact sheet |
 | `scripts/shot.mjs` | Headless screenshots of either page |
+| `scripts/listen.mjs` | A level meter for any one of the sounds, played headless |
 
 ## Looking at things without playing
 
@@ -132,6 +147,11 @@ npm run shot -- "lab.html?views=side,quarter&mat=clay" clay.png
 npm run shot -- "lab.html?views=face&jaw=1" yawn.png
 npm run shot -- "lab.html?scene=walk&speed=1.9&t=2&strip=6&interval=0.06" trot.png
 
+# A full breath; a wash as sixteen successive moments; the cat a minute and a half into being left alone
+npm run shot -- "lab.html?views=side,front&breath=1" breath.png
+npm run shot -- "lab.html?scene=idle&posture=sit&do=wash&t=1.55&strip=16&interval=0.36&views=hero&columns=4" wash.png
+npm run shot -- "lab.html?scene=idle&t=89.4&views=side" stretch.png
+
 # One frame of the game: start by the sofa, scratch it for five seconds, look from the side
 npm run shot -- "index.html?shot=1&hud=play&at=-2.62,0,-1.6,-90&drive=idle:0.4,scratch:5&t=0.3&orbit=20,18,1.5" sofa.png
 ```
@@ -139,12 +159,20 @@ npm run shot -- "index.html?shot=1&hud=play&at=-2.62,0,-1.6,-90&drive=idle:0.4,s
 The parameters are listed at the top of `src/main.ts` and `src/lab/lab.ts`,
 and the little language `drive=` speaks is described in `src/game/script.ts`.
 
+Sound has a meter in place of a picture. `npm run listen -- meow:1` plays one
+of the simulation's events in a headless browser and prints its level and
+where its energy sits, twenty times a second; `purr` is held on and breathed
+through.
+
 ## Tests
 
 `npm test` plays the game without a renderer: the rig returns the rest pose for
 the rest goals, paws do not slide in stance, the belly swings when the cat
 brakes and then settles, the mouth shuts with neither lining nor a tooth left
-showing, the jump planner reaches the worktop but not the top of the wardrobe,
+showing, a breath moves the skin of the flank by millimetres and the paws not
+at all, a cat left alone sits, washes, yawns, sleeps, wakes and stretches and
+drops any of it when asked, the jump planner reaches the worktop but not the
+top of the wardrobe,
 the human makes coffee, comes running, shoos, tidies and feeds, and a scripted
 cat gets through every item on the to-do list.
 
@@ -154,7 +182,8 @@ cat gets through every item on the to-do list.
 - The picture is tuned by eye in a software renderer; sharpness adapts to the
   frame rate, and "Picture" on the title screen trades fur and shadows for
   speed.
-- Sound has only been checked for not throwing: mixing it needs ears.
+- Sound has been metered, not heard: its levels and timing are checked with
+  `npm run listen`, and whether a yawn sounds like a yawn still needs ears.
 - One flat, one person, one day.
 
 ## Licence

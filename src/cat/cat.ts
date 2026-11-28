@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, clamp01, damp, drift, lerp, Random, Spring } from "../core/math";
+import { clamp, clamp01, damp, drift, lerp, Random, smoothstep, Spring, wrap01 } from "../core/math";
 import { CreatureSkeleton } from "../creature/creature-skeleton";
 import { SoftTissue } from "../creature/soft-tissue";
 import { buildCatAnatomy, LEG_IDS, type CatAnatomy } from "./anatomy";
@@ -50,6 +50,14 @@ export class Cat {
   eyesClosed = 0;
   /** Jaw opening 0..1 (meow, yawn, carrying something). */
   mouthOpen = 0;
+  /** 0..1 as the face is pulled taut by a yawn: ears back and out, whiskers fanned forward. */
+  taut = 0;
+  /** How hard the cat has been working, 0 rested .. 1 blown. It breathes faster and deeper for it, and goes on doing so for a while after. */
+  exertion = 0;
+  /** 0..1 as a long deep breath is drawn and held, as in a yawn. Letting it go lets the breath out. */
+  deepBreath = 0;
+  /** Fixes how full the lungs are, in place of breathing: for the lab and for tests. */
+  breathOverride: number | null = null;
   /** Seconds of simulated time. */
   time = 0;
   /** Called for every paw that touches down, with a rough impact speed in m/s. */
@@ -65,7 +73,8 @@ export class Cat {
   private readonly headPrevious = new THREE.Vector3();
   private readonly headVelocity = new THREE.Vector3();
   private tailTwitch = 0;
-  private breath = 0;
+  /** Where in a breath the cat is: 0 as it starts to breathe in, round to 1 as the next one starts. */
+  private breathPhase = 0;
 
   constructor(readonly environment: CatEnvironment, options: CatOptions = {}) {
     this.model = options.model ?? null;
@@ -134,6 +143,7 @@ export class Cat {
     beforeSolve?.();
 
     this.updateFace(dt);
+    this.updateBreath(dt);
     this.updateTail(dt);
     this.rig.solve();
 
@@ -158,7 +168,7 @@ export class Cat {
     if (model) {
       this.flesh.furLag(this.headIndex, scratch);
       model.whiskers.sway.copy(scratch).multiplyScalar(0.012);
-      model.whiskers.setFan(lerp(0.25, 1, clamp01(this.mood.alert * 0.6 + this.mood.hunting * 0.6)) - this.mood.annoyed * 0.3);
+      model.whiskers.setFan(lerp(0.25, 1, clamp01(this.mood.alert * 0.6 + this.mood.hunting * 0.6 + this.taut * 0.7)) - this.mood.annoyed * 0.3);
       const closed = clamp01(Math.max(this.blink, this.eyesClosed));
       model.eyes.setLids(closed, clamp01(this.mood.smug * 0.55 + this.mood.annoyed * 0.35 + (1 - this.mood.alert) * 0.25));
       model.eyes.setDilation(clamp01(0.32 + this.mood.hunting * 0.6 + this.mood.alert * 0.18 + locomotion.gallop * 0.2));
@@ -181,7 +191,7 @@ export class Cat {
     this.blink = Math.max(0, this.blink - dt * lerp(9, 2.2, mood.smug));
 
     // Ears: forward when interested, back and flat when cross or running flat out.
-    const back = clamp01(mood.annoyed + gallop * 0.55);
+    const back = clamp01(mood.annoyed + gallop * 0.55 + clamp01(this.taut) * 0.6);
     const forward = clamp01(mood.alert * 0.5 + mood.hunting * 0.6) * (1 - back);
     for (const key of ["L", "R"] as const) {
       const side = key === "L" ? 1 : -1;
@@ -200,7 +210,38 @@ export class Cat {
       pose.earTips[key] = clamp(this.earTipSpring[key].step(local, 7, 0.3, dt), -0.35, 0.35);
     }
     pose.jaw = clamp01(this.mouthOpen) * 0.5;
-    this.breath += dt * lerp(0.5, 1.6, clamp01(this.locomotion.strideSpeed / 3));
+  }
+
+  /**
+   * Breathing. A cat at rest takes a breath every couple of seconds; asleep
+   * they come slower and deeper; after a run its sides go like bellows, and
+   * keep going for a while after it has stopped.
+   */
+  private updateBreath(dt: number): void {
+    const locomotion = this.locomotion;
+    const pose = this.rig.pose;
+    const effort = smoothstep(1.2, 3.4, locomotion.strideSpeed);
+    this.exertion = damp(this.exertion, effort, effort > this.exertion ? 0.45 : 0.1, dt);
+    const asleep = clamp01(this.eyesClosed) * clamp01(locomotion.lie);
+    const rate = lerp(lerp(0.42, 0.27, asleep), 1.8, this.exertion);
+    const depth = lerp(lerp(0.5, 0.82, asleep), 1, this.exertion);
+    this.breathPhase = wrap01(this.breathPhase + rate * dt);
+    // In, out more slowly, then a pause before the next one. Out of breath, there is no pause.
+    const out = BREATH_IN + lerp(0.44, 1 - BREATH_IN, this.exertion);
+    const phase = this.breathPhase;
+    const filled = phase < BREATH_IN ? smoothstep(0, BREATH_IN, phase) : 1 - smoothstep(BREATH_IN, out, phase);
+    let breath = depth * (filled - 0.35);
+    const deep = clamp01(this.deepBreath);
+    breath = lerp(breath, 1.25, deep);
+    // Whatever breath comes next starts from full lungs. Only while there is a
+    // deep breath to speak of, though: one that is fading out never quite gets
+    // to nothing, and would hold the cat's breath for good.
+    if (deep > 0.1) this.breathPhase = BREATH_IN;
+    pose.breath = this.breathOverride ?? breath;
+    // Lying on its chest, the cat is lifted by the breath it takes.
+    const lifted = Math.max(0, pose.breath) * clamp01(locomotion.lie) * 0.0028;
+    pose.chestPosition.y += lifted;
+    pose.pelvisPosition.y += lifted * 0.6;
   }
 
   private updateTail(dt: number): void {
@@ -246,6 +287,8 @@ export class Cat {
   }
 }
 
+/** The share of a breath spent breathing in. */
+const BREATH_IN = 0.36;
 const scratch = new THREE.Vector3();
 const tailFrame = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);

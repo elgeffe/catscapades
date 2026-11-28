@@ -3,6 +3,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { DEFAULT_BUILD, LEG_IDS } from "../cat/anatomy";
 import { Cat } from "../cat/cat";
 import { CatModel } from "../cat/cat-model";
+import { CatController, createCommand } from "../cat/controller";
 import { BoxEnvironment } from "../cat/environment";
 import { CatJump, createJumpTarget } from "../cat/jump";
 import { CatRig } from "../cat/rig";
@@ -18,9 +19,12 @@ import { HumanModel, type Expression } from "../human/human-model";
  *
  *   lab.html?views=side,quarter,face&coat=ginger&chonk=0.8&mat=clay
  *   lab.html?views=face&jaw=1                                                      mouth open; 0 is shut
+ *   lab.html?scene=walk&speed=0&views=top&breath=1                                 lungs full; -0.35 is breathed out
  *   lab.html?views=side,rearQuarter&mat=clay&weights=femur.L,m:bicepsFemoris.L    how much of the skin those bones own
  *   lab.html?scene=walk&speed=1.7&t=2&strip=8&interval=0.05&views=side
  *   lab.html?scene=steps&speed=0.7&t=1.6&strip=6
+ *   lab.html?scene=idle&t=12&strip=8&interval=0.8                                  the cat left to itself
+ *   lab.html?scene=idle&posture=sit&do=wash&doAt=1.5&t=1.5&strip=12&interval=0.4   one thing it does then: yawn, wash or stretch
  *
  *   lab.html?scene=human&views=hquarter&speed=1.15&t=1&strip=8&interval=0.1
  *   lab.html?scene=human&views=hfront,hside,hface&gesture=hips&expr=cross
@@ -200,10 +204,17 @@ const cat = sceneName === "model" || human ? null : new Cat(environment, { model
 if (sceneName === "model") {
   const rig = new CatRig(model.skeleton, model.anatomy);
   rig.pose.jaw = clamp01(number("jaw", 0)) * 0.5;
+  rig.pose.breath = number("breath", 0);
   rig.solve();
 }
 window.__cat = cat ?? undefined;
 const jump = cat ? new CatJump(cat) : null;
+// The cat as the game runs it, left to itself or made to do one of the things it does then.
+const controller = cat && sceneName === "idle" ? new CatController(cat) : null;
+const command = createCommand();
+const wantedPosture = params.get("posture");
+const wantedAct = params.get("do");
+let actDone = false;
 const jumpTarget = createJumpTarget();
 let jumped = false;
 if (cat && sceneName === "jump" && jumpFromTop) cat.place(new THREE.Vector3(0, jumpHeight, 0), 0);
@@ -232,11 +243,14 @@ function drive(time: number): void {
   locomotion.sit = time >= poseAt ? Math.min(1, locomotion.sit + STEP * 3) * number("sit", 0) : 0;
   locomotion.lie = time >= poseAt ? Math.min(1, locomotion.lie + STEP * 3) * number("lie", 0) : 0;
   locomotion.rearUp = time >= poseAt ? number("rear", 0) : 0;
+  if (params.has("bow")) locomotion.bow = clamp01((time - poseAt) / 1.1) * number("bow", 0);
   cat.mood.alert = number("alert", 0.5);
   cat.mood.annoyed = number("annoyed", 0);
   cat.mood.smug = number("smug", 0);
   cat.mood.hunting = number("hunting", 0);
   cat.mouthOpen = number("jaw", 0);
+  if (params.has("breath")) cat.breathOverride = number("breath", 0);
+  if (params.has("puff")) cat.exertion = number("puff", 0);
   const stopAt = number("stop", Infinity);
   const startAt = number("start", 0.2);
   const yaw = heading + turn * Math.max(0, time - startAt);
@@ -274,8 +288,22 @@ function simulate(seconds: number): void {
   if (!cat) return;
   const steps = Math.round(seconds / STEP);
   for (let index = 0; index < steps; index += 1) {
-    drive(clock);
-    cat.update(STEP, () => jump?.update(STEP));
+    if (controller) {
+      // Sitting is one press of the button and lying down two.
+      const presses = wantedPosture === "lie" ? 2 : wantedPosture === "sit" ? 1 : 0;
+      const press = Math.round(clock / STEP);
+      command.sit = (press === 6 && presses >= 1) || (press === 30 && presses >= 2);
+      if (params.has("breath")) cat.breathOverride = number("breath", 0);
+      if (params.has("puff")) cat.exertion = number("puff", 0);
+      if (!actDone && (wantedAct === "yawn" || wantedAct === "wash" || wantedAct === "stretch") && clock >= number("doAt", 1.5)) {
+        actDone = true;
+        controller.leisure.begin(wantedAct);
+      }
+      controller.update(STEP, command);
+    } else {
+      drive(clock);
+      cat.update(STEP, () => jump?.update(STEP));
+    }
     clock += STEP;
   }
 }

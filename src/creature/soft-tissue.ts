@@ -19,6 +19,9 @@ import type { MuscleSpec, SoftMassSpec } from "./definition";
  *  - every bone carries a spring for the **fur** rooted on it, so the coat
  *    trails and settles a beat behind the skin.
  *
+ * A bone may be scaled as well as moved (a rib cage swells with each breath).
+ * Whatever is attached to it or hangs from it is carried out with it.
+ *
  * The springs are integrated in closed form, so the system stays stable at any
  * frame time and needs no substepping.
  */
@@ -107,6 +110,7 @@ export class SoftTissue {
   private readonly softs: SoftState[] = [];
   private readonly jointPositions: THREE.Vector3[] = [];
   private readonly jointRotations: THREE.Quaternion[] = [];
+  private readonly jointScales: THREE.Vector3[] = [];
   private readonly anchors: THREE.Vector3[] = [];
   private readonly anchorsPrevious: THREE.Vector3[] = [];
   private readonly lag: THREE.Vector3[] = [];
@@ -120,6 +124,7 @@ export class SoftTissue {
     for (let index = 0; index < skeleton.jointCount; index += 1) {
       this.jointPositions.push(new THREE.Vector3());
       this.jointRotations.push(new THREE.Quaternion());
+      this.jointScales.push(new THREE.Vector3(1, 1, 1));
     }
     for (let index = 0; index < skeleton.bones.length; index += 1) {
       this.anchors.push(new THREE.Vector3());
@@ -196,8 +201,11 @@ export class SoftTissue {
     const joints = skeleton.jointCount;
     for (let index = 0; index < joints; index += 1) {
       const matrix = (skeleton.bones[index] as THREE.Bone).matrixWorld;
-      (this.jointPositions[index] as THREE.Vector3).setFromMatrixPosition(matrix);
-      (this.jointRotations[index] as THREE.Quaternion).setFromRotationMatrix(matrix);
+      matrix.decompose(
+        this.jointPositions[index] as THREE.Vector3,
+        this.jointRotations[index] as THREE.Quaternion,
+        this.jointScales[index] as THREE.Vector3,
+      );
       (this.anchors[index] as THREE.Vector3).copy(this.jointPositions[index] as THREE.Vector3);
     }
     const snap = !this.primed || dt <= 0;
@@ -219,9 +227,11 @@ export class SoftTissue {
   private stepMuscle(muscle: MuscleState, dt: number, snap: boolean): void {
     const spec = muscle.spec;
     const origin = va.copy(muscle.originLocal)
+      .multiply(this.jointScales[muscle.originBone] as THREE.Vector3)
       .applyQuaternion(this.jointRotations[muscle.originBone] as THREE.Quaternion)
       .add(this.jointPositions[muscle.originBone] as THREE.Vector3);
     const insertion = vb.copy(muscle.insertionLocal)
+      .multiply(this.jointScales[muscle.insertionBone] as THREE.Vector3)
       .applyQuaternion(this.jointRotations[muscle.insertionBone] as THREE.Quaternion)
       .add(this.jointPositions[muscle.insertionBone] as THREE.Vector3);
     const axis = vc.subVectors(insertion, origin);
@@ -285,7 +295,8 @@ export class SoftTissue {
   private stepSoft(soft: SoftState, dt: number, snap: boolean): void {
     const spec = soft.spec;
     const hostRotation = this.jointRotations[soft.host] as THREE.Quaternion;
-    const target = va.copy(soft.local).applyQuaternion(hostRotation).add(this.jointPositions[soft.host] as THREE.Vector3);
+    const hostScale = this.jointScales[soft.host] as THREE.Vector3;
+    const target = va.copy(soft.local).multiply(hostScale).applyQuaternion(hostRotation).add(this.jointPositions[soft.host] as THREE.Vector3);
     // Authored already hanging under gravity; tip the host and the hang moves with it.
     const hostUp = vb.copy(UP).applyQuaternion(hostRotation);
     target.addScaledVector(hostUp, soft.sag);
@@ -313,7 +324,8 @@ export class SoftTissue {
     const displaced = soft.offset.length() * this.looseness;
     const stretch = 1 + 0.9 * (displaced / soft.size);
     const thin = 1 / Math.sqrt(stretch);
-    rotationMatrix.makeRotationFromQuaternion(hostRotation);
+    // The mass swells with its host as well as riding out on it.
+    rotationMatrix.makeRotationFromQuaternion(hostRotation).scale(hostScale);
     const elements = soft.bone.matrixWorld.elements;
     const source = rotationMatrix.elements;
     if (displaced > 1e-6) {

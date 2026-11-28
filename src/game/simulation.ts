@@ -44,6 +44,8 @@ export interface SimulationEvents {
   noise?(position: THREE.Vector3, loudness: number, cause: NoiseCause): void;
   /** The cat has had a fright and is bolting. */
   startle?(): void;
+  /** Left alone, the cat has started on something of its own. */
+  leisure?(act: "yawn" | "wash" | "stretch"): void;
   /** The cat has its head in a full bowl. */
   eat?(): void;
   /** The person said something. */
@@ -141,6 +143,7 @@ export class Simulation implements HumanWorld {
       },
       onPosture: (posture) => this.emit("posture", posture),
       onStartle: () => this.emit("startle"),
+      onLeisure: (act) => this.emit("leisure", act),
     });
     this.body = new CatBody(physics, this.cat);
     this.props.listener = {

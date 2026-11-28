@@ -239,8 +239,13 @@ async function boot(): Promise<void> {
     if (mode === "play") {
       hud.setPrompts(game.prompts(prompts), state.gamepad);
       const controller = simulation.controller;
-      const content = controller.posture === "lie" ? 0.85 : controller.eating > 0 ? 0.7 : controller.posture === "sit" && controller.idle > 2 ? 0.45 : 0;
-      audio.setPurr(controller.spooked > 0 ? 0 : content);
+      // Dozing off, the purr dies away to almost nothing; a yawn or a wash stops it.
+      const content = controller.leisure.act !== "none" ? 0
+        : controller.leisure.asleep ? 0.2
+        : controller.posture === "lie" ? 0.85
+        : controller.eating > 0 ? 0.7
+        : controller.posture === "sit" && controller.idle > 2 ? 0.45 : 0;
+      audio.setPurr(controller.spooked > 0 ? 0 : content, simulation.cat.rig.pose.breath);
     }
     if (game.speechPoint(head)) {
       game.project(head, window.innerWidth, window.innerHeight, place);

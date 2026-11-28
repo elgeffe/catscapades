@@ -39,6 +39,42 @@ describe("SoftTissue", () => {
     expect(cat.flesh.displacement("bellyPouch", offset).length()).toBeLessThan(0.001);
   });
 
+  it("rides out on a bone that swells, and swells with it", () => {
+    // Two cats alike but for the breath they hold: the body wall is wider and deeper on one.
+    const [empty, full] = [0, 1].map((breath) => {
+      const cat = new Cat(new BoxEnvironment());
+      cat.breathOverride = breath;
+      for (let index = 0; index < 120; index += 1) cat.update(STEP);
+      return cat;
+    }) as [Cat, Cat];
+    const { anatomy } = empty;
+    const mass = anatomy.softMasses.find((entry) => entry.name === "bellyMid");
+    const host = anatomy.landmarks.bodyWall.find((entry) => entry.bone === mass?.hostBone);
+    if (!mass || !host) throw new Error("the belly is expected to hang from the body wall");
+    const [wide, deep] = host.swell;
+    const below = mass.restCentre[1] - empty.skeleton.rest(mass.hostBone).y;
+    expect(below).toBeLessThan(-0.05);
+
+    const at = (cat: Cat, name: string): THREE.Vector3 => new THREE.Vector3().setFromMatrixPosition(cat.skeleton.bone(name).matrixWorld);
+    const offset = new THREE.Vector3();
+    // The belly hangs from its host just as far again as the host has grown downwards...
+    expect(at(full, "s:bellyMid").y - at(empty, "s:bellyMid").y).toBeCloseTo(below * deep, 5);
+    // ...it has been carried there, not left behind to catch up...
+    expect(full.flesh.displacement("bellyMid", offset).length()).toBeLessThan(0.0002);
+    // ...and it is itself as much wider and deeper as the wall it is part of.
+    const elements = full.skeleton.bone("s:bellyMid").matrixWorld.elements;
+    expect(Math.hypot(elements[0] as number, elements[1] as number, elements[2] as number)).toBeCloseTo(1 + wide, 4);
+    expect(Math.hypot(elements[4] as number, elements[5] as number, elements[6] as number)).toBeCloseTo(1 + deep, 4);
+    expect(Math.hypot(elements[8] as number, elements[9] as number, elements[10] as number)).toBeCloseTo(1, 4);
+
+    // A muscle from the wall to a leg has one end carried out and the other left alone.
+    const moved = at(full, "m:latissimus.L").distanceTo(at(empty, "m:latissimus.L"));
+    expect(moved).toBeGreaterThan(0.0002);
+    expect(moved).toBeLessThan(0.004);
+    // One with neither end on the wall does not know the cat is breathing.
+    expect(at(full, "m:triceps.L").distanceTo(at(empty, "m:triceps.L"))).toBe(0);
+  });
+
   it("stays finite and bounded through a violent teleport-free shake", () => {
     const cat = new Cat(new BoxEnvironment());
     const offset = new THREE.Vector3();
