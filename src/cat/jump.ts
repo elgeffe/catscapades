@@ -199,10 +199,12 @@ export class CatJump {
 
   /**
    * Looks for somewhere to jump to in the direction `yaw`. `power` (0..1)
-   * lengthens a hop along the floor and raises the arc. Returns false if
-   * there is nowhere to go (or a jump is already under way).
+   * lengthens a hop along the floor and raises the arc. A `fleeing` cat
+   * will not consider anywhere higher than it is, and takes the lowest
+   * landing going. Returns false if there is nowhere to go (or a jump is
+   * already under way).
    */
-  plan(yaw: number, power: number, out: JumpTarget): boolean {
+  plan(yaw: number, power: number, out: JumpTarget, fleeing = false): boolean {
     if (this.active) return false;
     const cat = this.cat;
     const locomotion = cat.locomotion;
@@ -319,8 +321,13 @@ export class CatJump {
 
     // ---- choose: up before anything else, nearest first; otherwise lose the least height
     order.length = 0;
-    for (let index = 0; index < count; index += 1) order.push(candidates[index] as Candidate);
+    for (let index = 0; index < count; index += 1) {
+      const candidate = candidates[index] as Candidate;
+      // A cat getting out of the way wants the floor, not a higher shelf.
+      if (!fleeing || candidate.kind !== "up") order.push(candidate);
+    }
     order.sort((a, b) => {
+      if (fleeing) return Math.abs(a.y - b.y) > 0.02 ? a.y - b.y : a.distance - b.distance;
       const upA = a.kind === "up" ? 0 : 1;
       const upB = b.kind === "up" ? 0 : 1;
       if (upA !== upB) return upA - upB;

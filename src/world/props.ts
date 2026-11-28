@@ -16,7 +16,8 @@ export class Prop {
   readonly position = new THREE.Vector3();
   readonly velocity = new THREE.Vector3();
   readonly home = new THREE.Vector3();
-  /** In the cat's mouth. */
+  homeYaw = 0;
+  /** In somebody's mouth or hand. */
   held = false;
   broken = false;
   spilt = false;
@@ -98,6 +99,7 @@ export class Props {
     this.nextId += 1;
     prop.position.copy(placement.position);
     prop.home.copy(placement.position);
+    prop.homeYaw = placement.yaw;
     object.position.copy(placement.position);
     object.quaternion.copy(quaternion);
     this.group.add(object);

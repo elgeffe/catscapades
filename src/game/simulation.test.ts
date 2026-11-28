@@ -30,7 +30,7 @@ describe("the game, played blind", () => {
   });
 
   it("lets the cat walk about the flat", async () => {
-    const sim = await Simulation.create();
+    const sim = await Simulation.create({ human: false });
     const start = sim.cat.centre(new THREE.Vector3());
     play(sim, "n:2.5");
     const end = sim.cat.centre(new THREE.Vector3());
@@ -39,7 +39,7 @@ describe("the game, played blind", () => {
   });
 
   it("bats the mug off the desk", async () => {
-    const sim = await Simulation.create();
+    const sim = await Simulation.create({ human: false });
     sim.teleport(new THREE.Vector3(4.52, 0.7425, 3.8), Math.PI / 2);
     // The phone is in the way; it goes first. Keep batting until the mug has gone too.
     const seen = play(sim, "idle:0.4,swipe:0.8,swipe:0.8,swipe:0.8,swipe:0.8,swipe:0.8,swipe:0.8,idle:2");
@@ -48,7 +48,7 @@ describe("the game, played blind", () => {
   });
 
   it("carries a sock off in its mouth", async () => {
-    const sim = await Simulation.create();
+    const sim = await Simulation.create({ human: false });
     sim.teleport(new THREE.Vector3(2.98, 0, -2.95), Math.PI / 2);
     const seen = play(sim, "idle:0.3,grab:0.7,n:1.5");
     expect(seen.picked.map((prop) => prop.kind)).toEqual(["sock"]);
@@ -62,7 +62,7 @@ describe("the game, played blind", () => {
   });
 
   it("jumps onto the coffee table", async () => {
-    const sim = await Simulation.create();
+    const sim = await Simulation.create({ human: false });
     sim.teleport(new THREE.Vector3(-1.45, 0, -1.6), -Math.PI / 2);
     play(sim, "idle:0.3,jump:0.5,idle:1.6");
     expect(sim.cat.locomotion.frontPoint.y).toBeGreaterThan(0.3);
@@ -70,7 +70,7 @@ describe("the game, played blind", () => {
   });
 
   it("knows where the sun is", async () => {
-    const sim = await Simulation.create();
+    const sim = await Simulation.create({ human: false });
     expect(sim.sunlit(new THREE.Vector3(-0.55, 0.15, -2.6))).toBe(true);
     expect(sim.sunlit(new THREE.Vector3(1.0, 0.15, 1.5))).toBe(false);
     expect(sim.sunlit(new THREE.Vector3(4.3, 0.15, 2.5))).toBe(false);

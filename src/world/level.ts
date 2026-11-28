@@ -40,6 +40,10 @@ export interface Station {
   readonly seat?: number;
   /** Nearest point of the walking network. */
   readonly node: string;
+  /** Where they walk to before settling in, if that is not `position` itself. */
+  readonly entry?: THREE.Vector3;
+  /** What their hands are busy with here. */
+  readonly focus?: THREE.Vector3;
 }
 
 export interface LampSpec {
@@ -174,7 +178,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("glass", -3.44, 0.58, -0.2, 0);
   lamps.push({ position: furniture.floorLamp(b, -3.62, -2.95), colour: 0xffd9a0, intensity: 2.2, distance: 5 });
   put("plant", -3.5, 0.152, 0.55, 0.4, { tag: "plant" });
-  put("box", 0.95, 0.152, -2.2, 0.5);
+  put("box", -2.75, 0.152, 0.9, 0.5);
   put("toyMouse", -0.3, 0.02, -1.3, 2.1, { tag: "toyMouse" });
   put("yarn", -1.4, 0.057, -0.4, 0, { tint: 0xd9573f });
   // Window seat.
@@ -320,18 +324,26 @@ export function buildLevel(physics: Physics, visual = true): Level {
       sofa: zone(-3.95, 0.3, -2.62, -3.0, 1.2, -0.58),
     },
     stations: {
-      desk: { position: new THREE.Vector3(4.3, 0, 3.52), yaw: 0, pose: "sit", seat: 0.51, node: "study" },
-      coffee: { position: new THREE.Vector3(-0.1, 0, 3.42), yaw: 0, pose: "stand", node: "kitchen" },
-      fridge: { position: new THREE.Vector3(1.0, 0, 3.35), yaw: 0, pose: "stand", node: "kitchen" },
-      bowl: { position: new THREE.Vector3(1.72, 0, 3.2), yaw: HALF, pose: "crouch", node: "kitchenEast" },
-      sofa: { position: new THREE.Vector3(-2.86, 0, -1.2), yaw: HALF, pose: "sit", seat: 0.45, node: "sofaSide" },
-      bookcase: { position: new THREE.Vector3(1.7, 0, -2.75), yaw: Math.PI, pose: "stand", node: "living" },
+      desk: {
+        position: new THREE.Vector3(4.3, 0, 3.52),
+        yaw: 0,
+        pose: "sit",
+        seat: 0.51,
+        node: "study",
+        entry: new THREE.Vector3(3.74, 0, 3.22),
+        focus: new THREE.Vector3(4.3, 0.775, 3.87),
+      },
+      coffee: { position: new THREE.Vector3(-0.1, 0, 3.42), yaw: 0, pose: "stand", node: "kitchen", focus: new THREE.Vector3(-0.08, 1.0, 3.95) },
+      fridge: { position: new THREE.Vector3(1.0, 0, 3.35), yaw: 0, pose: "stand", node: "kitchen", focus: new THREE.Vector3(0.8, 1.15, 3.66) },
+      bowl: { position: new THREE.Vector3(1.72, 0, 3.2), yaw: -HALF + Math.PI, pose: "crouch", node: "kitchenEast", focus: new THREE.Vector3(2.14, 0.12, 3.32) },
+      sofa: { position: new THREE.Vector3(-2.86, 0, -1.2), yaw: HALF, pose: "sit", seat: 0.45, node: "sofaSide", entry: new THREE.Vector3(-2.72, 0, -1.2) },
+      bookcase: { position: new THREE.Vector3(1.7, 0, -2.75), yaw: Math.PI, pose: "stand", node: "living", focus: new THREE.Vector3(1.62, 1.3, -3.2) },
       window: { position: new THREE.Vector3(-1.2, 0, -2.2), yaw: Math.PI, pose: "stand", node: "living" },
-      wardrobe: { position: new THREE.Vector3(3.4, 0, -0.55), yaw: 0, pose: "stand", node: "bedroom" },
+      wardrobe: { position: new THREE.Vector3(3.4, 0, -0.55), yaw: 0, pose: "stand", node: "bedroom", focus: new THREE.Vector3(3.3, 1.2, -0.1) },
     },
     nav: {
       nodes: {
-        study: [4.3, 2.75],
+        study: [3.75, 2.65],
         studyDoor: [2.95, 1.95],
         hall: [1.75, 1.95],
         kitchenEast: [1.4, 3.0],
