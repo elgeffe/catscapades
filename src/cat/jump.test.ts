@@ -1,0 +1,173 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { angleDelta } from "../core/math";
+import { LEG_IDS } from "./anatomy";
+import { Cat } from "./cat";
+import { BoxEnvironment } from "./environment";
+import { CatJump, createJumpTarget, type JumpTarget } from "./jump";
+
+const STEP = 1 / 60;
+
+interface Flight {
+  found: boolean;
+  target: JumpTarget;
+  /** Highest the middle of the body got. */
+  apex: number;
+  finite: boolean;
+  seconds: number;
+  touchdowns: number;
+}
+
+function leap(cat: Cat, yaw: number, power = 0, settle = 0.6): Flight {
+  const jump = new CatJump(cat);
+  const target = createJumpTarget();
+  const flight: Flight = { found: false, target, apex: -Infinity, finite: true, seconds: 0, touchdowns: 0 };
+  jump.onTouchdown = () => {
+    flight.touchdowns += 1;
+  };
+  // Let the cat stand for a moment first.
+  for (let index = 0; index < 20; index += 1) cat.update(STEP);
+  flight.found = jump.plan(yaw, power, target);
+  if (!flight.found) return flight;
+  jump.begin(target, power);
+  const centre = new THREE.Vector3();
+  const probe = new THREE.Vector3();
+  let after = 0;
+  for (let index = 0; index < 600 && after < settle; index += 1) {
+    cat.update(STEP, () => jump.update(STEP));
+    if (jump.active) flight.seconds += STEP;
+    else after += STEP;
+    flight.apex = Math.max(flight.apex, cat.centre(centre).y);
+    for (const bone of cat.skeleton.bones) {
+      probe.setFromMatrixPosition(bone.matrixWorld);
+      if (!Number.isFinite(probe.x + probe.y + probe.z)) flight.finite = false;
+    }
+  }
+  return flight;
+}
+
+function expectStandingOn(cat: Cat, height: number): void {
+  for (const id of LEG_IDS) {
+    const foot = cat.locomotion.feet[id];
+    expect(foot.planted, `${id} planted`).toBe(true);
+    expect(foot.position.y, `${id} height`).toBeCloseTo(height, 2);
+    expect(cat.rig.reachError[id], `${id} reach`).toBeLessThan(0.01);
+  }
+  expect(cat.locomotion.chest.y - height).toBeGreaterThan(0.17);
+  expect(cat.locomotion.chest.y - height).toBeLessThan(0.26);
+}
+
+describe("jumping", () => {
+  it("leaps up onto a chair-high box and ends standing on it", () => {
+    const environment = new BoxEnvironment().addBox(-0.5, 0, 0.55, 0.5, 0.45, 1.4);
+    const cat = new Cat(environment);
+    const flight = leap(cat, 0);
+    expect(flight.found).toBe(true);
+    expect(flight.target.kind).toBe("up");
+    expect(flight.finite).toBe(true);
+    expect(flight.touchdowns).toBe(1);
+    expect(flight.target.point.y).toBeCloseTo(0.45, 3);
+    expect(flight.apex).toBeLessThan(0.45 + 0.5);
+    expectStandingOn(cat, 0.45);
+    expect(cat.locomotion.suspended).toBe(false);
+  });
+
+  it("reaches a kitchen counter from the floor but not the top of a wardrobe", () => {
+    const counter = new Cat(new BoxEnvironment().addBox(-0.5, 0, 0.5, 0.5, 0.9, 1.3));
+    const up = leap(counter, 0);
+    expect(up.target.kind).toBe("up");
+    expectStandingOn(counter, 0.9);
+
+    const wardrobe = new Cat(new BoxEnvironment().addBox(-0.5, 0, 0.5, 0.5, 1.9, 1.3));
+    const blocked = leap(wardrobe, 0);
+    // Nothing to land on up there, and a wall in the way: all that is left is a hop on the spot.
+    expect(blocked.found ? blocked.target.kind : "hop").toBe("hop");
+    expectStandingOn(wardrobe, 0);
+    expect(wardrobe.locomotion.frontPoint.z).toBeLessThan(0.5);
+  });
+
+  it("jumps down from a table and lands clear of it", () => {
+    const environment = new BoxEnvironment().addBox(-0.5, 0, -1.2, 0.5, 0.75, 0.3);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0, 0.75, 0), 0);
+    const flight = leap(cat, 0);
+    expect(flight.found).toBe(true);
+    expect(flight.target.kind).toBe("down");
+    expect(flight.finite).toBe(true);
+    expectStandingOn(cat, 0);
+    expect(cat.locomotion.rearPoint.z).toBeGreaterThan(0.38);
+  });
+
+  it("hops along open floor, further with more power", () => {
+    const short = new Cat(new BoxEnvironment());
+    const a = leap(short, 0, 0);
+    expect(a.target.kind).toBe("hop");
+    const far = new Cat(new BoxEnvironment());
+    const b = leap(far, 0, 1);
+    expect(b.target.point.z).toBeGreaterThan(a.target.point.z + 0.4);
+    expectStandingOn(short, 0);
+    expectStandingOn(far, 0);
+    expect(far.locomotion.centre(new THREE.Vector3()).z).toBeCloseTo(b.target.point.z, 1);
+  });
+
+  it("clears a low wall and lands on the far side", () => {
+    const environment = new BoxEnvironment().addBox(-0.5, 0, 0.5, 0.5, 0.3, 0.56);
+    const cat = new Cat(environment);
+    const flight = leap(cat, 0);
+    expect(flight.found).toBe(true);
+    expect(flight.target.kind).toBe("over");
+    expect(flight.apex).toBeGreaterThan(0.45);
+    expectStandingOn(cat, 0);
+    expect(cat.locomotion.rearPoint.z).toBeGreaterThan(0.56);
+  });
+
+  it("lands along a narrow shelf instead of across it", () => {
+    const environment = new BoxEnvironment().addBox(-1, 0.56, 0.6, 1, 0.6, 0.8);
+    const cat = new Cat(environment);
+    const flight = leap(cat, 0);
+    expect(flight.found).toBe(true);
+    expect(flight.target.kind).toBe("up");
+    expect(Math.abs(Math.abs(angleDelta(0, flight.target.yaw)) - Math.PI / 2)).toBeLessThan(1e-6);
+    expectStandingOn(cat, 0.6);
+    expect(Math.abs(Math.abs(angleDelta(0, cat.locomotion.yaw)) - Math.PI / 2)).toBeLessThan(0.05);
+    for (const id of LEG_IDS) {
+      const z = cat.locomotion.feet[id].position.z;
+      expect(z).toBeGreaterThan(0.6);
+      expect(z).toBeLessThan(0.8);
+    }
+  });
+
+  it("will not jump up through a table it is standing under", () => {
+    const environment = new BoxEnvironment().addBox(-1, 0.4, -1, 1, 0.44, 1);
+    const cat = new Cat(environment);
+    const flight = leap(cat, 0);
+    if (flight.found) {
+      expect(flight.target.kind).toBe("hop");
+      expect(flight.apex).toBeLessThan(0.4 - 0.055);
+    }
+    expectStandingOn(cat, 0);
+  });
+
+  it("picks up running again out of a landing", () => {
+    const environment = new BoxEnvironment();
+    const cat = new Cat(environment);
+    const jump = new CatJump(cat);
+    const target = createJumpTarget();
+    cat.locomotion.desiredVelocity.set(0, 0, 3);
+    for (let index = 0; index < 90; index += 1) cat.update(STEP);
+    expect(cat.locomotion.gait).toBe("gallop");
+    expect(jump.plan(0, 0, target)).toBe(true);
+    const from = cat.centre(new THREE.Vector3()).z;
+    jump.begin(target, 0);
+    let frames = 0;
+    while (jump.active && frames < 300) {
+      if (jump.airborne) jump.exitSpeed = 3;
+      cat.update(STEP, () => jump.update(STEP));
+      frames += 1;
+    }
+    expect(frames).toBeLessThan(90);
+    expect(cat.centre(new THREE.Vector3()).z - from).toBeGreaterThan(0.9);
+    for (let index = 0; index < 40; index += 1) cat.update(STEP);
+    expect(cat.locomotion.velocity.length()).toBeGreaterThan(2);
+  });
+});

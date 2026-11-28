@@ -44,6 +44,8 @@ export class Cat {
   readonly mood: CatMood = { alert: 0.5, annoyed: 0, smug: 0, hunting: 0 };
   /** Overrides for the tail shape; null lets the gait and mood decide. */
   tailOverride: { lift: number; curl: number; sway: number; hook: number } | null = null;
+  /** Height of the floor under the tail; null takes it from the paws. Set while airborne. */
+  tailFloor: number | null = null;
   /** Eyes: 0 open .. 1 shut, on top of blinking. */
   eyesClosed = 0;
   /** Jaw opening 0..1 (meow, yawn, carrying something). */
@@ -77,6 +79,17 @@ export class Cat {
     this.headIndex = this.skeleton.index("head");
     this.locomotion.onFootfall = (foot, impact) => this.footfall(foot, impact);
     this.settle();
+  }
+
+  /** Middle of the body (half-way between shoulders and hips), wherever the cat is: on the ground or in the air. */
+  centre(out: THREE.Vector3): THREE.Vector3 {
+    return out.addVectors(this.rig.pose.chestPosition, this.rig.pose.pelvisPosition).multiplyScalar(0.5);
+  }
+
+  /** Heading of the body as posed, radians about +Y. */
+  get heading(): number {
+    const pose = this.rig.pose;
+    return Math.atan2(pose.chestPosition.x - pose.pelvisPosition.x, pose.chestPosition.z - pose.pelvisPosition.z);
   }
 
   /** Puts the cat somewhere, standing, with no momentum anywhere. */
@@ -117,7 +130,6 @@ export class Cat {
   update(dt: number, beforeSolve?: () => void): void {
     this.time += dt;
     const locomotion = this.locomotion;
-    const pose = this.rig.pose;
     locomotion.update(dt);
     beforeSolve?.();
 
@@ -141,7 +153,6 @@ export class Cat {
       this.headVelocity.lerp(scratch, 1 - Math.exp(-20 * dt));
     }
     this.headPrevious.copy(head);
-    void pose;
 
     const model = this.model;
     if (model) {
@@ -228,7 +239,7 @@ export class Cat {
     // The tail is carried by the pelvis, but not slavishly: at a gallop the
     // pelvis pitches through fifty degrees a stride and the tail must not flail.
     const root = this.rig.tailRoot(scratch);
-    const ground = Math.min(locomotion.rearPoint.y, locomotion.frontPoint.y);
+    const ground = this.tailFloor ?? Math.min(locomotion.rearPoint.y, locomotion.frontPoint.y);
     tailFrame.setFromAxisAngle(UP, locomotion.yaw).slerp(this.rig.pose.pelvisRotation, 0.45);
     tail.step(dt, root, tailFrame, ground);
     this.copyTail();

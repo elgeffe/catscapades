@@ -4,6 +4,7 @@ import { DEFAULT_BUILD, LEG_IDS } from "../cat/anatomy";
 import { Cat } from "../cat/cat";
 import { CatModel } from "../cat/cat-model";
 import { BoxEnvironment } from "../cat/environment";
+import { CatJump, createJumpTarget } from "../cat/jump";
 import { installCreatureShader } from "../creature/fur";
 
 /**
@@ -97,6 +98,19 @@ if (sceneName === "steps") {
   addBox(-0.5, 0, 0.95, 0.5, 0.14, 1.6);
   addBox(-0.5, 0, 1.6, 0.5, 0.07, 1.9);
 }
+// lab.html?scene=jump&h=0.75&d=0.5&depth=0.8      up onto a box `d` ahead
+// lab.html?scene=jump&h=0.75&on=1                 down off it
+// lab.html?scene=jump&h=0.3&depth=0.12&wall=1     over a low wall
+const jumpHeight = number("h", 0.45);
+const jumpDistance = number("d", 0.55);
+const jumpDepth = number("depth", 0.8);
+const jumpFromTop = params.get("on") === "1";
+if (sceneName === "jump") {
+  if (jumpFromTop) addBox(-0.5, 0, -1.2, 0.5, jumpHeight, 0.3);
+  else if (jumpHeight > 0) addBox(-0.5, params.get("slab") === "1" ? jumpHeight - 0.04 : 0, jumpDistance, 0.5, jumpHeight, jumpDistance + jumpDepth);
+  const second = number("h2", 0);
+  if (second > 0) addBox(-0.5, 0, number("d2", 1.6), 0.5, second, number("d2", 1.6) + number("depth2", 0.8));
+}
 
 // ---- cat -----------------------------------------------------------------------
 const model = new CatModel({
@@ -129,6 +143,10 @@ if (params.get("bones") === "1") {
 
 const cat = sceneName === "model" ? null : new Cat(environment, { model });
 window.__cat = cat ?? undefined;
+const jump = cat ? new CatJump(cat) : null;
+const jumpTarget = createJumpTarget();
+let jumped = false;
+if (cat && sceneName === "jump" && jumpFromTop) cat.place(new THREE.Vector3(0, jumpHeight, 0), 0);
 const footMarkers: THREE.Mesh[] = [];
 if (cat && params.get("feet") === "1") {
   for (let index = 0; index < 4; index += 1) {
@@ -159,6 +177,19 @@ function drive(time: number): void {
   const yaw = heading + turn * Math.max(0, time - startAt);
   const moving = time >= startAt && time < stopAt;
   locomotion.desiredVelocity.set(Math.sin(yaw) * (moving ? speed : 0), 0, Math.cos(yaw) * (moving ? speed : 0));
+  if (sceneName === "jump" && jump) {
+    if (params.get("run") !== "1") locomotion.desiredVelocity.set(0, 0, 0);
+    if (!jumped && time >= number("jumpAt", 0.5)) {
+      jumped = true;
+      const found = jump.plan(heading + number("aim", 0), number("power", 0), jumpTarget);
+      (window.__info as Record<string, unknown> | undefined) ?? (window.__info = {});
+      (window.__info as Record<string, unknown>).target = found
+        ? { kind: jumpTarget.kind, point: jumpTarget.point.toArray().map((value) => Number(value.toFixed(3))), yaw: Number(jumpTarget.yaw.toFixed(2)), boost: jumpTarget.boost }
+        : null;
+      if (found) jump.begin(jumpTarget, number("power", 0));
+    }
+    if (jump.airborne && params.get("run") === "1") jump.exitSpeed = speed;
+  }
 }
 
 function simulate(seconds: number): void {
@@ -166,7 +197,7 @@ function simulate(seconds: number): void {
   const steps = Math.round(seconds / STEP);
   for (let index = 0; index < steps; index += 1) {
     drive(clock);
-    cat.update(STEP);
+    cat.update(STEP, () => jump?.update(STEP));
     clock += STEP;
   }
 }
@@ -250,10 +281,12 @@ function renderCell(view: View, x: number, y: number, w: number, h: number): voi
   renderer.render(scene, camera);
 }
 
+const fixedFocus = params.get("center");
 function updateFocus(): void {
   if (!cat) return;
-  cat.locomotion.centre(focus);
-  focus.y = Math.min(cat.locomotion.frontPoint.y, cat.locomotion.rearPoint.y);
+  cat.centre(focus);
+  focus.y = jump?.active ? Math.max(0, focus.y - 0.2) : Math.min(cat.locomotion.frontPoint.y, cat.locomotion.rearPoint.y);
+  if (fixedFocus) focus.copy(vectorParam("center", focus));
   focusYaw.value = cat.locomotion.yaw;
   footMarkers.forEach((marker, index) => {
     marker.position.copy(cat.locomotion.feet[LEG_IDS[index] as (typeof LEG_IDS)[number]].position);
@@ -283,6 +316,7 @@ simulate(number("t", sceneName === "model" ? 0 : 1.5));
 render();
 
 const info: Record<string, unknown> = {
+  ...((window.__info as Record<string, unknown> | undefined) ?? {}),
   vertices: model.body.vertexCount,
   triangles: model.body.indices.length / 3,
   bones: model.anatomy.boneCount,
@@ -307,7 +341,7 @@ if (params.get("live") === "1" && cat) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     drive(clock);
-    cat.update(dt);
+    cat.update(dt, () => jump?.update(dt));
     clock += dt;
     updateFocus();
     const view = VIEWS[viewNames[0] as string] ?? VIEWS.quarter!;

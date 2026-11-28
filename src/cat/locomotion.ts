@@ -84,6 +84,8 @@ class Girdle {
   constructor(readonly rest: number) {}
 }
 
+/** The deepest drop the cat will walk down rather than jump. */
+export const MAX_STEP_DOWN = 0.24;
 /** Gravity, for scaling gaits to the animal. */
 const GRAVITY = 9.81;
 /**
@@ -127,6 +129,8 @@ export class CatLocomotion {
   readonly headOffset = new THREE.Vector3();
   /** Additional head pitch, radians, positive looking up. */
   headPitch = 0;
+  /** Sideways offset of the hips, metres: the wiggle before a pounce. */
+  hipSway = 0;
 
   readonly feet: Record<LegId, Foot>;
   /** Heading of the body, radians about +Y; 0 faces +Z. */
@@ -146,16 +150,24 @@ export class CatLocomotion {
   stretch = 1;
   /** True when a paw is waiting for floor that is not there (a ledge ahead). */
   atEdge = false;
+  /** True on frames where the body was held back from walking off a drop. */
+  atLedge = false;
   /** When set, `update` does nothing: something else (a jump) is posing the cat. */
   suspended = false;
   onFootfall: ((foot: Foot, impact: number) => void) | null = null;
 
   private readonly front: Girdle;
   private readonly rear: Girdle;
-  private readonly restLength: number;
+  /** Distance between the chest and pelvis joints at rest. */
+  readonly restLength: number;
+  /** Height of the chest joint above the ground at rest. */
+  readonly chestHeight: number;
+  /** Height of the pelvis joint above the ground at rest. */
+  readonly pelvisHeight: number;
+  /** Head joint relative to the chest joint at rest. */
+  readonly headRest = new THREE.Vector3();
   private readonly hipHeight: number;
   private readonly length = new Spring();
-  private readonly headRest = new THREE.Vector3();
   private moveYaw = 0;
   private frequency = 0;
   private duty = 0.7;
@@ -179,6 +191,8 @@ export class CatLocomotion {
     const chest = restOf("chest");
     const pelvis = restOf("pelvis");
     this.restLength = chest.z - pelvis.z;
+    this.chestHeight = chest.y;
+    this.pelvisHeight = pelvis.y;
     this.length.reset(this.restLength);
     this.headRest.subVectors(restOf("head"), chest);
     this.front = new Girdle(chest.y);
@@ -382,9 +396,11 @@ export class CatLocomotion {
     const rear = this.rear;
     const environment = this.environment;
     const previousYaw = this.yaw;
+    this.atLedge = false;
 
     const move = va.set(Math.sin(this.moveYaw) * this.speed * dt, 0, Math.cos(this.moveYaw) * this.speed * dt);
     const allowed = environment.slide(front.point, BODY_RADIUS, move, vb);
+    this.holdToFloor(front, allowed);
     front.point.x += allowed.x;
     front.point.z += allowed.z;
     const actual = Math.hypot(allowed.x, allowed.z) / dt;
@@ -404,6 +420,7 @@ export class CatLocomotion {
     }
     const tow = va.set(front.point.x - (dx / distance) * length - rear.point.x, 0, front.point.z - (dz / distance) * length - rear.point.z);
     const towed = environment.slide(rear.point, BODY_RADIUS, tow, vb);
+    this.holdToFloor(rear, towed);
     rear.point.x += towed.x;
     rear.point.z += towed.z;
     rear.velocity.set(damp(rear.velocity.x, towed.x / dt, 14, dt), 0, damp(rear.velocity.z, towed.z / dt, 14, dt));
@@ -420,6 +437,34 @@ export class CatLocomotion {
     if (distance > 1e-6) this.yaw = Math.atan2(dx, dz);
     this.turnRate = damp(this.turnRate, angleDelta(previousYaw, this.yaw) / dt, 12, dt);
     this.stretch = distance / this.restLength;
+  }
+
+  /**
+   * A cat does not blunder off a table. If a move would take a girdle over a
+   * drop too deep to step down, the part of the move that leads over the edge
+   * is removed; getting down is a jump.
+   */
+  private holdToFloor(girdle: Girdle, move: THREE.Vector3): void {
+    const y = girdle.point.y;
+    const probe = 0.05;
+    const length = Math.hypot(move.x, move.z);
+    if (length < 1e-7) return;
+    const ahead = (dx: number, dz: number): boolean => {
+      const l = Math.hypot(dx, dz);
+      if (l < 1e-7) return true;
+      return this.environment.sampleGround(
+        girdle.point.x + dx + (dx / l) * probe,
+        girdle.point.z + dz + (dz / l) * probe,
+        y + 0.2,
+        y - MAX_STEP_DOWN,
+        sample,
+      );
+    };
+    if (ahead(move.x, move.z)) return;
+    this.atLedge = true;
+    if (ahead(move.x, 0)) move.z = 0;
+    else if (ahead(0, move.z)) move.x = 0;
+    else move.set(0, 0, 0);
   }
 
   // ---- stride clock -----------------------------------------------------------------
@@ -588,7 +633,7 @@ export class CatLocomotion {
       foot.landing.x += (tx - foot.landing.x) * blend;
       foot.landing.z += (tz - foot.landing.z) * blend;
       const reference = girdle.point.y;
-      if (this.environment.sampleGround(foot.landing.x, foot.landing.z, reference + 0.17, reference - 0.3, sample)) {
+      if (this.environment.sampleGround(foot.landing.x, foot.landing.z, reference + 0.17, reference - MAX_STEP_DOWN, sample)) {
         foot.landing.y = sample.y;
         foot.landingNormal.copy(sample.normal);
         foot.landingValid = true;
@@ -712,11 +757,12 @@ export class CatLocomotion {
     const flex = lerp(0.3, 1, this.gallop);
 
     pose.chestPosition.set(front.point.x + fz * front.shift, front.height.value, front.point.z - fx * front.shift);
-    pose.pelvisPosition.set(rear.point.x + fz * rear.shift, rear.height.value, rear.point.z - fx * rear.shift);
+    const sway = rear.shift + this.hipSway;
+    pose.pelvisPosition.set(rear.point.x + fz * sway, rear.height.value, rear.point.z - fx * sway);
     // Paws under the body tuck the pelvis and arch the back; paws out behind hollow it.
     const tuck = clamp(rear.feetForward / 0.11, -1, 1) * 0.42 * flex;
     const dip = clamp(front.feetForward / 0.11, -1, 1) * 0.2 * flex;
-    pose.pelvisRotation.setFromEuler(euler.set(-(this.pitch + tuck), this.yaw + rear.yawOffset, rear.roll));
+    pose.pelvisRotation.setFromEuler(euler.set(-(this.pitch + tuck), this.yaw + rear.yawOffset - this.hipSway * 9, rear.roll));
     pose.chestRotation.setFromEuler(euler.set(-(this.pitch + dip), this.yaw + front.yawOffset, front.roll));
 
     for (const id of LEG_IDS) {
