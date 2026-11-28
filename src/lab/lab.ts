@@ -15,6 +15,7 @@ import { HumanModel, type Expression } from "../human/human-model";
  * motion.
  *
  *   lab.html?views=side,quarter,face&coat=ginger&chonk=0.8&mat=clay
+ *   lab.html?views=side,rearQuarter&mat=clay&weights=femur.L,m:bicepsFemoris.L    how much of the skin those bones own
  *   lab.html?scene=walk&speed=1.7&t=2&strip=8&interval=0.05&views=side
  *   lab.html?scene=steps&speed=0.7&t=1.6&strip=6
  *
@@ -140,6 +141,7 @@ const model = new CatModel({
   coat: params.get("coat") ?? "tabby",
   cell: number("cell", 0.003),
   shells: material === "fur" ? number("shells", 24) : 0,
+  relax: params.has("relax") ? number("relax", 0.025) : undefined,
 });
 if (!human) scene.add(model.group);
 
@@ -147,6 +149,29 @@ if (material === "clay") {
   const clay = new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.75 });
   installCreatureShader(clay, model.fur.uniforms, false);
   model.skinMesh.material = clay;
+  const wanted = (params.get("weights") ?? "").split(",").filter((name) => name !== "");
+  if (wanted.length > 0) {
+    // Paint each vertex by how much of it the named bones own: cold for none, hot for all.
+    const owned = new Set<number>();
+    for (const [name, index] of model.anatomy.boneIndex) if (wanted.some((prefix) => name.startsWith(prefix))) owned.add(index);
+    const body = model.body;
+    const colours = new Float32Array(body.vertexCount * 3);
+    const heat = new THREE.Color();
+    for (let v = 0; v < body.vertexCount; v += 1) {
+      let share = 0;
+      for (let n = 0; n < 4; n += 1) {
+        if (owned.has(body.skinIndex0[v * 4 + n] as number)) share += body.skinWeight0[v * 4 + n] as number;
+        if (owned.has(body.skinIndex1[v * 4 + n] as number)) share += body.skinWeight1[v * 4 + n] as number;
+      }
+      heat.setHSL(0.66 * (1 - share), 0.85, 0.2 + 0.35 * share);
+      colours[v * 3] = heat.r;
+      colours[v * 3 + 1] = heat.g;
+      colours[v * 3 + 2] = heat.b;
+    }
+    model.skinMesh.geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+    clay.vertexColors = true;
+    clay.color.set(0xffffff);
+  }
 }
 if (params.get("wire") === "1") {
   const wire = new THREE.MeshBasicMaterial({ color: 0x101010, wireframe: true, transparent: true, opacity: 0.3 });
@@ -373,6 +398,7 @@ const info: Record<string, unknown> = {
   triangles: model.body.indices.length / 3,
   bones: model.anatomy.boneCount,
   buildMs: Math.round(model.buildSeconds * 1000),
+  relaxMs: Math.round((model.body.timings.relax ?? 0) * 1000),
 };
 if (cat) {
   const locomotion = cat.locomotion;

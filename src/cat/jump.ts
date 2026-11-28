@@ -524,7 +524,8 @@ export class CatJump {
     const steep = clamp(Math.atan2(Math.max(rise, 0) + obstacle + 0.12 + estimateRun * 0.22, Math.max(estimateRun, 0.05)), 0.25, 1.35);
     this.pitchTakeoff = down && obstacle < 0.05 ? 0.05 : steep * 0.85;
     const legAngle = lerp(steep, Math.PI / 2, 0.45) - running * 0.25;
-    const extension = 0.225;
+    // The hind legs leave the ground all but straight.
+    const extension = this.cat.rig.legReach.HL * 0.955;
     this.takeoffPelvis.set(
       hindX + fx * Math.cos(legAngle) * extension,
       hindY + 0.016 + Math.sin(legAngle) * extension,

@@ -15,6 +15,8 @@ export interface CatModelOptions {
   readonly cell?: number;
   /** Fur shell count. 0 draws a bald cat, which is useful in the lab. */
   readonly shells?: number;
+  /** How far bone weights spread through loose skin, in metres. 0 leaves every border hard. */
+  readonly relax?: number;
 }
 
 /**
@@ -50,6 +52,7 @@ export class CatModel {
       regionCount: this.anatomy.regionCount,
       cell: options.cell ?? 0.003,
       smoothing: 2,
+      relaxReach: options.relax ?? 0.025,
       coat: this.coat.paint,
     });
     this.body = mergeBodies(trunk, [buildEar(this.anatomy, this.coat, 1), buildEar(this.anatomy, this.coat, -1)]);
