@@ -1,11 +1,15 @@
 import * as THREE from "three";
+import { GameAudio } from "./audio/audio";
+import { COATS } from "./cat/coat";
 import { Game } from "./game/game";
 import type { Quality } from "./game/graphics";
-import { Input } from "./game/input";
+import { createInputState, Input } from "./game/input";
 import { Script } from "./game/script";
+import { loadSettings, saveSettings } from "./game/settings";
+import { Hud, type Prompt } from "./ui/hud";
 
 /**
- * Start-up.
+ * Start-up, and the loop that runs the game.
  *
  *   index.html                     the game
  *   index.html?shot=1&...          one frame, for automated screenshots:
@@ -14,6 +18,7 @@ import { Script } from "./game/script";
  *     t=<seconds>                  how long to let things settle afterwards
  *     cam=x,y,z&look=x,y,z&fov=    a fixed camera instead of the one that follows
  *     orbit=yaw°,pitch°,distance   where the following camera sits
+ *     hud=play|title|pause|end     draw the heads-up display as well
  *     q=low|medium|high  coat=  chonk=  shells=
  */
 
@@ -41,6 +46,7 @@ const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const loading = document.querySelector<HTMLElement>("#loading")!;
 const loadingLabel = document.querySelector<HTMLElement>("#loading-label")!;
 const capture = params.get("shot") === "1";
+const coats = COATS.map((coat) => ({ id: coat.id, label: coat.label }));
 
 function fail(error: unknown): void {
   console.error(error);
@@ -51,11 +57,13 @@ function fail(error: unknown): void {
 }
 
 async function boot(): Promise<void> {
-  const quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? ("high" satisfies Quality);
+  const settings = loadSettings();
+  // The address bar wins over what was saved, so that a link can show a particular cat.
+  const quality: Quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? settings.quality;
   const game = await Game.create(canvas, {
     quality,
-    coat: params.get("coat") ?? "tabby",
-    chonk: number("chonk", 0.35),
+    coat: params.get("coat") ?? settings.coat,
+    chonk: number("chonk", settings.chonk),
     shells: params.has("shells") ? number("shells", 24) : undefined,
     onProgress: async (label) => {
       loadingLabel.textContent = label;
@@ -64,24 +72,184 @@ async function boot(): Promise<void> {
     },
   });
   window.__game = game;
-  const resize = (): void => game.resize(window.innerWidth, window.innerHeight, capture ? 1 : Math.min(window.devicePixelRatio, quality === "low" ? 1 : 1.75));
-  resize();
-  window.addEventListener("resize", resize);
   loading.hidden = true;
 
   if (capture) {
+    game.resize(window.innerWidth, window.innerHeight, 1);
     runCapture(game);
     return;
   }
 
+  // ---- the picture: as sharp as the machine can manage at a decent rate -------------------
+  const ceiling = Math.min(window.devicePixelRatio, quality === "low" ? 1 : 1.75);
+  let sharpness = 1;
+  const resize = (): void => game.resize(window.innerWidth, window.innerHeight, ceiling * sharpness);
+  resize();
+  window.addEventListener("resize", resize);
+
+  const hud = new Hud(document.body, game.tasks.list, settings, coats);
+  const audio = new GameAudio();
+  audio.setVolume(settings.volume);
   const input = new Input(canvas);
-  canvas.addEventListener("click", () => input.lock());
+  const BASE_SENSITIVITY = input.sensitivity;
+  const applySettings = (): void => {
+    input.sensitivity = BASE_SENSITIVITY * settings.sensitivity;
+    input.invertY = settings.invertY;
+    audio.setVolume(settings.volume);
+  };
+  applySettings();
+
+  const simulation = game.simulation;
+  const catPoint = new THREE.Vector3();
+  const humanPoint = new THREE.Vector3();
+  simulation.listen(
+    audio.listener({
+      cat: () => simulation.cat.centre(catPoint),
+      human: () => (simulation.human ? humanPoint.copy(simulation.human.position).setY(1.5) : null),
+    }),
+  );
+  simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
+
+  type Mode = "title" | "play" | "pause" | "end";
+  let mode: Mode = "title";
+  let ending = -1;
+  let ended = false;
+  let usingPad = false;
+
+  game.tasks.onProgress = (task) => {
+    hud.progress(task);
+    if (task.done) audio.tick();
+  };
+  game.tasks.onFinished = () => {
+    // Let the nap settle in before the curtain.
+    ending = 3.2;
+  };
+
+  const play = (): void => {
+    if (mode === "title") game.followCat();
+    mode = "play";
+    hud.showPlay();
+    audio.start();
+    audio.resume();
+    if (!usingPad) input.lock();
+    canvas.focus();
+  };
+  const pause = (): void => {
+    if (mode !== "play") return;
+    mode = "pause";
+    hud.showPause();
+    audio.suspend();
+    input.unlock();
+  };
+  const finish = (): void => {
+    mode = "end";
+    ended = true;
+    hud.showEnd(game.day);
+    audio.fanfare();
+    input.unlock();
+  };
+
+  hud.onStart = play;
+  hud.onResume = play;
+  hud.onRestart = () => location.reload();
+  hud.onSettings = (_settings, rebuild) => {
+    saveSettings(settings);
+    if (rebuild) {
+      // A different cat has to be grown from scratch.
+      loading.hidden = false;
+      loadingLabel.textContent = "One moment";
+      location.reload();
+      return;
+    }
+    applySettings();
+  };
+  hud.showTitle();
+  game.faceCat();
+
+  canvas.addEventListener("click", () => {
+    if (mode === "play") input.lock();
+  });
+  document.addEventListener("pointerlockchange", () => {
+    // Escape takes the pointer back before the page hears about the key: treat that as pause.
+    if (!input.locked && mode === "play" && !usingPad) pause();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pause();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (mode === "title" && (event.code === "Enter" || event.code === "Space")) play();
+  });
+
+  const still = createInputState();
+  const prompts: Prompt[] = [];
+  const place = { x: 0, y: 0, ahead: false };
+  const head = new THREE.Vector3();
   let last = performance.now();
+  let average = 1 / 60;
+  let slow = 0;
+  let fast = 0;
+  let settled = 0;
+
   const frame = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
     last = now;
-    game.update(dt, input.poll(dt));
+    const state = input.poll(dt);
+    usingPad = state.gamepad;
+
+    // Give up sharpness before giving up smoothness, and take it back only when there is plenty to
+    // spare. This comes before drawing: changing the size of the picture wipes it.
+    if (mode === "play") {
+      average += (dt - average) * 0.06;
+      settled += dt;
+      slow = average > 1 / 42 ? slow + dt : 0;
+      fast = average < 1 / 57 ? fast + dt : 0;
+      if (slow > 1.5 && sharpness > 0.5) {
+        sharpness = Math.max(0.5, sharpness * 0.84);
+        slow = 0;
+        settled = 0;
+        resize();
+      } else if (fast > 8 && settled > 40 && sharpness < 1) {
+        sharpness = Math.min(1, sharpness / 0.9);
+        fast = 0;
+        settled = 0;
+        resize();
+      }
+    }
+
+    if (mode === "title") {
+      if (state.gamepad && (state.jump || state.pause)) play();
+      else {
+        game.drift(dt);
+        game.update(dt, still);
+      }
+    } else if (mode === "play") {
+      if (state.pause) pause();
+      else {
+        if (state.list) hud.toggleList();
+        game.update(dt, state);
+        if (ending > 0 && !ended) {
+          ending -= dt;
+          if (ending <= 0) finish();
+        }
+      }
+    } else if (state.pause || (state.gamepad && state.jump)) {
+      play();
+    }
+
+    if (mode === "play") {
+      hud.setPrompts(game.prompts(prompts), state.gamepad);
+      const controller = simulation.controller;
+      const content = controller.posture === "lie" ? 0.85 : controller.eating > 0 ? 0.7 : controller.posture === "sit" && controller.idle > 2 ? 0.45 : 0;
+      audio.setPurr(controller.spooked > 0 ? 0 : content);
+    }
+    if (game.speechPoint(head)) {
+      game.project(head, window.innerWidth, window.innerHeight, place);
+      hud.placeSpeech(place.x, place.y, place.ahead);
+    }
+    hud.update(dt);
+    audio.listen(game.graphics.camera);
     game.render();
+
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -103,6 +271,16 @@ function runCapture(game: Game): void {
     game.camera.snap(centre, game.camera.yaw);
     game.camera.hands = orbit.length > 3 ? 10 : 0;
   }
+
+  const screen = params.get("hud");
+  const hud = screen ? new Hud(document.body, game.tasks.list, loadSettings(), coats) : null;
+  if (hud) {
+    simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
+    game.tasks.onProgress = (task) => hud.progress(task);
+    hud.freeze();
+    hud.showPlay();
+  }
+
   const STEP = 1 / 60;
   const script = new Script(params.get("drive") ?? "");
   const settle = number("t", 0.5);
@@ -112,6 +290,7 @@ function runCapture(game: Game): void {
     const command = script.advance(STEP, { x: centre.x, z: centre.z, yaw: cat.locomotion.yaw });
     if (orbit && orbit.length <= 3) game.camera.hands = 0;
     game.advance(STEP, command);
+    hud?.update(STEP);
     remaining -= STEP;
   }
   const cam = numbers("cam");
@@ -123,10 +302,27 @@ function runCapture(game: Game): void {
     else camera.lookAt(cat.centre(centre));
     camera.fov = number("fov", camera.fov);
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+  if (hud) {
+    hud.setPrompts(game.prompts([]), params.get("pad") === "1");
+    const head = new THREE.Vector3();
+    const place = { x: 0, y: 0, ahead: false };
+    if (game.speechPoint(head)) {
+      game.project(head, window.innerWidth, window.innerHeight, place);
+      hud.placeSpeech(place.x, place.y, place.ahead);
+    }
+    if (screen === "title") {
+      hud.showTitle();
+      game.faceCat();
+      game.present(0);
+    } else if (screen === "pause") hud.showPause();
+    else if (screen === "end") hud.showEnd(game.day);
   }
   game.render();
   const round = (value: number): number => Number(value.toFixed(3));
   cat.centre(centre);
+  const human = simulation.human;
   window.__info = {
     cat: centre.toArray().map(round),
     yaw: round((cat.locomotion.yaw * 180) / Math.PI),
@@ -134,6 +330,8 @@ function runCapture(game: Game): void {
     posture: simulation.controller.posture,
     carrying: simulation.carried?.kind ?? null,
     focus: simulation.focus?.kind ?? null,
+    human: human ? { at: [round(human.position.x), round(human.position.z)], doing: human.activity.kind, mood: human.mood } : null,
+    tasks: game.tasks.list.filter((task) => task.done).map((task) => task.id),
     time: round(simulation.time),
     drawCalls: game.graphics.renderer.info.render.calls,
     triangles: game.graphics.renderer.info.render.triangles,

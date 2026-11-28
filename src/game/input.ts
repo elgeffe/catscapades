@@ -125,7 +125,10 @@ export class Input {
   }
 
   lock(): void {
-    if (!this.locked) void this.element.requestPointerLock?.();
+    if (this.locked || typeof this.element.requestPointerLock !== "function") return;
+    // Browsers may refuse (no click yet, or an embedded frame): the game still plays without the mouse.
+    const asked: unknown = this.element.requestPointerLock();
+    if (asked instanceof Promise) asked.catch(() => undefined);
   }
 
   unlock(): void {
