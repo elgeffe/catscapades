@@ -3,6 +3,7 @@ import type { LegId } from "../cat/anatomy";
 import { Cat } from "../cat/cat";
 import type { CatModel } from "../cat/cat-model";
 import { CatController, type CatCommand, type Posture } from "../cat/controller";
+import type { GroundSample } from "../cat/environment";
 import type { Foot } from "../cat/locomotion";
 import { clamp } from "../core/math";
 import { Human, type HumanMoment, type HumanMood, type HumanWorld } from "../human/human";
@@ -69,6 +70,13 @@ const vb = new THREE.Vector3();
 const vc = new THREE.Vector3();
 const qa = new THREE.Quaternion();
 const forward = new THREE.Vector3();
+const strikeFrom = new THREE.Vector3();
+const strikeTo = new THREE.Vector3();
+const groundSample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
+/** How far beyond a thing's own edge to look for a drop, metres; nearest first. */
+const EDGE_REACH = [0.1, 0.2, 0.32] as const;
+/** Ways to tip something heavy, as turns from straight away; the first with room wins. */
+const TIP_OFFSETS = [0, 0.9, -0.9, 1.8, -1.8, Math.PI] as const;
 
 export class Simulation implements HumanWorld {
   static async create(options: SimulationOptions = {}): Promise<Simulation> {
@@ -83,8 +91,10 @@ export class Simulation implements HumanWorld {
   readonly body: CatBody;
   /** What the cat has in its mouth. */
   carried: Prop | null = null;
-  /** What a paw or the mouth would go for if asked now. */
+  /** What a paw would go for if asked now. */
   focus: Prop | null = null;
+  /** What the mouth would go for: the nearest thing in front that can be carried. */
+  pickable: Prop | null = null;
   /** The person who lives here, unless the flat was built without one. */
   readonly human: Human | null;
   /** How much is left in the food bowl, 0..1. */
@@ -223,6 +233,7 @@ export class Simulation implements HumanWorld {
     const controller = this.controller;
     this.updateFocus();
     controller.interest = this.pickInterest();
+    controller.reachFor = this.pickable ? this.pickable.position : null;
     controller.update(dt, command);
     this.updateStrike(dt);
     this.body.update(null, controller.jump.airborne);
@@ -269,6 +280,8 @@ export class Simulation implements HumanWorld {
     const floor = locomotion.frontPoint.y;
     let best: Prop | null = null;
     let bestScore = Infinity;
+    let pick: Prop | null = null;
+    let pickScore = Infinity;
     for (const prop of this.props.all) {
       if (prop.broken || prop.held) continue;
       const dx = prop.position.x - chest.x;
@@ -279,13 +292,18 @@ export class Simulation implements HumanWorld {
       if (along < -0.03 || flat > reach) continue;
       const dy = prop.position.y - floor;
       if (dy < -0.12 || dy > 0.34 + prop.spec.radius) continue;
-      const score = flat - along * 0.35 - (prop === this.focus ? 0.03 : 0);
-      if (score < bestScore) {
-        bestScore = score;
+      const score = flat - along * 0.35;
+      if (score - (prop === this.focus ? 0.03 : 0) < bestScore) {
+        bestScore = score - (prop === this.focus ? 0.03 : 0);
         best = prop;
+      }
+      if (prop.spec.carry !== undefined && score - (prop === this.pickable ? 0.03 : 0) < pickScore) {
+        pickScore = score - (prop === this.pickable ? 0.03 : 0);
+        pick = prop;
       }
     }
     this.focus = best;
+    this.pickable = this.carried ? null : pick;
   }
 
   private pickInterest(): THREE.Vector3 | null {
@@ -343,15 +361,71 @@ export class Simulation implements HumanWorld {
         direction.normalize();
       }
       // A paw has about half a kilo behind it: light things fly, heavy ones rock.
-      const mass = Math.min(prop.spec.mass, 0.5);
+      const heavy = prop.spec.mass > 0.6;
+      this.steerStrike(prop, direction, heavy);
+      const mass = Math.min(prop.spec.mass, heavy ? 0.8 : 0.5);
       const speed = clamp(velocity.length(), 1.2, 2.0);
       direction.multiplyScalar(mass * speed);
       direction.y = mass * 0.25;
-      // Just above its middle: enough to rock a tall thing, not enough to cartwheel a mug.
+      // Just above its middle: not enough to cartwheel a mug. Something heavy gets a shove near the top, which is how to tip it.
       const point = vb.copy(prop.position);
-      point.y += radius * 0.12;
+      point.y += radius * (heavy ? 0.85 : 0.12);
       this.props.strike(prop, direction, point);
       this.emit("bat", prop, paw);
+    }
+  }
+
+  /**
+   * Cats push things off edges, and tip tall things the way they can fall.
+   * Turns `direction` (level, unit length) towards a drop beside the thing
+   * if there is one roughly that way; failing that, something heavy goes
+   * whichever way there is room for it to go over.
+   */
+  private steerStrike(prop: Prop, direction: THREE.Vector3, heavy: boolean): void {
+    const physics = this.physics;
+    const position = prop.position;
+    const radius = prop.spec.radius;
+    let bestScore = 0;
+    let bestX = 0;
+    let bestZ = 0;
+    for (let index = 0; index < 12; index += 1) {
+      const angle = (index / 12) * Math.PI * 2;
+      const dx = Math.sin(angle);
+      const dz = Math.cos(angle);
+      const along = dx * direction.x + dz * direction.z;
+      // Sideways is fair, and so is hooking it off an edge beside the cat; straight back at the cat is not.
+      if (along < -0.7) continue;
+      for (const reach of EDGE_REACH) {
+        const distance = radius + reach;
+        strikeTo.set(position.x + dx * distance, position.y, position.z + dz * distance);
+        const floor = physics.groundBelow(strikeTo.x, strikeTo.z, position.y + 0.06, position.y - 0.8, groundSample) ? groundSample.y : -Infinity;
+        if (floor > position.y - 0.3) continue;
+        // A drop, but only if the way to it is open (the far side of a wall is a drop too).
+        if (physics.sweepBall(position, strikeTo, 0.03, "solid") < 1) break;
+        // The nearest edge wins; which way the paw was going only settles it between near ones.
+        const score = 0.3 + along * 0.25 + (0.32 - reach) * 1.5;
+        if (score > bestScore) {
+          bestScore = score;
+          bestX = dx;
+          bestZ = dz;
+        }
+        break;
+      }
+    }
+    if (bestScore > 0) {
+      direction.set(direction.x * 0.2 + bestX * 0.8, 0, direction.z * 0.2 + bestZ * 0.8).normalize();
+      return;
+    }
+    if (!heavy) return;
+    const heading = Math.atan2(direction.x, direction.z);
+    strikeFrom.set(position.x, position.y + radius, position.z);
+    for (const offset of TIP_OFFSETS) {
+      const dx = Math.sin(heading + offset);
+      const dz = Math.cos(heading + offset);
+      strikeTo.set(strikeFrom.x + dx * radius * 3.4, strikeFrom.y, strikeFrom.z + dz * radius * 3.4);
+      if (physics.sweepBall(strikeFrom, strikeTo, 0.05, "solid") < 1) continue;
+      direction.set(dx, 0, dz);
+      return;
     }
   }
 
@@ -365,12 +439,14 @@ export class Simulation implements HumanWorld {
       return false;
     }
     const carriable = (prop: Prop): boolean => prop.spec.carry !== undefined;
-    let prop = this.focus && carriable(this.focus) && this.focus.position.distanceTo(mouth) < 0.24 + this.focus.spec.radius ? this.focus : null;
+    const wanted = this.pickable;
+    let prop = wanted && !wanted.held && !wanted.broken && wanted.position.distanceTo(mouth) < 0.24 + wanted.spec.radius ? wanted : null;
     prop ??= this.props.nearest(mouth, 0.17, carriable);
     if (!prop) return false;
     this.props.hold(prop);
     this.carried = prop;
     if (this.focus === prop) this.focus = null;
+    this.pickable = null;
     this.emit("pickUp", prop);
     return true;
   }

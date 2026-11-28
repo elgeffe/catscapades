@@ -87,6 +87,8 @@ export class CatController {
   carrying = false;
   /** Something the cat finds interesting; it will watch it. Set by the game, or left null. */
   interest: THREE.Vector3 | null = null;
+  /** Something the mouth could pick up; a bite goes for it. Set by the game, or left null. */
+  reachFor: THREE.Vector3 | null = null;
   /** Seconds since the player last asked for anything. */
   idle = 0;
   /** True while claws are out on something. */
@@ -422,7 +424,8 @@ export class CatController {
         this.dipPoint.y = Math.max(locomotion.frontPoint.y + 0.02, this.dipPoint.y - 0.11);
         this.dipPoint.x += Math.sin(locomotion.yaw) * 0.04;
         this.dipPoint.z += Math.cos(locomotion.yaw) * 0.04;
-        if (this.interest && this.interest.distanceTo(this.dipPoint) < 0.3) this.dipPoint.copy(this.interest);
+        const wanted = this.reachFor ?? this.interest;
+        if (wanted && wanted.distanceTo(this.dipPoint) < 0.34) this.dipPoint.copy(wanted);
       }
     }
     let dip = 0;
