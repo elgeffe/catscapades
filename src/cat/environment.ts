@@ -21,6 +21,13 @@ export interface CatEnvironment {
    * writes the move that is actually possible to `out`.
    */
   slide(position: THREE.Vector3, radius: number, move: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
+  /**
+   * Sweeps a sphere along the straight line from `from` to `to` and returns
+   * the fraction of the way (0..1) it gets before touching something solid;
+   * 1 means the whole path is clear. Geometry the sphere starts inside is
+   * ignored, so a cat standing against a wall can still jump away from it.
+   */
+  sweep(from: THREE.Vector3, to: THREE.Vector3, radius: number): number;
 }
 
 export interface EnvironmentBox {
@@ -48,6 +55,8 @@ export class BoxEnvironment implements CatEnvironment {
     for (const box of this.boxes) {
       if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) continue;
       const top = box.max.y;
+      // A column that starts inside something solid has no ground under it.
+      if (top > maxY && box.min.y < maxY) return false;
       if (top <= maxY && top >= minY && top > best) best = top;
     }
     if (best === -Infinity) return false;
@@ -89,5 +98,38 @@ export class BoxEnvironment implements CatEnvironment {
       }
     }
     return out.set(x - position.x, 0, z - position.z);
+  }
+
+  sweep(from: THREE.Vector3, to: THREE.Vector3, radius: number): number {
+    let best = 1;
+    if (from.y >= radius && to.y < radius) best = (from.y - radius) / (from.y - to.y);
+    const origin = [from.x, from.y, from.z];
+    const delta = [to.x - from.x, to.y - from.y, to.z - from.z];
+    for (const box of this.boxes) {
+      // Slab test against the box grown by the sphere's radius.
+      const low = [box.min.x - radius, box.min.y - radius, box.min.z - radius];
+      const high = [box.max.x + radius, box.max.y + radius, box.max.z + radius];
+      let enter = -Infinity;
+      let exit = Infinity;
+      let hit = true;
+      for (let axis = 0; axis < 3 && hit; axis += 1) {
+        const o = origin[axis] as number;
+        const d = delta[axis] as number;
+        const lo = low[axis] as number;
+        const hi = high[axis] as number;
+        if (Math.abs(d) < 1e-9) {
+          if (o <= lo || o >= hi) hit = false;
+          continue;
+        }
+        const a = (lo - o) / d;
+        const b = (hi - o) / d;
+        enter = Math.max(enter, Math.min(a, b));
+        exit = Math.min(exit, Math.max(a, b));
+        if (enter > exit) hit = false;
+      }
+      // enter <= 0 means the sphere started inside (or the box is behind it).
+      if (hit && enter > 0 && enter < best) best = enter;
+    }
+    return best;
   }
 }
