@@ -14,6 +14,7 @@ import { Hud, type Prompt } from "./ui/hud";
  *   index.html                     the game
  *   index.html?shot=1&...          one frame, for automated screenshots:
  *     at=x,y,z,yaw°                where the cat starts
+ *     fly=x,y,z                    where the fly is sitting, and stays
  *     drive=<script>               what it does first (see game/script.ts)
  *     t=<seconds>                  how long to let things settle afterwards
  *     cam=x,y,z&look=x,y,z&fov=    a fixed camera instead of the one that follows
@@ -246,6 +247,11 @@ async function boot(): Promise<void> {
         : controller.eating > 0 ? 0.7
         : controller.posture === "sit" && controller.idle > 2 ? 0.45 : 0;
       audio.setPurr(controller.spooked > 0 ? 0 : content, simulation.cat.rig.pose.breath);
+      const fly = simulation.fly;
+      audio.setBuzz(fly && fly.state === "flying" ? fly.position : null, fly ? fly.velocity.length() : 0);
+    } else {
+      // Nothing is moving while a card is up, and a fly that hangs in one place is not a fly.
+      audio.setBuzz(null);
     }
     if (game.speechPoint(head)) {
       game.project(head, window.innerWidth, window.innerHeight, place);
@@ -266,6 +272,8 @@ function runCapture(game: Game): void {
   const cat = simulation.cat;
   const at = numbers("at");
   if (at && at.length >= 3) simulation.teleport(new THREE.Vector3(at[0], at[1], at[2]), ((at[3] ?? 0) * Math.PI) / 180);
+  const sat = numbers("fly");
+  if (sat && sat.length >= 3) simulation.fly?.perchAt(new THREE.Vector3(sat[0], sat[1], sat[2]), 3600);
   const centre = cat.centre(new THREE.Vector3());
   const orbit = numbers("orbit");
   game.camera.snap(centre, cat.locomotion.yaw);
@@ -336,6 +344,7 @@ function runCapture(game: Game): void {
     carrying: simulation.carried?.kind ?? null,
     focus: simulation.focus?.kind ?? null,
     human: human ? { at: [round(human.position.x), round(human.position.z)], doing: human.activity.kind, mood: human.mood } : null,
+    fly: simulation.fly ? { at: simulation.fly.position.toArray().map(round), state: simulation.fly.state } : null,
     tasks: game.tasks.list.filter((task) => task.done).map((task) => task.id),
     time: round(simulation.time),
     drawCalls: game.graphics.renderer.info.render.calls,

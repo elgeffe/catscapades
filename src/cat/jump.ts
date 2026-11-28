@@ -11,7 +11,8 @@ import type { GroundSample } from "./environment";
  * ahead and finds somewhere to land — a ledge above, a surface below, the far
  * side of a gap or of something low enough to clear, a narrow shelf it has to
  * land along, or failing all of those a hop along the floor — and `begin`
- * commits to an arc that ends there.
+ * commits to an arc that ends there. `planPounce` is the same thing with a
+ * victim: the arc ends with both forepaws on it.
  *
  * The leap itself has the four beats of the real thing:
  *
@@ -35,7 +36,17 @@ const GRAVITY = 9.81;
 export const MAX_JUMP_UP = 1.35;
 export const MAX_JUMP_DOWN = 2.4;
 
-export type JumpKind = "up" | "down" | "over" | "hop";
+export type JumpKind = "up" | "down" | "over" | "hop" | "pounce";
+/** The nearest and the furthest a cat will spring at something on the floor, measured from its chest, metres. */
+export const POUNCE_RANGE = [0.28, 1.3] as const;
+/** How far off the line it is facing a cat will still spring at something, radians. */
+const POUNCE_CONE = 0.62;
+/** How low a pounce finishes: crouched over the catch. */
+const POUNCE_CROUCH = 0.62;
+/** How close together the forepaws come down in a pounce, as a share of how far apart they stand. */
+const POUNCE_PAWS = 0.5;
+/** How far out in front of where they would stand the forepaws come down in a pounce: it lands reaching. */
+const POUNCE_REACH = 0.07;
 
 export interface JumpTarget {
   /** Ground point the middle of the body ends up over. */
@@ -47,10 +58,22 @@ export interface JumpTarget {
   clearY: number;
   /** Extra height the arc needs to get there without touching anything. */
   boost: number;
+  /** How low the cat finishes: 0 on its feet .. 1 belly to the floor. */
+  crouch: number;
 }
 
 export function createJumpTarget(): JumpTarget {
-  return { point: new THREE.Vector3(), yaw: 0, kind: "hop", clearY: 0, boost: 0 };
+  return { point: new THREE.Vector3(), yaw: 0, kind: "hop", clearY: 0, boost: 0, crouch: 0 };
+}
+
+export function copyJumpTarget(from: JumpTarget, to: JumpTarget): JumpTarget {
+  to.point.copy(from.point);
+  to.yaw = from.yaw;
+  to.kind = from.kind;
+  to.clearY = from.clearY;
+  to.boost = from.boost;
+  to.crouch = from.crouch;
+  return to;
 }
 
 type Phase = "idle" | "crouch" | "thrust" | "flight" | "land";
@@ -130,6 +153,8 @@ export class CatJump {
   onTouchdown: ((impact: number) => void) | null = null;
   /** Ground speed to carry out of the landing (set this while airborne to run on). */
   exitSpeed = 0;
+  /** Where the forepaws come down, half-way between the two of them. */
+  readonly paws = new THREE.Vector3();
 
   private time = 0;
   /** How far the floor runs on unbroken straight ahead, from the last look. */
@@ -220,6 +245,7 @@ export class CatJump {
     const dz = Math.cos(yaw);
     const half = locomotion.restLength / 2;
     const speed = Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
+    out.crouch = 0;
     // The line the cat is looking along, and then lines a little to either side of it: a shelf
     // that is nearly straight ahead is what was meant, and a cat would not miss it by a whisker.
     for (const shift of fleeing ? NO_SHIFT : SHIFTS) {
@@ -237,6 +263,42 @@ export class CatJump {
     out.kind = "hop";
     out.clearY = base;
     return this.fit(out, power);
+  }
+
+  /**
+   * Looks at something small on the floor ahead and plans a spring that puts
+   * both forepaws on it. `yaw` is the way the cat means to go; the pounce is
+   * only on if `prey` is more or less that way, within reach, and on the same
+   * floor as the cat with a clear arc to it.
+   */
+  planPounce(prey: THREE.Vector3, yaw: number, out: JumpTarget): boolean {
+    if (this.active) return false;
+    const locomotion = this.cat.locomotion;
+    const environment = this.cat.environment;
+    const origin = locomotion.centre(planOrigin);
+    const half = locomotion.restLength / 2;
+    const dx = prey.x - origin.x;
+    const dz = prey.z - origin.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance - half < POUNCE_RANGE[0] || distance - half > POUNCE_RANGE[1]) return false;
+    const towards = Math.atan2(dx, dz);
+    if (Math.abs(angleDelta(yaw, towards)) > POUNCE_CONE) return false;
+    // It has to be on the floor the cat is on, give or take a rug, and not up in the air over it.
+    if (!environment.sampleGround(prey.x, prey.z, prey.y + 0.05, prey.y - 0.3, sample)) return false;
+    const floor = sample.y;
+    if (Math.abs(floor - origin.y) > EDGE || prey.y - floor > 0.2) return false;
+    const fx = dx / distance;
+    const fz = dz / distance;
+    // The forepaws go on it, at full reach, so the body comes down that much short of it.
+    const short = half + locomotion.feet.FL.homeZ + POUNCE_REACH;
+    out.point.set(prey.x - fx * short, floor, prey.z - fz * short);
+    // There has to be floor for the hindquarters too.
+    if (!environment.sampleGround(out.point.x - fx * half, out.point.z - fz * half, floor + 0.12, floor - 0.12, sample)) return false;
+    out.yaw = towards;
+    out.kind = "pounce";
+    out.clearY = Math.max(origin.y, floor);
+    out.crouch = POUNCE_CROUCH;
+    return this.fit(out, 0);
   }
 
   /**
@@ -427,11 +489,7 @@ export class CatJump {
     if (this.active) return;
     const cat = this.cat;
     const locomotion = cat.locomotion;
-    this.target.point.copy(target.point);
-    this.target.yaw = target.yaw;
-    this.target.kind = target.kind;
-    this.target.clearY = target.clearY;
-    this.target.boost = target.boost;
+    copyJumpTarget(target, this.target);
     this.solve(this.target, power);
     this.exitSpeed = 0;
     this.time = 0;
@@ -483,19 +541,26 @@ export class CatJump {
     for (const ground of [frontGround, rearGround]) {
       if (environment.sampleGround(ground.x, ground.z, target.point.y + 0.12, target.point.y - 0.12, sample)) ground.y = sample.y;
     }
-    this.standChest.set(frontGround.x, frontGround.y + locomotion.chestHeight, frontGround.z);
-    this.standPelvis.set(rearGround.x, rearGround.y + locomotion.pelvisHeight, rearGround.z);
+    const pounce = target.kind === "pounce";
+    // The same carriage the locomotion will hold it at when it takes over again.
+    const carriage = 1 - 0.3 * clamp01(target.crouch);
+    this.standChest.set(frontGround.x, frontGround.y + locomotion.chestHeight * carriage, frontGround.z);
+    this.standPelvis.set(rearGround.x, rearGround.y + locomotion.pelvisHeight * carriage, rearGround.z);
     for (const id of LEG_IDS) {
       const foot = locomotion.feet[id];
       const ground = foot.front ? frontGround : rearGround;
       const land = this.footLand[id];
-      land.set(ground.x + lz * foot.homeX + lx * foot.homeZ, ground.y, ground.z - lx * foot.homeX + lz * foot.homeZ);
+      // Pouncing, the forepaws come down side by side on the one spot, out in front.
+      const across = foot.homeX * (pounce && foot.front ? POUNCE_PAWS : 1);
+      const along = foot.homeZ + (pounce && foot.front ? POUNCE_REACH : 0);
+      land.set(ground.x + lz * across + lx * along, ground.y, ground.z - lx * across + lz * along);
       this.footLandNormal[id].set(0, 1, 0);
       if (environment.sampleGround(land.x, land.z, ground.y + 0.1, ground.y - 0.1, sample)) {
         land.y = sample.y;
         this.footLandNormal[id].copy(sample.normal);
       }
     }
+    this.paws.addVectors(this.footLand.FL, this.footLand.FR).multiplyScalar(0.5);
 
     // ---- take-off ------------------------------------------------------------------
     const hindX = (this.footStart.HL.x + this.footStart.HR.x) / 2;
@@ -507,11 +572,12 @@ export class CatJump {
     const obstacle = Math.max(0, target.clearY - Math.max(hindY, target.point.y));
 
     // Touchdown: forepaws on their marks, chest sunk onto them, hindquarters still in the air.
-    this.pitchLand = up ? lerp(0.26, 0.4, clamp01(rise / 0.8)) : down ? lerp(-0.25, -0.5, clamp01(-rise)) : -0.18;
+    // A pounce comes down on its forepaws from above, rump in the air.
+    this.pitchLand = up ? lerp(0.26, 0.4, clamp01(rise / 0.8)) : down ? lerp(-0.25, -0.5, clamp01(-rise)) : pounce ? -0.4 : -0.18;
     // Landing high, the body arrives bunched up: there is no room behind for the hindquarters.
     this.gather = up ? lerp(0.94, 0.8, clamp01(rise / 0.8)) : 1;
     this.landChest.copy(this.standChest);
-    this.landChest.y -= 0.03;
+    this.landChest.y -= pounce ? 0.012 : 0.03;
     this.landPelvis.set(
       this.landChest.x - lx * Math.cos(this.pitchLand) * length * this.gather,
       this.landChest.y - Math.sin(this.pitchLand) * length * this.gather,
@@ -540,7 +606,7 @@ export class CatJump {
 
     // ---- flight: free fall between the two centres ----------------------------------
     const flightRun = Math.hypot(this.centre1.x - this.centre0.x, this.centre1.z - this.centre0.z);
-    const clearance = (up ? 0.045 : 0.05) + flightRun * (up ? 0.09 : down ? 0.05 : 0.16) + power * 0.1 + target.boost;
+    const clearance = (up ? 0.045 : 0.05) + flightRun * (up ? 0.09 : down ? 0.05 : pounce ? 0.15 : 0.16) + power * 0.1 + target.boost;
     const over = obstacle > 0.02 ? target.clearY + 0.2 : -Infinity;
     const apex = Math.max(this.centre0.y, this.centre1.y, over) + clearance;
     const timeUp = Math.sqrt((2 * (apex - this.centre0.y)) / GRAVITY);
@@ -571,7 +637,8 @@ export class CatJump {
     this.crouchTime = lerp(0.13, 0.26, effort) * lerp(1, 0.3, running);
     this.thrustTime = lerp(0.075, 0.11, effort);
     this.landTime = lerp(0.17, 0.26, clamp01(this.impact / 4));
-    this.lookPoint.set(target.point.x + lx * half, target.point.y + 0.05, target.point.z + lz * half);
+    if (pounce) this.lookPoint.copy(this.paws);
+    else this.lookPoint.set(target.point.x + lx * half, target.point.y + 0.05, target.point.z + lz * half);
   }
 
   /** Abandons a jump that has not left the ground yet. */

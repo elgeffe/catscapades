@@ -95,6 +95,12 @@ const SPHINX_CHEST = 0.112;
 const BOW_CHEST = 0.128;
 /** How far ahead of where they stand the forepaws are walked out for a bow. */
 export const BOW_REACH = 0.125;
+/** Height of the chest joint coiled to spring: brisket nearly on the floor, elbows up past the shoulder blades. */
+const COIL_CHEST = 0.14;
+/** Height of the pelvis joint coiled to spring: the hind legs folded tight, the rump still higher than the shoulders. */
+const COIL_PELVIS = 0.168;
+/** How far forward under the hips the hind paws are drawn in a coil. */
+export const COIL_GATHER = 0.045;
 /** Gravity, for scaling gaits to the animal. */
 const GRAVITY = 9.81;
 /**
@@ -144,6 +150,11 @@ export class CatLocomotion {
   headRoll = 0;
   /** Sideways offset of the hips, metres: the wiggle before a pounce. */
   hipSway = 0;
+  /**
+   * 0 .. 1 coiled to spring: chest down over the forepaws, hind paws drawn up
+   * under the hips, rump left high. How a cat gathers itself before a pounce.
+   */
+  coil = 0;
   /** 0 standing .. 1 sitting on its haunches. */
   sit = 0;
   /** 0 standing .. 1 lying down, legs folded under. */
@@ -535,10 +546,12 @@ export class CatLocomotion {
     const sit = clamp01(this.sit);
     const lie = clamp01(this.lie);
     // Sitting, the hind paws sit forward of the hips and a little wide; lying, all four tuck in.
-    const lateral = foot.homeX * track * (foot.front ? 1 - 0.1 * lie : 1 + 0.22 * sit + 0.1 * lie);
+    const coil = clamp01(this.coil);
+    const lateral = foot.homeX * track * (foot.front ? 1 - 0.1 * lie : 1 + 0.22 * sit + 0.1 * lie + 0.14 * coil);
     // The forepaws go out first in a bow, before the chest comes down.
     const reach = BOW_REACH * smoothstep(0, 0.35, this.bow);
-    const along = foot.homeZ + (foot.front ? 0.05 * lie - 0.012 * sit + reach : 0.072 * sit + 0.05 * lie);
+    // Coiled, the hind paws come forward under the hips where they can push, and the forepaws a little ahead.
+    const along = foot.homeZ + (foot.front ? 0.05 * lie - 0.012 * sit + reach + 0.018 * coil : 0.072 * sit + 0.05 * lie + COIL_GATHER * coil);
     return out.set(
       girdle.point.x + fz * lateral + fx * along,
       girdle.point.y,
@@ -595,7 +608,11 @@ export class CatLocomotion {
         }
         // Effort across the stance: builds, peaks as the leg drives, falls away.
         const u = clamp01(foot.time / Math.max(0.05, this.stanceDuration));
-        foot.load = moving ? 0.35 + 0.65 * Math.sin(Math.PI * Math.pow(u, 0.8)) : 0.3;
+        // Standing, a leg works as hard as the weight over it: wound up to spring the hind
+        // legs are doing most of it, and whichever the hips have swung across to does more.
+        const over = foot.front ? 0 : clamp((foot.side * this.hipSway) / 0.012, -1, 1);
+        const standing = 0.3 + clamp01(this.coil) * (foot.front ? 0.1 : 0.3 + 0.3 * over);
+        foot.load = moving ? 0.35 + 0.65 * Math.sin(Math.PI * Math.pow(u, 0.8)) : standing;
       }
 
       if (!foot.planted) {
@@ -624,6 +641,21 @@ export class CatLocomotion {
       }
     }
     this.atEdge = edge;
+  }
+
+  /**
+   * Picks a planted paw up and puts it straight down again: a cat treading
+   * its hind feet as it settles to spring. Returns false, and does nothing,
+   * if the paw is busy or the other one of its pair is off the ground.
+   */
+  tread(id: LegId, duration = 0.11, height = 0.012): boolean {
+    const foot = this.feet[id];
+    const partner = this.feet[(id[0] + (id[1] === "L" ? "R" : "L")) as LegId];
+    if (this.suspended || foot.held || !foot.planted || !partner.planted) return false;
+    this.beginSwing(foot, duration, height);
+    // The stance is being fidgeted with on purpose: no tidying it up meanwhile.
+    this.settleTimer = Math.max(this.settleTimer, duration + 0.04);
+    return true;
   }
 
   /** How far ahead of its home a paw should land so the home passes over it mid-stance. */
@@ -728,9 +760,10 @@ export class CatLocomotion {
     const lie = clamp01(this.lie);
     const rearing = clamp01(this.rearUp);
     const bowed = this.bowed();
+    const coil = clamp01(this.coil);
     // Height of each girdle joint above its paws for the posture asked for.
     const stance = (girdle: Girdle): number => {
-      const standing = girdle.rest * carriage;
+      const standing = lerp(girdle.rest * carriage, girdle === this.front ? COIL_CHEST : COIL_PELVIS, coil);
       if (girdle === this.front) return lerp(lerp(lerp(standing, BOW_CHEST, bowed), girdle.rest * 0.985, sit), SPHINX_CHEST, lie) + rearing * 0.075;
       return lerp(lerp(standing + bowed * 0.012, SIT_PELVIS, sit), LIE_PELVIS, lie) - rearing * 0.02;
     };

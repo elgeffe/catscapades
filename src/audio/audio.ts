@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CHATTER_LENGTH, CHATTER_RATE } from "../cat/controller";
 import type { SimulationEvents } from "../game/simulation";
 import type { HumanMood } from "../human/human";
 import type { PropSound } from "../world/prop-catalogue";
@@ -44,6 +45,9 @@ const VOICE: Record<HumanMood, { pitch: number; rise: number; pace: number }> = 
   fond: { pitch: 235, rise: 0.06, pace: 0.09 },
 };
 
+/** How loud the fly is at its source. Set by measurement: see `npm run listen -- buzz`. */
+const BUZZ_LEVEL = 0.055;
+
 const forward = new THREE.Vector3();
 const up = new THREE.Vector3();
 
@@ -58,6 +62,9 @@ export class GameAudio {
   /** How full the cat's lungs were when last heard of, and when that was. */
   private purrBreath = 0;
   private purrHeard = 0;
+  private buzzGain: GainNode | null = null;
+  private buzzTone: OscillatorNode | null = null;
+  private buzzPlace: PannerNode | null = null;
   private volume = 0.8;
   private lastStep = 0;
   private lastImpact = 0;
@@ -94,6 +101,7 @@ export class GameAudio {
     this.noiseBuffer = buffer;
     this.startRoom();
     this.startPurr();
+    this.startBuzz();
   }
 
   /** Where everything the game plays ends up, once the sound has started: somewhere to hang a meter. */
@@ -163,6 +171,29 @@ export class GameAudio {
     this.purrHeard = now;
   }
 
+  /**
+   * Where the fly is and how fast it is going, m/s, while it is in the air;
+   * null when it is sitting, or there is none. It is heard from there.
+   */
+  setBuzz(position: THREE.Vector3 | null, speed = 0): void {
+    const context = this.context;
+    const place = this.buzzPlace;
+    if (!context || !this.buzzGain || !place) return;
+    const now = context.currentTime;
+    // On in an instant, as wings are; off a shade slower, so that landing is not a click.
+    this.buzzGain.gain.setTargetAtTime(position ? 1 : 0, now, position ? 0.03 : 0.06);
+    if (!position) return;
+    if (place.positionX) {
+      place.positionX.setTargetAtTime(position.x, now, 0.03);
+      place.positionY.setTargetAtTime(position.y, now, 0.03);
+      place.positionZ.setTargetAtTime(position.z, now, 0.03);
+    } else {
+      place.setPosition(position.x, position.y, position.z);
+    }
+    // Wings go faster flat out than hanging about, and are never quite steady.
+    this.buzzTone?.frequency.setTargetAtTime(166 + Math.min(speed, 2.5) * 15 + Math.sin(now * 23) * 3, now, 0.05);
+  }
+
   /** The simulation events this engine wants to hear about. */
   listener(where: { cat(): THREE.Vector3; human(): THREE.Vector3 | null }): SimulationEvents {
     return {
@@ -184,6 +215,8 @@ export class GameAudio {
         else if (act === "stretch") this.trill(where.cat());
       },
       eat: () => this.crunch(where.cat()),
+      chatter: () => this.chatter(where.cat()),
+      catch: (how) => this.caught(where.cat(), how === "pounce"),
       says: (text, mood) => {
         const at = where.human();
         if (at) this.speak(at, text, mood);
@@ -363,6 +396,59 @@ export class GameAudio {
     }
   }
 
+  /**
+   * Teeth chattering at something out of reach: a string of small tight
+   * "ek"s, one for each time the jaw is seen to open.
+   */
+  private chatter(position: THREE.Vector3): void {
+    const context = this.context;
+    const voice = this.at(position, 0.42);
+    if (!context || !voice) return;
+    const now = context.currentTime;
+    const count = Math.floor(CHATTER_LENGTH * CHATTER_RATE);
+    const pitch = 660 + Math.random() * 80;
+    for (let index = 0; index < count; index += 1) {
+      const start = now + (index + 0.1) / CHATTER_RATE;
+      const source = context.createOscillator();
+      source.type = "sawtooth";
+      const base = pitch * (1 + 0.06 * Math.sin(index * 1.7));
+      source.frequency.setValueAtTime(base * 1.22, start);
+      source.frequency.exponentialRampToValueAtTime(base * 0.8, start + 0.05);
+      const envelope = context.createGain();
+      envelope.gain.setValueAtTime(0, start);
+      envelope.gain.linearRampToValueAtTime(0.5, start + 0.006);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.055);
+      const mouth = context.createBiquadFilter();
+      mouth.type = "bandpass";
+      mouth.Q.value = 3.5;
+      mouth.frequency.value = 1900 + Math.random() * 300;
+      source.connect(envelope).connect(mouth).connect(voice.input);
+      source.start(start);
+      source.stop(start + 0.07);
+      // The teeth themselves.
+      this.noise(voice.input, start, 0.018, "bandpass", 4200, 2, 0.3, 0.001);
+    }
+  }
+
+  /**
+   * The end of a fly. Knocked out of the air, a pat; under the paws, nothing
+   * until the head has come down for it, and then a small crisp crunch or two.
+   */
+  private caught(position: THREE.Vector3, eaten: boolean): void {
+    const context = this.context;
+    const voice = this.at(position, 0.4);
+    if (!context || !voice) return;
+    const now = context.currentTime;
+    if (!eaten) {
+      this.ping(voice.input, now, 880, 0.035, 0.3, "triangle");
+      this.noise(voice.input, now, 0.03, "bandpass", 2600, 1.5, 0.4);
+      return;
+    }
+    for (const delay of [0.62, 0.8, 1.0]) {
+      this.noise(voice.input, now + delay + Math.random() * 0.03, 0.045, "bandpass", 2300 + Math.random() * 900, 1.8, 0.55);
+    }
+  }
+
   private hiss(position: THREE.Vector3): void {
     const context = this.context;
     const voice = this.at(position, 0.6);
@@ -453,6 +539,61 @@ export class GameAudio {
     this.purrGain = level;
     this.purrSwell = breath;
     this.purrChopper = chopper;
+  }
+
+  /**
+   * The fly: a thin reedy note at the rate its wings beat, wavering as it
+   * weaves, with its own place in the room that `setBuzz` keeps moving.
+   */
+  private startBuzz(): void {
+    const context = this.context;
+    const master = this.master;
+    if (!context || !master || !this.noiseBuffer) return;
+    const tone = context.createOscillator();
+    tone.type = "sawtooth";
+    tone.frequency.value = 185;
+    // Nothing that small makes any bass: what carries is the rasp on top.
+    const thin = context.createBiquadFilter();
+    thin.type = "highpass";
+    thin.frequency.value = 420;
+    thin.Q.value = 0.7;
+    const rasp = context.createBiquadFilter();
+    rasp.type = "peaking";
+    rasp.frequency.value = 1500;
+    rasp.Q.value = 1.1;
+    rasp.gain.value = 9;
+    const top = context.createBiquadFilter();
+    top.type = "lowpass";
+    top.frequency.value = 5200;
+    // It comes and goes as the fly turns: slow noise worked into the loudness.
+    const flutter = context.createGain();
+    flutter.gain.value = 0.7;
+    const drift = context.createBufferSource();
+    drift.buffer = this.noiseBuffer;
+    drift.loop = true;
+    const slow = context.createBiquadFilter();
+    slow.type = "lowpass";
+    slow.frequency.value = 9;
+    const depth = context.createGain();
+    depth.gain.value = 16;
+    drift.connect(slow).connect(depth).connect(flutter.gain);
+    const level = context.createGain();
+    level.gain.value = 0;
+    const loudness = context.createGain();
+    loudness.gain.value = BUZZ_LEVEL;
+    const place = context.createPanner();
+    place.panningModel = "equalpower";
+    place.distanceModel = "inverse";
+    // A small thing, heard well close to and hardly at all across the room.
+    place.refDistance = 0.4;
+    place.rolloffFactor = 1.3;
+    place.maxDistance = 30;
+    tone.connect(thin).connect(rasp).connect(top).connect(flutter).connect(level).connect(loudness).connect(place).connect(master);
+    tone.start();
+    drift.start();
+    this.buzzGain = level;
+    this.buzzTone = tone;
+    this.buzzPlace = place;
   }
 
   /** A breath through the mouth: a hiss that swells and dies away slowly, changing colour as the mouth changes shape. */
