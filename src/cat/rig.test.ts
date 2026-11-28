@@ -1,20 +1,22 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { CreatureSkeleton } from "../creature/creature-skeleton";
-import { buildCatAnatomy, LEG_IDS } from "./anatomy";
+import { buildCatAnatomy, LEG_IDS, type CatAnatomy } from "./anatomy";
 import { CatRig } from "./rig";
 
-function build(): { rig: CatRig; skeleton: CreatureSkeleton } {
+function build(): { rig: CatRig; skeleton: CreatureSkeleton; anatomy: CatAnatomy } {
   const anatomy = buildCatAnatomy();
   const skeleton = new CreatureSkeleton(anatomy);
-  return { rig: new CatRig(skeleton, anatomy), skeleton };
+  return { rig: new CatRig(skeleton, anatomy), skeleton, anatomy };
 }
 
 const angleOf = (q: THREE.Quaternion): number => 2 * Math.acos(Math.min(1, Math.abs(q.w)));
 
 describe("CatRig", () => {
   it("returns the rest pose for the rest goals", () => {
-    const { rig, skeleton } = build();
+    const { rig, skeleton, anatomy } = build();
+    // The skin is grown with the mouth ajar; at rest the rig holds it shut.
+    rig.pose.jaw = anatomy.landmarks.jawAjar;
     rig.solve();
     let worstAngle = 0;
     let worstName = "";

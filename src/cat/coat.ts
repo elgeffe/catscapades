@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { clamp01, fbm3, smoothstep } from "../core/math";
 import type { CoatFunction } from "../creature/body-builder";
 import type { V3 } from "../creature/sdf";
-import { Region, type CatLandmarks } from "./anatomy";
+import { Region, type CatLandmarks, type MouthSkin } from "./anatomy";
 
 /**
  * Coat patterns, painted in rest space from the cat's own anatomy.
@@ -163,7 +163,13 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
   const pad = linear(style.pad);
   const earSkin = linear(style.earSkin);
   const mouthLine = linear(0x2a1b1a);
+  const lipSkin = linear(style.pad).lerp(mouthLine, 0.3).multiplyScalar(0.85);
+  const gum = linear(0xb65f66);
+  const tongue = linear(0xdc8f93);
+  const throat = linear(0x3b1519);
   const scratch = new THREE.Color();
+  const inside = new THREE.Color();
+  const mouth: MouthSkin = { cover: 0, jaw: 0 };
   const eyeRadius = landmarks.eyeRadius;
   const unit = 100 / headScale;
 
@@ -183,13 +189,8 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
     return best;
   };
   const head = (x: number, y: number, z: number): V3 => [x / unit, skull[1] + y / unit, skull[2] + z / unit];
-  // The mouth is a "w": down the philtrum, under each whisker pad, and up
-  // again at the corners.
-  const lipLines: readonly (readonly V3[])[] = [
-    [head(0, -1.74, 5.9), head(0, -2.3, 5.62)],
-    [head(0, -2.3, 5.62), head(0.55, -2.74, 5.42), head(1.2, -2.7, 4.95), head(1.75, -2.4, 4.3)],
-    [head(0, -2.3, 5.62), head(-0.55, -2.74, 5.42), head(-1.2, -2.7, 4.95), head(-1.75, -2.4, 4.3)],
-  ];
+  // The groove that runs from the nose down to the lip.
+  const philtrum: readonly V3[] = [head(0, -1.74, 5.9), head(0, -2.3, 5.62), head(0, -2.5, 5.36)];
 
   /** 0..1 darkness of the tabby striping at a point. */
   const tabby = (
@@ -324,9 +325,7 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
         color.lerp(mouthLine, smoothstep(0.0034, 0.0012, distance) * 0.92);
         if (distance < 0.0035) furScale = Math.min(furScale, smoothstep(0, 0.0035, distance) * 0.8 + 0.2);
       }
-      let lip = Infinity;
-      for (const line of lipLines) lip = Math.min(lip, polylineDistance(x, y, z, line));
-      color.lerp(mouthLine, smoothstep(0.0024, 0.0009, lip) * 0.85);
+      color.lerp(mouthLine, smoothstep(0.0024, 0.0009, polylineDistance(x, y, z, philtrum)) * 0.85);
     }
     if (sample.region === Region.Nose || (regions[Region.Nose] as number) > 0.45) {
       color.copy(nose);
@@ -337,6 +336,32 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
       );
       color.lerp(mouthLine, smoothstep(0.2, 0.08, nostril) * 0.8);
       furScale = 0;
+    }
+    // The mouth. Whatever the shut lips press together is lining: gums, a
+    // tongue lying in the floor, dark towards the throat. Along the line they
+    // meet on, the lips are a bare rim, pigmented as the paw pads are.
+    if (hz > 1.4 && hy < -1.4 && hy > -5.5 && Math.abs(hx) < 2.6) {
+      landmarks.mouthSkin(x, y, z, mouth);
+      const cover = mouth.cover;
+      const rim = smoothstep(1, 0.6, cover);
+      if (rim > 0) {
+        color.lerp(lipSkin, rim * 0.96);
+        furScale *= 1 - rim;
+        const deep = smoothstep(-0.7, -1, cover);
+        if (deep > 0) {
+          inside.copy(gum);
+          // The tongue is measured out from the hinge, so that it lies the same
+          // way in the jaw however far the jaw was open when the skin was grown.
+          const along = Math.hypot(y - landmarks.jawHinge[1], z - landmarks.jawHinge[2]) * unit;
+          const tip = clamp01((along - 4.7) / 1.25);
+          const half = 0.8 * Math.sqrt(1 - tip * tip);
+          const onTongue = mouth.jaw * smoothstep(0.2, 0.75, ny) * smoothstep(half, half - 0.2, Math.abs(hx));
+          inside.lerp(tongue, onTongue);
+          inside.multiplyScalar(1 - 0.22 * onTongue * smoothstep(0.14, 0.03, Math.abs(hx)) * smoothstep(5.6, 5.0, along));
+          inside.lerp(throat, smoothstep(3.6, 2.2, hz) * 0.9);
+          color.lerp(inside, deep);
+        }
+      }
     }
     // Paw pads: bare leather under the foot.
     if (paw > 0.3 && ny < -0.55 && y < 0.012) {

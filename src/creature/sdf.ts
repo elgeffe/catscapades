@@ -12,6 +12,8 @@
  * all smooth blending and surface extraction need.
  */
 
+import { smoothstep } from "../core/math";
+
 export type V3 = readonly [number, number, number];
 
 export interface SdfShape {
@@ -440,6 +442,217 @@ export class RadialFlow implements SdfShape {
     out[0] = dx / length;
     out[1] = dy / length;
     out[2] = dz / length;
+  }
+}
+
+/**
+ * The part of a shape in front of a plane: a bar that stops short, a mass
+ * sliced flat where it meets another.
+ */
+export class Cut implements SdfShape {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly radius: number;
+  private readonly nx: number;
+  private readonly ny: number;
+  private readonly nz: number;
+  private readonly offset: number;
+
+  /** Keeps what lies on the side of `point` that `normal` points to. */
+  constructor(private readonly inner: SdfShape, point: V3, normal: V3) {
+    this.cx = inner.cx;
+    this.cy = inner.cy;
+    this.cz = inner.cz;
+    this.radius = inner.radius;
+    [this.nx, this.ny, this.nz] = normalize(normal);
+    this.offset = point[0] * this.nx + point[1] * this.ny + point[2] * this.nz;
+  }
+
+  distance(x: number, y: number, z: number): number {
+    const shape = this.inner.distance(x, y, z);
+    const behind = this.offset - (x * this.nx + y * this.ny + z * this.nz);
+    return shape > behind ? shape : behind;
+  }
+
+  flow(x: number, y: number, z: number, out: [number, number, number]): void {
+    this.inner.flow(x, y, z, out);
+  }
+}
+
+/** Two shapes run together into one, with a fillet where they meet. */
+export class Fused implements SdfShape {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly radius: number;
+
+  /** @param k how far from the join the fillet reaches, in metres */
+  constructor(private readonly a: SdfShape, private readonly b: SdfShape, private readonly k: number) {
+    const dx = b.cx - a.cx;
+    const dy = b.cy - a.cy;
+    const dz = b.cz - a.cz;
+    const apart = Math.hypot(dx, dy, dz);
+    if (apart + b.radius <= a.radius || apart < 1e-9) {
+      [this.cx, this.cy, this.cz, this.radius] = [a.cx, a.cy, a.cz, Math.max(a.radius, b.radius)];
+    } else if (apart + a.radius <= b.radius) {
+      [this.cx, this.cy, this.cz, this.radius] = [b.cx, b.cy, b.cz, b.radius];
+    } else {
+      // The smallest sphere round both.
+      this.radius = (apart + a.radius + b.radius) / 2;
+      const t = (this.radius - a.radius) / apart;
+      this.cx = a.cx + dx * t;
+      this.cy = a.cy + dy * t;
+      this.cz = a.cz + dz * t;
+    }
+  }
+
+  distance(x: number, y: number, z: number): number {
+    return smoothMin(this.a.distance(x, y, z), this.b.distance(x, y, z), this.k);
+  }
+
+  flow(x: number, y: number, z: number, out: [number, number, number]): void {
+    if (this.a.distance(x, y, z) <= this.b.distance(x, y, z)) this.a.flow(x, y, z, out);
+    else this.b.flow(x, y, z, out);
+  }
+}
+
+/**
+ * A shape that something has since moved or bent: a jaw let fall open, a lip
+ * dragged part of the way with it. `home` takes a point of space back to where
+ * it lay before the move, and the shape is asked there. A bend shears the
+ * distances a little, which the surface drawn from them does not mind.
+ */
+export class Moved implements SdfShape {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly radius: number;
+  private readonly at: [number, number, number] = [0, 0, 0];
+
+  /** `centre` and `radius` must take in the shape wherever the move has put it. */
+  constructor(
+    private readonly inner: SdfShape,
+    private readonly home: (x: number, y: number, z: number, out: [number, number, number]) => void,
+    centre: V3,
+    radius: number,
+  ) {
+    [this.cx, this.cy, this.cz] = centre;
+    this.radius = radius;
+  }
+
+  distance(x: number, y: number, z: number): number {
+    const at = this.at;
+    this.home(x, y, z, at);
+    return this.inner.distance(at[0], at[1], at[2]);
+  }
+
+  flow(x: number, y: number, z: number, out: [number, number, number]): void {
+    const at = this.at;
+    this.home(x, y, z, at);
+    this.inner.flow(at[0], at[1], at[2], out);
+  }
+}
+
+/**
+ * The flesh to take off round the rim of a hollow carved into a body.
+ *
+ * Where the hollow comes out through the skin, its wall and the skin meet in
+ * an edge. If they meet at a shallow angle, the flesh between them thins away
+ * finer than any skin can be drawn. If they meet squarely, the edge is sharper
+ * than the skin can follow. Either way what is drawn of it is ragged. Real
+ * flesh has no such edges: a lip is as thick at its rim as a lip is, and
+ * blunt. This shape is the flesh where wall and skin together are nearer than
+ * `thickness`, along with everything that was never flesh. Carve it away as
+ * well, and a thin wedge stops at an edge of that thickness, and a square
+ * corner is bevelled about that wide.
+ *
+ * It looks at the wall of the hollow and at the nearest skin as two flat
+ * faces. That is true enough over the width of a lip.
+ */
+export class Feather implements SdfShape {
+  // How wall and skin face each other (see `distance`) where the skin runs
+  // beside the wall closely enough to make an edge with it, and where it lies
+  // behind the wall and makes none.
+  private static readonly BESIDE = 0.6;
+  private static readonly BEHIND = 0.9;
+
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly radius: number;
+
+  /**
+   * @param body    the body as it was before the hollow was carved. Only the
+   *                flesh within three thicknesses of the hollow is looked at,
+   *                so parts that come nowhere near it can be left out.
+   * @param hollow  the shape carved out of it
+   * @param centre  with `radius`, a sphere that takes in the hollow and three
+   *                thicknesses round it
+   */
+  constructor(
+    private readonly body: readonly SdfOp[],
+    private readonly hollow: SdfShape,
+    private readonly thickness: number,
+    centre: V3,
+    radius: number,
+  ) {
+    [this.cx, this.cy, this.cz] = centre;
+    this.radius = radius;
+  }
+
+  /**
+   * Above zero in flesh that is kept, by how far it is from the cut or from
+   * the nearer of wall and skin; below zero in what goes and in what was
+   * never flesh.
+   */
+  distance(x: number, y: number, z: number): number {
+    const body = this.body;
+    const hollow = this.hollow;
+    const thickness = this.thickness;
+    const wall = hollow.distance(x, y, z);
+    // Nowhere near the hollow, so nowhere near its rim. Most points asked
+    // about are these, and they need not be looked up in the body.
+    if (wall >= 3 * thickness || wall <= -thickness) return wall;
+    const skin = -evaluateOps(body, x, y, z);
+    const nearer = wall < skin ? wall : skin;
+    // Nowhere near an edge.
+    if (wall + skin >= 2 * thickness || skin <= -thickness) return nearer;
+    // Which way the wall faces, and which way is in from the skin.
+    const e = 0.0003;
+    let wx = hollow.distance(x + e, y, z) - hollow.distance(x - e, y, z);
+    let wy = hollow.distance(x, y + e, z) - hollow.distance(x, y - e, z);
+    let wz = hollow.distance(x, y, z + e) - hollow.distance(x, y, z - e);
+    const wl = Math.hypot(wx, wy, wz) || 1;
+    wx /= wl;
+    wy /= wl;
+    wz /= wl;
+    let sx = evaluateOps(body, x - e, y, z) - evaluateOps(body, x + e, y, z);
+    let sy = evaluateOps(body, x, y - e, z) - evaluateOps(body, x, y + e, z);
+    let sz = evaluateOps(body, x, y, z - e) - evaluateOps(body, x, y, z + e);
+    const sl = Math.hypot(sx, sy, sz) || 1;
+    sx /= sl;
+    sy /= sl;
+    sz /= sl;
+    // -1 where wall and skin look straight at each other, as the two sides of
+    // a thin sheet do; 0 where they meet squarely; 1 where they look the same
+    // way. That last is skin the hollow itself took away: the hollow is cut in
+    // from somewhere, and the skin it came in through lies just behind its
+    // wall. Flesh is not thin for being near that.
+    const facing = wx * sx + wy * sy + wz * sz;
+    // The flesh goes where wall and skin together are nearer than this.
+    const least = thickness * smoothstep(Feather.BEHIND, Feather.BESIDE, facing);
+    // Going straight away from the edge, wall and skin together draw off at
+    // this rate, so this is how far the point is past the cut.
+    const spread = Math.sqrt(Math.max(0, 2 + 2 * facing));
+    const past = (wall + skin - least) / Math.max(spread, 0.25);
+    return past < nearer ? past : nearer;
+  }
+
+  flow(_x: number, _y: number, _z: number, out: [number, number, number]): void {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = -1;
   }
 }
 
