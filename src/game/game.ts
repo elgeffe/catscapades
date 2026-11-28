@@ -133,7 +133,7 @@ export class Game {
   update(dt: number, input: InputState): void {
     this.camera.look(input.lookX, input.lookY, input.zoom);
     // The stick is relative to the camera: forwards is away from the lens.
-    const yaw = this.camera.forwardYaw;
+    const yaw = this.camera.steer(input.moveX, input.moveY);
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const command = this.command;
