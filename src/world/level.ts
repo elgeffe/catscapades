@@ -49,6 +49,16 @@ export interface LampSpec {
   readonly distance: number;
 }
 
+/** A hole in an outside wall that the sun can shine through. */
+export interface SunWindow {
+  readonly along: "x" | "z";
+  readonly fixed: number;
+  readonly from: number;
+  readonly to: number;
+  readonly bottom: number;
+  readonly top: number;
+}
+
 export interface Level {
   readonly group: THREE.Group;
   readonly props: readonly PropPlacement[];
@@ -60,6 +70,8 @@ export interface Level {
   readonly catStart: { readonly position: THREE.Vector3; readonly yaw: number };
   /** Direction sunlight travels. */
   readonly sun: THREE.Vector3;
+  /** The windows on the sunny sides of the house. */
+  readonly sunWindows: readonly SunWindow[];
   readonly bounds: Zone;
   /** Things worth sharpening claws on. */
   readonly scratchPosts: readonly THREE.Vector3[];
@@ -96,9 +108,9 @@ export function buildLevel(physics: Physics, visual = true): Level {
 
   // ---- shell -------------------------------------------------------------------------
   b.at(0, 0, 0, 0);
-  buildFloor(b, { kind: "planks", tint: 0xcda57a, min: [-4.07, -3.67], max: [2.4, 2.95], grain: "z" });
+  buildFloor(b, { kind: "planks", tint: 0xb98a5c, min: [-4.07, -3.67], max: [2.4, 2.95], grain: "z" });
   buildFloor(b, { kind: "tile", tint: 0xe9e3d6, min: [-4.07, 2.95], max: [2.4, 4.47] });
-  buildFloor(b, { kind: "planks", tint: 0xb98d63, min: [2.4, 0.6], max: [6.27, 4.47], grain: "x" });
+  buildFloor(b, { kind: "planks", tint: 0xa97a4f, min: [2.4, 0.6], max: [6.27, 4.47], grain: "x" });
   buildFloor(b, { kind: "pile", tint: 0xcfc5b2, min: [2.4, -3.67], max: [6.27, 0.6] });
   buildCeiling(b, [-4.07, -3.67], [6.27, 4.47]);
   buildOutside(b, [-4.07, -3.67], [6.27, 4.47]);
@@ -355,6 +367,12 @@ export function buildLevel(physics: Physics, visual = true): Level {
     lamps,
     catStart: { position: new THREE.Vector3(-0.55, 0.05, -2.7), yaw: 0.5 },
     sun: new THREE.Vector3(0.42, -0.6, 0.68).normalize(),
+    sunWindows: [
+      { along: "x", fixed: -3.6, from: -2.7, to: 0.3, bottom: 0.42, top: 2.1 },
+      { along: "x", fixed: -3.6, from: 3.6, to: 5.2, bottom: 0.9, top: 2.0 },
+      { along: "z", fixed: -4.0, from: -2.25, to: -0.95, bottom: 1.12, top: 2.0 },
+      { along: "z", fixed: -4.0, from: 2.5, to: 3.6, bottom: 1.08, top: 1.95 },
+    ],
     bounds: zone(-4.07, 0, -3.67, 6.27, WALL_HEIGHT, 4.47),
     scratchPosts: [post, new THREE.Vector3(-2.98, 0.3, -2.45)],
     bowl: bowlPlace.food,

@@ -29,6 +29,28 @@ export interface InputState {
   gamepad: boolean;
 }
 
+export function createInputState(): InputState {
+  return {
+    moveX: 0,
+    moveY: 0,
+    lookX: 0,
+    lookY: 0,
+    zoom: 0,
+    sprint: false,
+    sneak: false,
+    jump: false,
+    scratch: false,
+    swipe: false,
+    grab: false,
+    meow: false,
+    sit: false,
+    pause: false,
+    list: false,
+    any: false,
+    gamepad: false,
+  };
+}
+
 const KEYS = {
   forward: ["KeyW", "ArrowUp"],
   back: ["KeyS", "ArrowDown"],
@@ -63,25 +85,7 @@ export class Input {
   private mousePressed = 0;
   private padPrevious: boolean[] = [];
   private usingPad = false;
-  private readonly state: InputState = {
-    moveX: 0,
-    moveY: 0,
-    lookX: 0,
-    lookY: 0,
-    zoom: 0,
-    sprint: false,
-    sneak: false,
-    jump: false,
-    scratch: false,
-    swipe: false,
-    grab: false,
-    meow: false,
-    sit: false,
-    pause: false,
-    list: false,
-    any: false,
-    gamepad: false,
-  };
+  private readonly state: InputState = createInputState();
 
   constructor(private readonly element: HTMLElement) {
     window.addEventListener("keydown", (event) => {

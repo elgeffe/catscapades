@@ -63,6 +63,7 @@ interface Puddle {
 }
 
 const up = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 const quaternion = new THREE.Quaternion();
 const sample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const MAX_DEBRIS = 140;
@@ -154,9 +155,29 @@ export class Props {
     prop.still = 0;
   }
 
-  /** Gives a prop a shove (a paw, a startled human). */
+  /** Gives a prop a shove (a startled human, a draught). */
   push(prop: Prop, impulse: THREE.Vector3): void {
     prop.body.applyImpulse(impulse, true);
+  }
+
+  /** Hits a prop at a point, so that a blow high up tips it over and one low down slides it. */
+  strike(prop: Prop, impulse: THREE.Vector3, point: THREE.Vector3): void {
+    prop.body.applyImpulseAtPoint(impulse, point, true);
+  }
+
+  /** Puts a prop somewhere, at rest and upright (the human tidying up). */
+  place(prop: Prop, position: THREE.Vector3, yaw: number): void {
+    quaternion.setFromAxisAngle(UP, yaw);
+    prop.body.setTranslation(position, true);
+    prop.body.setRotation(quaternion, true);
+    prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    prop.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    prop.position.copy(position);
+    prop.object.position.copy(position);
+    prop.object.quaternion.copy(quaternion);
+    prop.previousVelocity.set(0, 0, 0);
+    prop.velocity.set(0, 0, 0);
+    prop.still = 0;
   }
 
   // ---- every step -----------------------------------------------------------------------

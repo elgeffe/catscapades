@@ -1,0 +1,199 @@
+import * as THREE from "three";
+import { DEFAULT_BUILD } from "../cat/anatomy";
+import { CatModel } from "../cat/cat-model";
+import { createCommand, type CatCommand } from "../cat/controller";
+import { clamp, damp } from "../core/math";
+import { installCreatureShader } from "../creature/fur";
+import type { Prop } from "../world/props";
+import { FollowCamera } from "./camera";
+import { Graphics, type Quality } from "./graphics";
+import type { InputState } from "./input";
+import { Simulation } from "./simulation";
+
+/**
+ * The game as the player sees it: the simulation, plus a renderer, a camera
+ * and everything that exists only to be looked at.
+ */
+
+export interface GameOptions {
+  readonly quality: Quality;
+  readonly coat: string;
+  readonly chonk: number;
+  /** Fur shell count; leave out to follow the quality setting. */
+  readonly shells?: number;
+  /** Called between the slow parts of loading, so that a loading screen can say what is going on. */
+  readonly onProgress?: (label: string) => Promise<void> | void;
+}
+
+const SHELLS: Record<Quality, number> = { low: 8, medium: 16, high: 24 };
+/** The longest step the simulation is asked to take in one go. */
+const MAX_STEP = 1 / 50;
+
+const centre = new THREE.Vector3();
+
+export class Game {
+  static async create(canvas: HTMLCanvasElement, options: GameOptions): Promise<Game> {
+    await options.onProgress?.("Growing a cat");
+    const model = new CatModel({
+      build: { ...DEFAULT_BUILD, chonk: options.chonk },
+      coat: options.coat,
+      shells: options.shells ?? SHELLS[options.quality],
+      cell: options.quality === "low" ? 0.0036 : 0.003,
+    });
+    await options.onProgress?.("Furnishing the flat");
+    const simulation = await Simulation.create({ visual: true, model });
+    await options.onProgress?.("Opening the curtains");
+    return new Game(canvas, simulation, model, options.quality);
+  }
+
+  readonly graphics: Graphics;
+  readonly camera: FollowCamera;
+  readonly command: CatCommand = createCommand();
+  /** Seconds of play. */
+  time = 0;
+  private readonly aimMarker: THREE.Group;
+  private aimShown = 0;
+  private readonly lampLights: { prop: Prop; light: THREE.PointLight; bulb: THREE.Object3D; level: number }[] = [];
+
+  private constructor(canvas: HTMLCanvasElement, readonly simulation: Simulation, readonly model: CatModel, quality: Quality) {
+    const graphics = new Graphics(canvas, quality);
+    this.graphics = graphics;
+    const scene = graphics.scene;
+    scene.add(simulation.level.group, simulation.props.group, model.group);
+    graphics.setSun(simulation.level.sun, simulation.level.bounds);
+    graphics.addLamps(simulation.level.lamps);
+
+    // Fur, eyes and whiskers take no part in ambient occlusion; the skin does, drawn with its own shader.
+    model.group.traverse((object) => {
+      if ((object as THREE.Mesh).isMesh && object !== model.skinMesh) object.userData.noAO = true;
+    });
+    const normals = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending });
+    installCreatureShader(normals, model.fur.uniforms, false);
+    graphics.special.push({ mesh: model.skinMesh, material: normals });
+
+    for (const prop of simulation.props.all) {
+      const bulb = prop.object.getObjectByName("bulb");
+      if (!bulb) continue;
+      const light = new THREE.PointLight(0xffd6a0, 1.1, 3.2, 1.8);
+      scene.add(light);
+      this.lampLights.push({ prop, light, bulb, level: 1 });
+    }
+
+    this.aimMarker = createAimMarker();
+    this.aimMarker.visible = false;
+    scene.add(this.aimMarker);
+
+    this.camera = new FollowCamera(graphics.camera, simulation.physics);
+    simulation.cat.centre(centre);
+    this.camera.snap(centre, simulation.cat.locomotion.yaw);
+    this.present(0);
+  }
+
+  resize(width: number, height: number, pixelRatio: number): void {
+    this.graphics.resize(width, height, pixelRatio);
+  }
+
+  /** One frame of play: the player's input for `dt` seconds. */
+  update(dt: number, input: InputState): void {
+    this.camera.look(input.lookX, input.lookY, input.zoom);
+    // The stick is relative to the camera: forwards is away from the lens.
+    const yaw = this.camera.forwardYaw;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const command = this.command;
+    command.moveX = fx * input.moveY - fz * input.moveX;
+    command.moveZ = fz * input.moveY + fx * input.moveX;
+    command.sprint = input.sprint;
+    command.sneak = input.sneak;
+    command.jump = input.jump;
+    command.scratch = input.scratch;
+    command.swipe = input.swipe;
+    command.grab = input.grab;
+    command.meow = input.meow;
+    command.sit = input.sit;
+    this.advance(dt, command);
+  }
+
+  /** Advances the world by `dt` with the cat doing as `command` says, then brings the picture up to date. */
+  advance(dt: number, command: CatCommand): void {
+    const steps = clamp(Math.ceil(dt / MAX_STEP - 1e-6), 1, 5);
+    const step = Math.min(dt / steps, 1 / 24);
+    for (let index = 0; index < steps; index += 1) {
+      this.simulation.step(step, command);
+      // Buttons that fire once must not fire again in the same frame.
+      if (index === 0 && steps > 1) {
+        command.swipe = false;
+        command.grab = false;
+        command.meow = false;
+        command.sit = false;
+      }
+    }
+    this.time += dt;
+    this.present(dt);
+  }
+
+  /** Moves the camera, the lights and the markers to match the simulation. */
+  present(dt: number): void {
+    const simulation = this.simulation;
+    const cat = simulation.cat;
+    const controller = simulation.controller;
+    cat.centre(centre);
+    const velocity = cat.locomotion.velocity;
+    this.camera.update(dt, centre, cat.heading, Math.hypot(velocity.x, velocity.z));
+
+    // Where the cat will land.
+    const aiming = controller.aiming && controller.aimValid;
+    this.aimShown = damp(this.aimShown, aiming ? 1 : 0, aiming ? 18 : 30, dt);
+    const marker = this.aimMarker;
+    marker.visible = this.aimShown > 0.02;
+    if (aiming) {
+      marker.position.copy(controller.aim.point);
+      marker.position.y += 0.006;
+    }
+    if (marker.visible) {
+      const pulse = 1 + Math.sin(this.time * 9) * 0.05 + controller.power * 0.25;
+      marker.scale.setScalar(this.aimShown * pulse);
+      marker.rotation.y = this.time * 0.9;
+    }
+
+    // Lamps: a knocked-over lamp gutters, a broken one is dark.
+    for (const lamp of this.lampLights) {
+      const prop = lamp.prop;
+      const alive = !prop.broken;
+      if (alive) lamp.bulb.getWorldPosition(lamp.light.position);
+      const shaken = alive && prop.velocity.lengthSq() > 0.6 ? 0.35 + 0.65 * Math.abs(Math.sin(this.time * 47)) : 1;
+      lamp.level = alive ? damp(lamp.level, shaken, 25, dt) : 0;
+      lamp.light.intensity = 1.1 * lamp.level;
+    }
+  }
+
+  render(): void {
+    this.graphics.render();
+  }
+}
+
+/** A ring on the ground: where a leap will land. */
+function createAimMarker(): THREE.Group {
+  const group = new THREE.Group();
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.066, 0.084, 48), material);
+  ring.rotation.x = -Math.PI / 2;
+  group.add(ring);
+  // Four ticks, so that it reads as a target and can be seen to turn.
+  for (let index = 0; index < 4; index += 1) {
+    const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.016, 0.034), material);
+    const angle = (index / 4) * Math.PI * 2;
+    tick.rotation.x = -Math.PI / 2;
+    tick.rotation.z = -angle;
+    tick.position.set(Math.sin(angle) * 0.105, 0, Math.cos(angle) * 0.105);
+    group.add(tick);
+  }
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.011, 20), material);
+  dot.rotation.x = -Math.PI / 2;
+  group.add(dot);
+  group.traverse((object) => {
+    object.userData.noAO = true;
+    object.renderOrder = 5;
+  });
+  return group;
+}
