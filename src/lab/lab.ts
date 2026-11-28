@@ -168,6 +168,10 @@ function drive(time: number): void {
   if (!cat) return;
   const locomotion = cat.locomotion;
   locomotion.crouch = number("crouch", 0);
+  const poseAt = number("poseAt", 0.3);
+  locomotion.sit = time >= poseAt ? Math.min(1, locomotion.sit + STEP * 3) * number("sit", 0) : 0;
+  locomotion.lie = time >= poseAt ? Math.min(1, locomotion.lie + STEP * 3) * number("lie", 0) : 0;
+  locomotion.rearUp = time >= poseAt ? number("rear", 0) : 0;
   cat.mood.alert = number("alert", 0.5);
   cat.mood.annoyed = number("annoyed", 0);
   cat.mood.smug = number("smug", 0);

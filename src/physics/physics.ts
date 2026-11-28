@@ -1,0 +1,313 @@
+import RAPIER from "@dimforge/rapier3d-compat";
+import * as THREE from "three";
+import type { CatEnvironment, GroundSample } from "../cat/environment";
+
+/**
+ * The physical world.
+ *
+ * Rapier owns everything that can be knocked over. The cat and the human are
+ * kinematic: their motion comes from their own rigs, and Rapier is asked
+ * questions about the world (where is the ground, can a body pass here) and
+ * told where their bodies are so that they shove props about honestly.
+ */
+
+/** Collision layers. */
+export const LAYER = {
+  /** Solid and walkable: floors, furniture tops. */
+  GROUND: 0x0001,
+  /** Solid but nothing stands on it: lamp shades, plants, chair backs. */
+  OBSTACLE: 0x0002,
+  /** Anything that can be knocked about. */
+  PROP: 0x0004,
+  /** The cat's body. */
+  CAT: 0x0008,
+  /** The human's body. */
+  HUMAN: 0x0010,
+  /** Shards and crumbs: collide with the house and each other, ignored by characters. */
+  DEBRIS: 0x0020,
+} as const;
+
+export function interaction(membership: number, filter: number): number {
+  return ((membership & 0xffff) << 16) | (filter & 0xffff);
+}
+
+const SOLID = LAYER.GROUND | LAYER.OBSTACLE;
+const GROUPS = {
+  ground: interaction(LAYER.GROUND, LAYER.PROP | LAYER.DEBRIS | LAYER.CAT | LAYER.HUMAN),
+  obstacle: interaction(LAYER.OBSTACLE, LAYER.PROP | LAYER.DEBRIS | LAYER.CAT | LAYER.HUMAN),
+  prop: interaction(LAYER.PROP, SOLID | LAYER.PROP | LAYER.CAT | LAYER.HUMAN | LAYER.DEBRIS),
+  debris: interaction(LAYER.DEBRIS, SOLID | LAYER.PROP | LAYER.DEBRIS),
+  cat: interaction(LAYER.CAT, LAYER.PROP),
+  human: interaction(LAYER.HUMAN, LAYER.PROP),
+  /** Queries: what holds a paw up. */
+  queryGround: interaction(0xffff, LAYER.GROUND),
+  /** Queries: what stops a cat's body. */
+  queryBody: interaction(0xffff, SOLID | LAYER.HUMAN),
+  /** Queries: what stops a camera or a line of sight. */
+  querySolid: interaction(0xffff, SOLID),
+} as const;
+
+export type BodyLayer = "ground" | "obstacle" | "prop" | "debris" | "cat" | "human";
+
+export interface DynamicOptions {
+  readonly position: THREE.Vector3;
+  readonly rotation?: THREE.Quaternion;
+  readonly mass: number;
+  readonly friction?: number;
+  readonly restitution?: number;
+  readonly linearDamping?: number;
+  readonly angularDamping?: number;
+  readonly layer?: "prop" | "debris";
+  /** Small fast things need continuous collision or they tunnel through table tops. */
+  readonly ccd?: boolean;
+  readonly asleep?: boolean;
+}
+
+export type ShapeSpec =
+  | { readonly type: "box"; readonly half: readonly [number, number, number]; readonly offset?: readonly [number, number, number] }
+  | { readonly type: "cylinder"; readonly halfHeight: number; readonly radius: number; readonly offset?: readonly [number, number, number] }
+  | { readonly type: "ball"; readonly radius: number; readonly offset?: readonly [number, number, number] }
+  | { readonly type: "capsule"; readonly halfHeight: number; readonly radius: number; readonly offset?: readonly [number, number, number] };
+
+const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
+const DOWN = { x: 0, y: -1, z: 0 };
+
+let ready: Promise<void> | null = null;
+
+export class Physics {
+  /** Loads the physics engine. Safe to call more than once. */
+  static async create(): Promise<Physics> {
+    ready ??= RAPIER.init();
+    await ready;
+    return new Physics();
+  }
+
+  readonly world: RAPIER.World;
+  readonly environment: PhysicsEnvironment;
+  private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+
+  private constructor() {
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    this.world.timestep = 1 / 60;
+    this.environment = new PhysicsEnvironment(this);
+  }
+
+  step(dt: number): void {
+    this.world.timestep = dt;
+    this.world.step();
+  }
+
+  /**
+   * Makes newly added colliders visible to queries. Rapier only refreshes its
+   * query structures when it steps, so call this after building the world and
+   * before asking it anything.
+   */
+  refresh(): void {
+    this.world.timestep = 1e-5;
+    this.world.step();
+  }
+
+  // ---- building ---------------------------------------------------------------------
+
+  private shape(spec: ShapeSpec): RAPIER.ColliderDesc {
+    let desc: RAPIER.ColliderDesc;
+    switch (spec.type) {
+      case "box":
+        desc = RAPIER.ColliderDesc.cuboid(spec.half[0], spec.half[1], spec.half[2]);
+        break;
+      case "cylinder":
+        desc = RAPIER.ColliderDesc.cylinder(spec.halfHeight, spec.radius);
+        break;
+      case "ball":
+        desc = RAPIER.ColliderDesc.ball(spec.radius);
+        break;
+      default:
+        desc = RAPIER.ColliderDesc.capsule(spec.halfHeight, spec.radius);
+        break;
+    }
+    if (spec.offset) desc.setTranslation(spec.offset[0], spec.offset[1], spec.offset[2]);
+    return desc;
+  }
+
+  /** A piece of the house or the furniture. `yaw` turns it about the vertical. */
+  addStatic(spec: ShapeSpec, position: THREE.Vector3, yaw = 0, layer: "ground" | "obstacle" = "ground"): RAPIER.Collider {
+    const desc = this.shape({ ...spec, offset: undefined })
+      .setTranslation(position.x, position.y, position.z)
+      .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
+      .setCollisionGroups(GROUPS[layer])
+      .setFriction(0.8)
+      .setRestitution(0.05);
+    return this.world.createCollider(desc);
+  }
+
+  /** Something that can be knocked over. Shapes are relative to the body's origin. */
+  addDynamic(shapes: readonly ShapeSpec[], options: DynamicOptions): RAPIER.RigidBody {
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(options.position.x, options.position.y, options.position.z)
+      .setLinearDamping(options.linearDamping ?? 0.05)
+      .setAngularDamping(options.angularDamping ?? 0.3)
+      .setCanSleep(true)
+      .setCcdEnabled(options.ccd ?? false);
+    if (options.rotation) bodyDesc.setRotation(options.rotation);
+    const body = this.world.createRigidBody(bodyDesc);
+    const each = options.mass / shapes.length;
+    for (const spec of shapes) {
+      const desc = this.shape(spec)
+        .setMass(each)
+        .setFriction(options.friction ?? 0.6)
+        .setRestitution(options.restitution ?? 0.15)
+        .setCollisionGroups(GROUPS[options.layer ?? "prop"]);
+      this.world.createCollider(desc, body);
+    }
+    if (options.asleep ?? true) body.sleep();
+    return body;
+  }
+
+  /** A body moved by the game that pushes props out of its way. */
+  addKinematic(spec: ShapeSpec, layer: "cat" | "human"): RAPIER.RigidBody {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+    this.world.createCollider(this.shape(spec).setCollisionGroups(GROUPS[layer]).setFriction(0.5), body);
+    return body;
+  }
+
+  remove(body: RAPIER.RigidBody): void {
+    this.world.removeRigidBody(body);
+  }
+
+  setLayer(body: RAPIER.RigidBody, layer: BodyLayer | "none"): void {
+    const groups = layer === "none" ? interaction(0, 0) : GROUPS[layer];
+    for (let index = 0; index < body.numColliders(); index += 1) body.collider(index).setCollisionGroups(groups);
+  }
+
+  // ---- questions --------------------------------------------------------------------
+
+  /**
+   * Casts a ray and returns the distance to the first solid thing, or
+   * `maxDistance` if there is nothing in the way. `what` picks the layers.
+   */
+  raycast(origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number, what: "ground" | "solid" | "body" = "solid"): number {
+    const ray = this.ray;
+    ray.origin.x = origin.x;
+    ray.origin.y = origin.y;
+    ray.origin.z = origin.z;
+    ray.dir.x = direction.x;
+    ray.dir.y = direction.y;
+    ray.dir.z = direction.z;
+    const groups = what === "ground" ? GROUPS.queryGround : what === "body" ? GROUPS.queryBody : GROUPS.querySolid;
+    const hit = this.world.castRay(ray, maxDistance, true, undefined, groups);
+    return hit ? hit.timeOfImpact : maxDistance;
+  }
+
+  /** Highest walkable surface under (x, z) between maxY and minY; false if none (or the column starts inside something). */
+  groundBelow(x: number, z: number, maxY: number, minY: number, out: GroundSample): boolean {
+    const ray = this.ray;
+    ray.origin.x = x;
+    ray.origin.y = maxY;
+    ray.origin.z = z;
+    ray.dir.x = DOWN.x;
+    ray.dir.y = DOWN.y;
+    ray.dir.z = DOWN.z;
+    const hit = this.world.castRayAndGetNormal(ray, maxY - minY, true, undefined, GROUPS.queryGround);
+    if (!hit || hit.timeOfImpact <= 1e-6) return false;
+    // Only tops count: the side of something steep is not ground.
+    if (hit.normal.y < 0.6) return false;
+    out.y = maxY - hit.timeOfImpact;
+    out.normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
+    return true;
+  }
+
+  /**
+   * Sweeps a ball from `from` towards `to`; returns how far it gets as a
+   * fraction of the way, and (optionally) the surface normal where it stopped.
+   */
+  sweepBall(from: THREE.Vector3, to: THREE.Vector3, radius: number, what: "solid" | "body", normalOut?: THREE.Vector3): number {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const length = Math.hypot(dx, dy, dz);
+    if (length < 1e-7) return 1;
+    const ball = this.ball(radius);
+    const hit = this.world.castShape(
+      from,
+      IDENTITY,
+      { x: dx / length, y: dy / length, z: dz / length },
+      ball,
+      0,
+      length,
+      false,
+      undefined,
+      what === "body" ? GROUPS.queryBody : GROUPS.querySolid,
+    );
+    if (!hit) return 1;
+    // normal2 is the ball's own outward normal at the contact; the surface faces the other way.
+    normalOut?.set(-hit.normal2.x, -hit.normal2.y, -hit.normal2.z);
+    return Math.min(1, Math.max(0, hit.time_of_impact / length));
+  }
+
+  private readonly balls = new Map<number, RAPIER.Ball>();
+
+  private ball(radius: number): RAPIER.Ball {
+    const key = Math.round(radius * 10000);
+    let ball = this.balls.get(key);
+    if (!ball) {
+      ball = new RAPIER.Ball(radius);
+      this.balls.set(key, ball);
+    }
+    return ball;
+  }
+}
+
+const from = new THREE.Vector3();
+const to = new THREE.Vector3();
+const normal = new THREE.Vector3();
+const remaining = new THREE.Vector3();
+
+/** Answers the cat's questions about the world from the physics scene. */
+export class PhysicsEnvironment implements CatEnvironment {
+  /** A body can walk straight onto ledges up to this far above its feet. */
+  stepHeight = 0.13;
+
+  constructor(private readonly physics: Physics) {}
+
+  sampleGround(x: number, z: number, maxY: number, minY: number, out: GroundSample): boolean {
+    return this.physics.groundBelow(x, z, maxY, minY, out);
+  }
+
+  slide(position: THREE.Vector3, radius: number, move: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    // The ball rides just above anything low enough to be stepped onto.
+    const height = position.y + this.stepHeight + radius;
+    from.set(position.x, height, position.z);
+    remaining.set(move.x, 0, move.z);
+    const skin = 0.004;
+    for (let pass = 0; pass < 3; pass += 1) {
+      const length = Math.hypot(remaining.x, remaining.z);
+      if (length < 1e-6) break;
+      to.set(from.x + remaining.x, height, from.z + remaining.z);
+      const fraction = this.physics.sweepBall(from, to, radius, "body", normal);
+      if (fraction >= 1) {
+        from.copy(to);
+        break;
+      }
+      const travel = Math.max(0, fraction * length - skin);
+      from.x += (remaining.x / length) * travel;
+      from.z += (remaining.z / length) * travel;
+      // Carry on along the wall with whatever part of the move does not lead into it.
+      const left = length - travel;
+      remaining.multiplyScalar(left / length);
+      normal.y = 0;
+      const flat = normal.length();
+      if (flat < 1e-4) break;
+      normal.multiplyScalar(1 / flat);
+      const into = remaining.x * normal.x + remaining.z * normal.z;
+      if (into < 0) {
+        remaining.x -= normal.x * into;
+        remaining.z -= normal.z * into;
+      }
+    }
+    return out.set(from.x - position.x, 0, from.z - position.z);
+  }
+
+  sweep(start: THREE.Vector3, end: THREE.Vector3, radius: number): number {
+    return this.physics.sweepBall(start, end, radius, "body");
+  }
+}
