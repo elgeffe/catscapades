@@ -16,7 +16,8 @@ npm run dev        # then open the address Vite prints
 
 - **A cat built from anatomy.** A skeleton, two dozen muscles, nine fat pads
   and the skin that follows from them, with shell fur, seven coats and a
-  slider from lean to round.
+  slider from lean to round. Its mouth shuts to a furred crease and opens on
+  gums, a tongue and teeth.
 - **Movement that is solved, not played back.** Paws are planted on the real
   floor, the spine bends into turns, the hips follow the shoulders, and the
   rump and belly carry on moving after the rest of the cat has stopped.
@@ -71,7 +72,9 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 1. **Anatomy** (`src/cat/anatomy.ts`). Joints at real feline proportions, then
    the masses that hang on them: rib cage, shoulder blades, the long thigh
    muscles, the belly pouch, rump fat. Each mass is a signed-distance shape
-   that knows which bone, muscle or fat pad owns it.
+   that knows which bone, muscle or fat pad owns it. The mouth is grown ajar,
+   with the upper lip carved to fit the jaw that shuts into it, and the rig
+   holds it closed.
 2. **Skin** (`src/creature/`). The smooth union of those shapes is skinned with
    Surface Nets into one watertight mesh. Every vertex asks which masses it is
    the surface of and inherits their bone weights, fur length, groom direction
@@ -106,8 +109,8 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 | `src/game/tasks.ts` | The to-do list. It only watches the simulation |
 | `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard and gamepad, saved settings |
 | `src/game/script.ts` | Scripted input for tests and screenshots |
-| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, tail, eyes, ears, whiskers |
-| `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue |
+| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, tail, eyes, ears, whiskers, teeth |
+| `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
 | `src/human/` | The person: generated body, rig, way-finding and the brain |
 | `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic |
@@ -123,9 +126,10 @@ The game and the lab both take their set-up from the address, and both set
 `scripts/shot.mjs` waits for.
 
 ```bash
-# The cat from four sides, then in clay, then a trot as six successive moments
+# The cat from four sides, then in clay, then yawning, then a trot as six successive moments
 npm run shot -- "lab.html?views=side,quarter,front,face" cat.png
 npm run shot -- "lab.html?views=side,quarter&mat=clay" clay.png
+npm run shot -- "lab.html?views=face&jaw=1" yawn.png
 npm run shot -- "lab.html?scene=walk&speed=1.9&t=2&strip=6&interval=0.06" trot.png
 
 # One frame of the game: start by the sofa, scratch it for five seconds, look from the side
@@ -139,9 +143,10 @@ and the little language `drive=` speaks is described in `src/game/script.ts`.
 
 `npm test` plays the game without a renderer: the rig returns the rest pose for
 the rest goals, paws do not slide in stance, the belly swings when the cat
-brakes and then settles, the jump planner reaches the worktop but not the top
-of the wardrobe, the human makes coffee, comes running, shoos, tidies and
-feeds, and a scripted cat gets through every item on the to-do list.
+brakes and then settles, the mouth shuts with neither lining nor a tooth left
+showing, the jump planner reaches the worktop but not the top of the wardrobe,
+the human makes coffee, comes running, shoos, tidies and feeds, and a scripted
+cat gets through every item on the to-do list.
 
 ## Known limitations
 

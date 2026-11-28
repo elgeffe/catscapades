@@ -152,6 +152,8 @@ if (material === "clay") {
   const clay = new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.75 });
   installCreatureShader(clay, model.fur.uniforms, false);
   model.skinMesh.material = clay;
+  // The gum on the teeth is skin as well.
+  model.teeth.setGumMaterial(new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.75 }));
   const wanted = (params.get("weights") ?? "").split(",").filter((name) => name !== "");
   if (wanted.length > 0) {
     // Paint each vertex by how much of it the named bones own: cold for none, hot for all.

@@ -352,12 +352,13 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
           inside.copy(gum);
           // The tongue is measured out from the hinge, so that it lies the same
           // way in the jaw however far the jaw was open when the skin was grown.
+          // Its tip stops short of the front teeth.
           const along = Math.hypot(y - landmarks.jawHinge[1], z - landmarks.jawHinge[2]) * unit;
-          const tip = clamp01((along - 4.7) / 1.25);
+          const tip = clamp01((along - 4.1) / 1.2);
           const half = 0.8 * Math.sqrt(1 - tip * tip);
           const onTongue = mouth.jaw * smoothstep(0.2, 0.75, ny) * smoothstep(half, half - 0.2, Math.abs(hx));
           inside.lerp(tongue, onTongue);
-          inside.multiplyScalar(1 - 0.22 * onTongue * smoothstep(0.14, 0.03, Math.abs(hx)) * smoothstep(5.6, 5.0, along));
+          inside.multiplyScalar(1 - 0.22 * onTongue * smoothstep(0.14, 0.03, Math.abs(hx)) * smoothstep(5.0, 4.4, along));
           inside.lerp(throat, smoothstep(3.6, 2.2, hz) * 0.9);
           color.lerp(inside, deep);
         }
