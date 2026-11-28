@@ -12,9 +12,10 @@ be added. The README has the map of the source tree.
 - `src/game/simulation.ts` is the game without the picture. It must keep
   running under vitest with no renderer and no DOM. Anything that decides what
   happens belongs here or below it.
-- `src/game/game.ts`, `src/ui/`, `src/audio/` and `src/game/graphics.ts` only
-  present what the simulation reports. They listen to its events; they do not
-  reach into Rapier and they do not change the rules.
+- `src/game/game.ts`, `src/game/fly-view.ts`, `src/ui/`, `src/audio/` and
+  `src/game/graphics.ts` only present what the simulation reports. They
+  listen to its events; they do not reach into Rapier and they do not change
+  the rules.
 - `src/world/level.ts` is the only file that knows where things are. Furniture
   makes its collider in the same call that makes its mesh, so the two cannot
   drift apart.

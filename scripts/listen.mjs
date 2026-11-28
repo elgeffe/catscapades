@@ -7,12 +7,15 @@
  *   node scripts/listen.mjs meow:1
  *   node scripts/listen.mjs leisure:yawn 3
  *   node scripts/listen.mjs purr 5
+ *   node scripts/listen.mjs buzz:3 4
  *
  * A sound is the name of one of the simulation's events (see `listener` in
- * src/audio/audio.ts) and what it is called with, after a colon. `purr` is
- * the odd one out: it is held on, and breathed through as a resting cat
- * breathes. Events that are handed a prop (impact, shatter) are not catered
- * for. The source is a metre in front of the listener.
+ * src/audio/audio.ts) and what it is called with, after a colon. `purr` and
+ * `buzz` are the odd ones out: they are held on. The purr is breathed
+ * through as a resting cat breathes; the buzz is a fly hanging in the air
+ * as many metres off as it is given (one, if it is given none). Events that
+ * are handed a prop (impact, shatter) are not catered for. The source of
+ * everything else is a metre in front of the listener.
  *
  * This says whether a sound is there, how long it lasts, how it compares
  * with the others and roughly what pitch it is. It does not say whether it
@@ -72,7 +75,8 @@ const heard = await page.evaluate(async ({ name, args, seconds }) => {
   output.connect(meter);
   const here = { x: 0, y: 0, z: -1 };
   const events = audio.listener({ cat: () => here, human: () => here });
-  if (name !== "purr" && typeof events[name] !== "function") return { error: `no such sound: ${name}. Known: purr, ${Object.keys(events).join(", ")}` };
+  const held = name === "purr" || name === "buzz";
+  if (!held && typeof events[name] !== "function") return { error: `no such sound: ${name}. Known: purr, buzz, ${Object.keys(events).join(", ")}` };
 
   const wave = new Float32Array(meter.fftSize);
   const spectrum = new Float32Array(meter.frequencyBinCount);
@@ -82,7 +86,7 @@ const heard = await page.evaluate(async ({ name, args, seconds }) => {
   };
   const rows = [];
   const started = context.currentTime;
-  if (name !== "purr") events[name](...args);
+  if (!held) events[name](...args);
   await new Promise((resolve) => {
     const timer = setInterval(() => {
       const time = context.currentTime - started;
@@ -92,6 +96,8 @@ const heard = await page.evaluate(async ({ name, args, seconds }) => {
         const filled = phase < 0.36 ? smooth(0, 0.36, phase) : 1 - smooth(0.36, 0.8, phase);
         audio.setPurr(typeof args[0] === "number" ? args[0] : 0.85, 0.5 * (filled - 0.35));
       }
+      // Weaving a little about a spot straight ahead, at the pace it flies.
+      if (name === "buzz") audio.setBuzz({ x: Math.sin(time * 3) * 0.2, y: 0, z: -(typeof args[0] === "number" ? args[0] : 1) }, 1.5);
       meter.getFloatTimeDomainData(wave);
       meter.getFloatFrequencyData(spectrum);
       let squares = 0;

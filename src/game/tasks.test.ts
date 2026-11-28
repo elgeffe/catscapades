@@ -39,7 +39,7 @@ function play({ sim, tasks }: Day, at: readonly [number, number, number, number]
 describe("the to-do list", () => {
   it("starts with everything to do and the last task out of sight", async () => {
     const { tasks } = await day();
-    expect(tasks.tally).toEqual({ done: 0, total: 13 });
+    expect(tasks.tally).toEqual({ done: 0, total: 14 });
     expect(tasks.get("nap").hidden).toBe(true);
     expect(tasks.finished).toBe(false);
   });
@@ -61,6 +61,14 @@ describe("the to-do list", () => {
     const today = await day();
     play(today, [0.85, 0, -2.3, 180], "idle:0.3,s+jump:0.6,idle:1.5,s+jump:0.6,idle:1.5,e+jump:0.8,idle:2.5,swipe:0.6,swipe:0.6,idle:2");
     expect(today.tasks.get("vase").done).toBe(true);
+  });
+
+  it("catches the fly it has sprung on", async () => {
+    const today = await day();
+    // Out on the open floor, a metre in front of the cat's nose.
+    today.sim.fly?.perchAt(new THREE.Vector3(0.6, 0.004, 0.6), 30);
+    play(today, [0.6, 0, -0.4, 0], "idle:0.3,jump:0.9,idle:2.5");
+    expect(today.tasks.get("fly").done).toBe(true);
   });
 
   it("tips the bin with a paw", async () => {
@@ -103,6 +111,10 @@ describe("the to-do list", () => {
     expect(ticked).toContain("sofa");
     play(today, [0.85, 0, -2.3, 180], "idle:0.3,s+jump:0.6,idle:1.5,s+jump:0.6,idle:1.5,e+jump:0.8,idle:2.5,swipe:0.6,swipe:0.6,idle:2");
     expect(ticked).toContain("vase");
+    // The fly, come down on the floor in the middle of the room.
+    sim.fly?.perchAt(new THREE.Vector3(0.6, 0.004, 0.6), 30);
+    play(today, [0.6, 0, -0.4, 0], "idle:0.3,jump:0.9,idle:2.5");
+    expect(ticked).toContain("fly");
     // What the human makes of it all.
     sim.humanMoment("alarm");
     sim.humanMoment("trip");
@@ -111,7 +123,7 @@ describe("the to-do list", () => {
 
     // Two to go, and the nap is on the list already; it cannot be had before it is.
     expect(tasks.get("nap").hidden).toBe(false);
-    expect(tasks.tally.total).toBe(14);
+    expect(tasks.tally.total).toBe(15);
     play(today, [-0.55, 0.05, -2.7, 30], "idle:0.3,sit:1.5,sit:4.5");
     expect(tasks.get("nap").done).toBe(true);
     expect(finished).toBe(true);

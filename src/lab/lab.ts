@@ -9,6 +9,7 @@ import { CatJump, createJumpTarget } from "../cat/jump";
 import { CatRig } from "../cat/rig";
 import { clamp01 } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
+import { Script } from "../game/script";
 import { HumanBody, type Gesture } from "../human/human-body";
 import { HumanModel, type Expression } from "../human/human-model";
 
@@ -25,6 +26,10 @@ import { HumanModel, type Expression } from "../human/human-model";
  *   lab.html?scene=steps&speed=0.7&t=1.6&strip=6
  *   lab.html?scene=idle&t=12&strip=8&interval=0.8                                  the cat left to itself
  *   lab.html?scene=idle&posture=sit&do=wash&doAt=1.5&t=1.5&strip=12&interval=0.4   one thing it does then: yawn, wash or stretch
+ *   lab.html?scene=play&drive=idle:0.5,jump:1.4&t=0.6&strip=8&interval=0.1&views=rump   the cat as the game runs it, played by a script (game/script.ts)
+ *   lab.html?scene=play&box=-0.5,0,0.6,0.5,0.4,1.4&drive=idle:0.4,jump:1,idle:1    with something to jump onto: min x,y,z then max x,y,z, as often as wanted
+ *   lab.html?scene=play&drive=idle:0.5,jump:3&t=2&strip=8&interval=0.035&views=rump&mat=clay&loose=0   the same with the flesh frozen to the bones
+ *   lab.html?scene=play&prey=0,0.005,0.95&drive=idle:0.5,jump:1.6,idle:2&t=2&strip=10&interval=0.07    something on the floor to spring on: x,y,z
  *
  *   lab.html?scene=human&views=hquarter&speed=1.15&t=1&strip=8&interval=0.1
  *   lab.html?scene=human&views=hfront,hside,hface&gesture=hips&expr=cross
@@ -125,6 +130,11 @@ if (sceneName === "jump") {
   if (second > 0) addBox(-0.5, 0, number("d2", 1.6), 0.5, second, number("d2", 1.6) + number("depth2", 0.8));
 }
 
+for (const box of params.getAll("box")) {
+  const [minX, minY, minZ, maxX, maxY, maxZ] = box.split(",").map(Number);
+  if ([minX, minY, minZ, maxX, maxY, maxZ].every((value) => Number.isFinite(value))) addBox(minX!, minY!, minZ!, maxX!, maxY!, maxZ!);
+}
+
 // ---- human ---------------------------------------------------------------------
 const humanModel = sceneName === "human" ? new HumanModel() : null;
 const human = humanModel ? new HumanBody(humanModel) : null;
@@ -208,9 +218,32 @@ if (sceneName === "model") {
   rig.solve();
 }
 window.__cat = cat ?? undefined;
+// How loose the flesh is on the bones: 0 freezes it to them, to see what it adds.
+if (cat && params.has("loose")) cat.flesh.looseness = number("loose", 1);
 const jump = cat ? new CatJump(cat) : null;
 // The cat as the game runs it, left to itself or made to do one of the things it does then.
-const controller = cat && sceneName === "idle" ? new CatController(cat) : null;
+const controller = cat && (sceneName === "idle" || sceneName === "play") ? new CatController(cat) : null;
+const script = controller && params.has("drive") ? new Script(params.get("drive") ?? "") : null;
+// Something for it to hunt: a speck that sits where it is put.
+if (controller && params.has("prey")) {
+  const [x, y, z] = (params.get("prey") ?? "").split(",").map(Number);
+  if (x !== undefined && y !== undefined && z !== undefined && [x, y, z].every((value) => Number.isFinite(value))) {
+    const prey = new THREE.Vector3(x, y, z);
+    controller.prey = prey;
+    const speck = new THREE.Mesh(new THREE.SphereGeometry(0.007, 12, 8), new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.4 }));
+    speck.position.copy(prey);
+    scene.add(speck);
+    // Caught, it is gone.
+    controller.senses.onPounce = (paws) => {
+      const caught = Math.hypot(paws.x - prey.x, paws.z - prey.z) < 0.12;
+      if (caught) {
+        speck.visible = false;
+        controller.prey = null;
+      }
+      return caught;
+    };
+  }
+}
 const command = createCommand();
 const wantedPosture = params.get("posture");
 const wantedAct = params.get("do");
@@ -299,7 +332,8 @@ function simulate(seconds: number): void {
         actDone = true;
         controller.leisure.begin(wantedAct);
       }
-      controller.update(STEP, command);
+      const locomotion = cat.locomotion;
+      controller.update(STEP, script ? script.advance(STEP, { x: locomotion.chest.x, z: locomotion.chest.z, yaw: locomotion.yaw }) : command);
     } else {
       drive(clock);
       cat.update(STEP, () => jump?.update(STEP));

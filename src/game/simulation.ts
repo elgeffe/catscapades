@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { LegId } from "../cat/anatomy";
 import { Cat } from "../cat/cat";
 import type { CatModel } from "../cat/cat-model";
-import { CatController, type CatCommand, type Posture } from "../cat/controller";
+import { CatController, SWIPE_REACH, type CatCommand, type Posture } from "../cat/controller";
 import type { GroundSample } from "../cat/environment";
 import type { Foot } from "../cat/locomotion";
 import { clamp } from "../core/math";
@@ -10,8 +10,10 @@ import { Human, type HumanMoment, type HumanMood, type HumanWorld } from "../hum
 import type { HumanModel } from "../human/human-model";
 import { Physics } from "../physics/physics";
 import { buildLevel, type Level } from "../world/level";
+import type { PropKind } from "../world/prop-catalogue";
 import { Props, type Prop } from "../world/props";
 import { CatBody } from "./cat-body";
+import { Fly, type FlyThreat } from "./fly";
 
 /**
  * The game without the picture: the flat, everything loose in it, the cat
@@ -46,6 +48,12 @@ export interface SimulationEvents {
   startle?(): void;
   /** Left alone, the cat has started on something of its own. */
   leisure?(act: "yawn" | "wash" | "stretch"): void;
+  /** The cat has sprung and come down with its forepaws at `paws`. */
+  pounce?(paws: THREE.Vector3): void;
+  /** The cat has caught the fly: under its paws, or out of the air with one. */
+  catch?(how: "pounce" | "swat"): void;
+  /** The cat's teeth are chattering at something it cannot get at. */
+  chatter?(): void;
   /** The cat has its head in a full bowl. */
   eat?(): void;
   /** The person said something. */
@@ -65,6 +73,8 @@ export interface SimulationOptions {
   readonly humanModel?: HumanModel;
   /** False leaves the flat to the cat alone. */
   readonly human?: boolean;
+  /** False leaves it without a fly. */
+  readonly fly?: boolean;
 }
 
 const va = new THREE.Vector3();
@@ -79,6 +89,16 @@ const groundSample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const EDGE_REACH = [0.1, 0.2, 0.32] as const;
 /** Ways to tip something heavy, as turns from straight away; the first with room wins. */
 const TIP_OFFSETS = [0, 0.9, -0.9, 1.8, -1.8, Math.PI] as const;
+/** The cat's own things: small, light, and worth springing on. */
+const PLAYTHINGS: ReadonlySet<PropKind> = new Set<PropKind>(["toyMouse", "yarn", "paperBall"]);
+/** How near the fly the forepaws have to come down to have it, metres. */
+const CATCH_REACH = 0.13;
+/** How near it a striking paw has to pass to knock it out of the air. */
+const SWAT_REACH = 0.075;
+/** How long a paw takes to get to where it is sent, seconds: a fly has to be led by that much. */
+const SWAT_LEAD = 0.14;
+/** How far in front of its chest a fly has the cat's paw twitching, metres. Rather further than the paw goes. */
+const SWAT_NEAR = 0.45;
 
 export class Simulation implements HumanWorld {
   static async create(options: SimulationOptions = {}): Promise<Simulation> {
@@ -99,6 +119,10 @@ export class Simulation implements HumanWorld {
   pickable: Prop | null = null;
   /** The person who lives here, unless the flat was built without one. */
   readonly human: Human | null;
+  /** The fly, unless the flat was built without one. */
+  readonly fly: Fly | null;
+  /** True while the fly is in the air close enough in front of the cat to be worth a paw. */
+  flyNear = false;
   /** How much is left in the food bowl, 0..1. */
   kibble = 0;
   time = 0;
@@ -109,6 +133,10 @@ export class Simulation implements HumanWorld {
   /** Props the cat has just dropped, and how long until it can touch them again. */
   private readonly loose = new Map<Prop, number>();
   private readonly interestPoint = new THREE.Vector3();
+  private readonly toyPoint = new THREE.Vector3();
+  private toyProp: Prop | null = null;
+  private readonly swatPoint = new THREE.Vector3();
+  private readonly threat = { position: new THREE.Vector3(), yaw: 0, speed: 0, sprung: false as boolean } satisfies FlyThreat;
   private readonly pawBones: Record<"FL" | "FR", THREE.Bone>;
 
   private constructor(readonly physics: Physics, options: SimulationOptions) {
@@ -120,6 +148,11 @@ export class Simulation implements HumanWorld {
     this.pawBones = { FL: this.cat.skeleton.bone("toesF.L"), FR: this.cat.skeleton.bone("toesF.R") };
     this.controller = new CatController(this.cat, {
       swipeTarget: (_from, _forward, out) => {
+        // A fly in reach of a paw comes before anything that will still be there afterwards.
+        if (this.flyNear) {
+          out.copy(this.swatPoint);
+          return true;
+        }
         if (!this.focus) return false;
         out.copy(this.focus.position);
         return true;
@@ -130,7 +163,12 @@ export class Simulation implements HumanWorld {
         this.emit("meow", loudness);
         this.noise(this.cat.locomotion.chest, 0.55 * loudness, "meow");
       },
-      onSwipe: (paw) => this.emit("swipe", paw),
+      onSwipe: (paw) => {
+        this.emit("swipe", paw);
+        // A paw going up is plain to anything sitting in front of it.
+        const fly = this.fly;
+        if (fly && fly.state === "perched" && fly.position.distanceToSquared(this.cat.locomotion.chest) < 0.6 * 0.6) fly.scare(this.cat.locomotion.chest);
+      },
       onTakeoff: () => this.emit("takeoff"),
       onLanding: (impact) => {
         this.emit("landing", impact);
@@ -144,6 +182,8 @@ export class Simulation implements HumanWorld {
       onPosture: (posture) => this.emit("posture", posture),
       onStartle: () => this.emit("startle"),
       onLeisure: (act) => this.emit("leisure", act),
+      onPounce: (paws) => this.pounced(paws),
+      onChatter: () => this.emit("chatter"),
     });
     this.body = new CatBody(physics, this.cat);
     this.props.listener = {
@@ -161,6 +201,7 @@ export class Simulation implements HumanWorld {
       onFall: (prop, drop) => this.emit("fall", prop, drop),
     };
     this.human = options.human === false ? null : new Human(this, options.humanModel ?? null);
+    this.fly = options.fly === false ? null : new Fly(physics, this.level.flyHaunt);
   }
 
   /** Adds someone to tell about what happens. */
@@ -179,6 +220,7 @@ export class Simulation implements HumanWorld {
   noise(position: THREE.Vector3, loudness: number, cause: NoiseCause): void {
     this.emit("noise", position, loudness, cause);
     this.human?.hear(position, loudness, cause);
+    if (this.fly && loudness > 0.3 && this.fly.position.distanceToSquared(position) < 2.5 * 2.5) this.fly.scare(position);
   }
 
   // ---- what the person can see of the world, and do to it ----------------------------------
@@ -245,12 +287,17 @@ export class Simulation implements HumanWorld {
     this.updateFocus();
     controller.interest = this.pickInterest();
     controller.reachFor = this.canEat ? this.level.bowl : this.pickable ? this.pickable.position : null;
+    controller.prey = this.fly?.about ? this.fly.position : null;
+    controller.preySitting = this.fly?.state === "perched";
+    this.flyNear = this.reachFly();
+    controller.toy = this.pickToy();
     controller.update(dt, command);
     this.updateStrike(dt);
     this.body.update(null, controller.jump.airborne);
     this.updateCarry();
-    if (controller.eating > 0) this.kibble = Math.max(0, this.kibble - dt / 3.4);
+    if (controller.eating > 0 && !this.snacking) this.kibble = Math.max(0, this.kibble - dt / 3.4);
     this.human?.update(dt);
+    this.updateFly(dt);
     this.physics.step(dt);
     this.props.update(dt);
     for (const [prop, left] of this.loose) {
@@ -334,6 +381,119 @@ export class Simulation implements HumanWorld {
     return chosen ? this.interestPoint.copy(chosen.position) : null;
   }
 
+  /** The nearest of its toys lying on the floor in front of the cat, near enough to spring on. */
+  private pickToy(): THREE.Vector3 | null {
+    const locomotion = this.cat.locomotion;
+    const chest = locomotion.chest;
+    const floor = locomotion.frontPoint.y;
+    const fx = Math.sin(locomotion.yaw);
+    const fz = Math.cos(locomotion.yaw);
+    let best: Prop | null = null;
+    let bestScore = Infinity;
+    for (const prop of this.props.all) {
+      if (prop.broken || prop.held || !PLAYTHINGS.has(prop.kind)) continue;
+      const dx = prop.position.x - chest.x;
+      const dz = prop.position.z - chest.z;
+      const flat = Math.hypot(dx, dz);
+      if (flat < 0.2 || flat > 1.7 || Math.abs(prop.position.y - floor) > 0.12) continue;
+      const along = (dx * fx + dz * fz) / flat;
+      if (along < 0.5) continue;
+      const score = flat * (2 - along);
+      if (score < bestScore) {
+        bestScore = score;
+        best = prop;
+      }
+    }
+    this.toyProp = best;
+    return best ? this.toyPoint.copy(best.position) : null;
+  }
+
+  /** What the cat would spring on if the jump button were held now: the fly, one of its toys, or nothing. */
+  pounceTarget(): Prop | "fly" | null {
+    const kind = this.controller.wouldPounce();
+    return kind === "prey" ? "fly" : kind === "toy" ? this.toyProp : null;
+  }
+
+  // ---- the fly ---------------------------------------------------------------------------------
+
+  /** True while the cat is eating something it caught, not its dinner. */
+  private snacking = false;
+
+  /**
+   * Works out where a paw sent now would meet the fly, and whether it is
+   * worth sending one. Only in the air: one that is sitting sees a paw coming.
+   */
+  private reachFly(): boolean {
+    const fly = this.fly;
+    if (!fly || fly.state !== "flying") return false;
+    const locomotion = this.cat.locomotion;
+    const chest = locomotion.chest;
+    const point = this.swatPoint.copy(fly.position).addScaledVector(fly.velocity, SWAT_LEAD);
+    const dx = point.x - chest.x;
+    const dz = point.z - chest.z;
+    const flat = Math.hypot(dx, dz);
+    const rise = point.y - locomotion.frontPoint.y;
+    if (flat > SWAT_NEAR || dx * Math.sin(locomotion.yaw) + dz * Math.cos(locomotion.yaw) < 0.05 || rise < -0.02 || rise > 0.45) return false;
+    // No stepping up to it first: the paw goes as far that way as it can from where the cat stands.
+    if (flat > SWIPE_REACH) {
+      point.x = chest.x + (dx / flat) * SWIPE_REACH;
+      point.z = chest.z + (dz / flat) * SWIPE_REACH;
+    }
+    return true;
+  }
+
+  private updateFly(dt: number): void {
+    const fly = this.fly;
+    if (!fly) return;
+    const controller = this.controller;
+    const locomotion = this.cat.locomotion;
+    if (controller.eating <= 0) this.snacking = false;
+    const threat = this.threat;
+    threat.position.copy(locomotion.chest);
+    threat.yaw = locomotion.yaw;
+    threat.speed = Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
+    threat.sprung = controller.jump.active;
+    fly.update(dt, threat);
+    // Somebody walking past is as bad as a cat.
+    const human = this.human;
+    if (human && fly.state === "perched" && fly.position.y < 1.9) {
+      const person = human.position;
+      if (Math.hypot(person.x - fly.position.x, person.z - fly.position.z) < 0.55) fly.scare(person);
+    }
+  }
+
+  /** The cat has come down with both forepaws at `paws`. Returns true if the fly was under them. */
+  private pounced(paws: THREE.Vector3): boolean {
+    this.emit("pounce", paws);
+    const locomotion = this.cat.locomotion;
+    // Anything small and loose there shoots out from under them.
+    for (const prop of this.props.all) {
+      if (prop.broken || prop.held || !PLAYTHINGS.has(prop.kind)) continue;
+      const dx = prop.position.x - paws.x;
+      const dz = prop.position.z - paws.z;
+      const flat = Math.hypot(dx, dz);
+      if (flat > prop.spec.radius + 0.07 || Math.abs(prop.position.y - paws.y) > 0.16) continue;
+      // Onwards, and out to whichever side of the paws it was already on.
+      const direction = vc.set(Math.sin(locomotion.yaw), 0, Math.cos(locomotion.yaw));
+      if (flat > 0.006) {
+        direction.x += (dx / flat) * 0.9;
+        direction.z += (dz / flat) * 0.9;
+      }
+      direction.normalize().multiplyScalar(prop.spec.mass * 2.1);
+      direction.y = prop.spec.mass * 1.1;
+      this.props.strike(prop, direction, vb.copy(prop.position));
+      this.emit("bat", prop, "FL");
+    }
+    const fly = this.fly;
+    if (!fly?.about) return false;
+    const rise = fly.position.y - paws.y;
+    if (Math.hypot(fly.position.x - paws.x, fly.position.z - paws.z) > CATCH_REACH || rise < -0.05 || rise > 0.2) return false;
+    fly.catch();
+    this.snacking = true;
+    this.emit("catch", "pounce");
+    return true;
+  }
+
   // ---- paws and teeth ------------------------------------------------------------------------
 
   private updateStrike(dt: number): void {
@@ -353,6 +513,13 @@ export class Simulation implements HumanWorld {
     const velocity = vb.subVectors(position, this.pawPrevious).multiplyScalar(1 / Math.max(dt, 1e-4));
     this.pawPrevious.copy(position);
     const locomotion = this.cat.locomotion;
+    const fly = this.fly;
+    if (fly?.about && fly.position.distanceToSquared(position) < SWAT_REACH * SWAT_REACH) {
+      // Knocked down, and that is the end of it.
+      fly.catch();
+      fly.velocity.set(velocity.x * 0.25, 0, velocity.z * 0.25);
+      this.emit("catch", "swat");
+    }
     for (const prop of this.props.all) {
       if (prop.broken || prop.held || this.batted.has(prop)) continue;
       const radius = prop.spec.radius;

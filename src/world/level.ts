@@ -80,6 +80,8 @@ export interface Level {
   /** Things worth sharpening claws on. */
   readonly scratchPosts: readonly THREE.Vector3[];
   readonly bowl: THREE.Vector3;
+  /** Where flies get in, and hang about when there is nobody to bother: by the big window. */
+  readonly flyHaunt: THREE.Vector3;
 }
 
 export type ZoneName = "fridgeTop" | "catBed" | "laptop" | "pillow" | "kitchenTops" | "diningTable" | "desk" | "sofa" | "cupboardTop";
@@ -388,5 +390,6 @@ export function buildLevel(physics: Physics, visual = true): Level {
     bounds: zone(-4.07, 0, -3.67, 6.27, WALL_HEIGHT, 4.47),
     scratchPosts: [post, new THREE.Vector3(-2.98, 0.3, -2.45)],
     bowl: bowlPlace.food,
+    flyHaunt: new THREE.Vector3(-1.5, 1.25, -2.85),
   };
 }

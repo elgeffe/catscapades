@@ -9,6 +9,7 @@ import type { DayStats, Prompt } from "../ui/hud";
 import { propName } from "../world/names";
 import type { Prop } from "../world/props";
 import { FollowCamera } from "./camera";
+import { FlyView } from "./fly-view";
 import { Graphics, type Quality } from "./graphics";
 import type { InputState } from "./input";
 import { Simulation } from "./simulation";
@@ -63,9 +64,14 @@ export class Game {
   readonly stats = { knocked: 0, broken: 0, shooed: 0, meows: 0 };
   private readonly aimMarker: THREE.Group;
   private aimShown = 0;
+  /** 0..1 as the marker closes in on something to pounce on. */
+  private aimTight = 0;
   private readonly lampLights: { prop: Prop; light: THREE.PointLight; bulb: THREE.Object3D; level: number }[] = [];
 
   private readonly kibble: THREE.Mesh;
+  private readonly flyView: FlyView | null;
+  /** True once the cat has got its mouth to the fly it caught. */
+  private flyEaten = false;
 
   private constructor(canvas: HTMLCanvasElement, readonly simulation: Simulation, readonly model: CatModel, readonly humanModel: HumanModel, quality: Quality) {
     const graphics = new Graphics(canvas, quality);
@@ -100,6 +106,9 @@ export class Game {
     this.kibble.position.y -= 0.03;
     this.kibble.visible = false;
     scene.add(this.kibble);
+
+    this.flyView = simulation.fly ? new FlyView() : null;
+    if (this.flyView) scene.add(this.flyView.group, this.flyView.haze);
 
     this.aimMarker = createAimMarker();
     this.aimMarker.visible = false;
@@ -184,13 +193,25 @@ export class Game {
     const marker = this.aimMarker;
     marker.visible = this.aimShown > 0.02;
     if (aiming) {
-      marker.position.copy(controller.aim.point);
+      // A pounce is marked where the paws come down, on the thing itself; a leap where the cat ends up.
+      const quarry = controller.quarry;
+      if (quarry) marker.position.set(quarry.x, controller.aim.point.y, quarry.z);
+      else marker.position.copy(controller.aim.point);
       marker.position.y += 0.006;
+      this.aimTight = damp(this.aimTight, quarry ? 1 : 0, 14, dt);
     }
     if (marker.visible) {
       const pulse = 1 + Math.sin(this.time * 9) * 0.05 + controller.power * 0.25;
-      marker.scale.setScalar(this.aimShown * pulse);
-      marker.rotation.y = this.time * 0.9;
+      marker.scale.setScalar(this.aimShown * pulse * (1 - 0.35 * this.aimTight));
+      marker.rotation.y = this.time * (0.9 + 2.2 * this.aimTight);
+    }
+
+    const fly = simulation.fly;
+    if (fly && this.flyView) {
+      // Under the paws until the head comes down for it, and then it is gone.
+      if (fly.state !== "caught") this.flyEaten = false;
+      else if (controller.eating > 0 && controller.eating < 0.6) this.flyEaten = true;
+      this.flyView.update(fly, this.flyEaten, dt, this.graphics.camera.quaternion);
     }
 
     const kibble = simulation.kibble;
@@ -224,14 +245,17 @@ export class Game {
     const controller = simulation.controller;
     if (controller.jump.active || controller.spooked > 0) return out;
     if (controller.aiming) {
-      out.push({ action: "jump", text: controller.aimValid ? "Let go to leap" : "Nowhere to land" });
+      out.push({ action: "jump", text: !controller.aimValid ? "Nowhere to land" : controller.quarry ? "Let go to pounce" : "Let go to leap" });
       return out;
     }
-    if (controller.eating > 0) return out;
+    if (controller.eating > 0 || controller.pinning > 0) return out;
     if (simulation.carried) out.push({ action: "grab", text: `Drop the ${propName(simulation.carried.kind)}` });
     else if (simulation.canEat) out.push({ action: "grab", text: "Eat" });
     else if (simulation.pickable) out.push({ action: "grab", text: `Pick up the ${propName(simulation.pickable.kind)}` });
-    if (simulation.focus) out.push({ action: "swipe", text: `Swat the ${propName(simulation.focus.kind)}` });
+    if (simulation.flyNear) out.push({ action: "swipe", text: "Swat the fly" });
+    else if (simulation.focus) out.push({ action: "swipe", text: `Swat the ${propName(simulation.focus.kind)}` });
+    const quarry = simulation.pounceTarget();
+    if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? "fly" : propName(quarry.kind)}` });
     return out;
   }
 

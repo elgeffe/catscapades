@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { angleDelta, clamp01, damp, lerp, smoothstep } from "../core/math";
+import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from "../core/math";
 import type { LegId } from "./anatomy";
 import type { Cat } from "./cat";
-import { CatJump, createJumpTarget, type JumpTarget } from "./jump";
+import { CatJump, copyJumpTarget, createJumpTarget, type JumpTarget } from "./jump";
 import { CatLeisure, type LeisureAct } from "./leisure";
 import type { Foot } from "./locomotion";
 
@@ -61,6 +61,13 @@ export interface CatSenses {
   onStartle?(): void;
   /** The cat has started on something of its own: a yawn, a wash, a stretch. */
   onLeisure?(act: Exclude<LeisureAct, "none">): void;
+  /**
+   * The cat has sprung, and both forepaws have come down together at `paws`.
+   * Return true if there is something under them worth eating.
+   */
+  onPounce?(paws: THREE.Vector3): boolean;
+  /** The cat's teeth have started going at something it cannot get at. */
+  onChatter?(): void;
 }
 
 export type Posture = "stand" | "sit" | "lie";
@@ -68,10 +75,11 @@ export type Posture = "stand" | "sit" | "lie";
 export const SPEED = { sneak: 0.45, walk: 0.85, trot: 1.9, run: 3.7 } as const;
 
 /** How far ahead of its chest a standing cat can bat something, metres along the ground. */
-const SWIPE_REACH = 0.23;
+export const SWIPE_REACH = 0.23;
 
 const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
+const leapFrom = new THREE.Vector3();
 const vc = new THREE.Vector3();
 const forward = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -95,6 +103,22 @@ export class CatController {
   interest: THREE.Vector3 | null = null;
   /** Something the mouth could pick up; a bite goes for it. Set by the game, or left null. */
   reachFor: THREE.Vector3 | null = null;
+  /**
+   * Something small and alive. The cat watches it before anything else,
+   * springs on it if it can and chatters at it if it cannot. Set by the game,
+   * or left null.
+   */
+  prey: THREE.Vector3 | null = null;
+  /** False while the prey is in the air, where it can be watched but not sprung on. */
+  preySitting = true;
+  /** Something to spring on for the fun of it, when there is no prey to be had. Set by the game, or left null. */
+  toy: THREE.Vector3 | null = null;
+  /** What the leap being aimed is at, when it is at something: the prey or the toy. */
+  quarry: THREE.Vector3 | null = null;
+  /** Seconds left of holding down whatever has just been sprung on. */
+  pinning = 0;
+  /** True while the teeth are chattering. */
+  chattering = false;
   /** Seconds since the player last asked for anything. */
   idle = 0;
   /** True while claws are out on something. */
@@ -117,6 +141,24 @@ export class CatController {
   private holdTime = 0;
   private jumpWasHeld = false;
   private aimYaw = 0;
+  /** 0..1 as the cat gathers itself to spring. */
+  private coilValue = 0;
+  /** Seconds the hips have been wiggling, and where in the wiggle they are. */
+  private wiggleTime = 0;
+  private wigglePhase = 0;
+  /** The side the hips were last swung to: 1 left, -1 right, 0 not yet. */
+  private wiggleSide = 0;
+  private readonly pinPoint = new THREE.Vector3();
+  private readonly spareAim: JumpTarget = createJumpTarget();
+  private readonly promptAim: JumpTarget = createJumpTarget();
+  /** True from catching something to the end of eating it. */
+  private snack = false;
+  /** How far the head has been brought round to get the mouth to what is under the paws, in the body's frame. */
+  private readonly snackReach = new THREE.Vector3();
+  /** Seconds the cat has sat watching something it cannot reach, and how its chattering is going. */
+  private watchTime = 0;
+  private chatterTime = -1;
+  private chatterCount = 0;
   private swipePhase: SwipePhase = "none";
   private swipeTime = 0;
   private swipeSide: 1 | -1 = 1;
@@ -156,7 +198,15 @@ export class CatController {
     this.jump = new CatJump(cat);
     this.leisure = new CatLeisure(cat);
     this.jump.onTakeoff = () => this.senses.onTakeoff?.();
-    this.jump.onTouchdown = (impact) => this.senses.onLanding?.(impact);
+    this.jump.onTouchdown = (impact) => {
+      this.senses.onLanding?.(impact);
+      if (this.jump.target.kind !== "pounce") return;
+      // Got it, or not: either way the paws stay on the spot for a moment.
+      this.pinPoint.copy(this.jump.paws);
+      this.pinning = PIN_TIME;
+      // With its mouth full it can only hold what it has caught down.
+      this.snack = (this.senses.onPounce?.(this.pinPoint) ?? false) && !this.carrying;
+    };
     cat.onFootfall = (foot, impact) => this.senses.onFootfall?.(foot, impact);
     this.headBone = cat.skeleton.bone("head");
     const mouth = cat.anatomy.landmarks.mouth;
@@ -262,7 +312,7 @@ export class CatController {
     const leisure = this.leisure;
     const free = this.autoRest && !acting && !jump.active && this.spooked <= 0 && this.eating <= 0 && !this.carrying
       && this.swipePhase === "none" && this.dipTime < 0 && this.approach <= 0 && !this.scratching && this.meowTime < 0
-      && this.push.lengthSq() < 1e-4;
+      && this.push.lengthSq() < 1e-4 && this.pinning <= 0;
     const restIn = leisure.update(dt, free, this.posture, this.autoPosture, this.sitValue, this.lieValue);
     if (leisure.act !== this.toldOf) {
       this.toldOf = leisure.act;
@@ -278,12 +328,18 @@ export class CatController {
     if (jump.active) {
       leisure.dropPaw();
       this.aiming = false;
+      this.uncoil();
       this.jumpWasHeld = command.jump;
       if (jump.airborne) {
         const along = wantsMove ? Math.cos(angleDelta(Math.atan2(command.moveX, command.moveZ), jump.target.yaw)) : 0;
         jump.exitSpeed = along > 0.5 ? moveLength * (command.sprint ? SPEED.run : SPEED.trot) : 0;
       }
-      cat.mood.hunting = damp(cat.mood.hunting, 0.6, 6, dt);
+      // A pounce comes down into a crouch, and the locomotion has to be ready to hold it there.
+      if (jump.target.kind === "pounce") locomotion.crouch = jump.target.crouch;
+      cat.mood.hunting = damp(cat.mood.hunting, jump.target.kind === "pounce" ? 1 : 0.6, 6, dt);
+      this.watchTime = 0;
+      this.chatterTime = -1;
+      this.chattering = false;
       this.updateVoice(dt);
       cat.update(dt, () => jump.update(dt));
       return;
@@ -325,7 +381,7 @@ export class CatController {
       }
     } else if (pressed && speed > 1.4 && this.swipePhase === "none") {
       // At a run there is no stopping to think: go.
-      if (jump.plan(locomotion.yaw, 0.2, this.aim)) {
+      if (this.planLeap(locomotion.yaw, 0.2)) {
         jump.begin(this.aim, 0.2);
         leaping = true;
       }
@@ -337,12 +393,12 @@ export class CatController {
       this.holdTime += dt;
       this.aimYaw = moveYaw;
       this.power = smoothstep(0.25, 1.1, this.holdTime);
-      this.aimValid = jump.plan(this.aimYaw, this.power, this.aim);
+      this.aimValid = this.planLeap(this.aimYaw, this.power);
     } else if (released && this.aiming) {
       this.aiming = false;
       // A tap aims and leaps in one.
-      if (this.holdTime < 0.1) this.aimValid = jump.plan(this.aimYaw, 0, this.aim);
-      const turned = Math.abs(angleDelta(locomotion.yaw, this.aimYaw));
+      if (this.holdTime < 0.1) this.aimValid = this.planLeap(this.aimYaw, 0);
+      const turned = Math.abs(angleDelta(locomotion.yaw, this.aimValid && this.aim.kind === "pounce" ? this.aim.yaw : this.aimYaw));
       if (this.aimValid && turned < 1.0) {
         jump.begin(this.aim, this.power);
         leaping = true;
@@ -356,7 +412,7 @@ export class CatController {
       this.scratching = false;
       this.approach = 0;
       this.endSwipe();
-      locomotion.hipSway = 0;
+      this.uncoil();
       locomotion.rearUp = 0;
       cat.update(dt, () => jump.update(dt));
       return;
@@ -368,16 +424,40 @@ export class CatController {
     let wantYaw = moveYaw;
     let crouch = command.sneak ? 0.75 : 0;
     let hunting = command.sneak ? 0.7 : 0;
-    locomotion.hipSway = 0;
+    let coil = 0;
     if (this.aiming) {
-      // Gather, look where it is going, and wiggle.
-      const misaligned = angleDelta(locomotion.yaw, this.aimYaw);
+      // Turn to face it, gather, and look where it is going. With something to spring on, that is where it is.
+      const facing = this.aimValid && this.aim.kind === "pounce" ? this.aim.yaw : this.aimYaw;
+      const misaligned = angleDelta(locomotion.yaw, facing);
       wantSpeed = Math.abs(misaligned) > 0.3 ? 0.5 : 0;
-      wantYaw = this.aimYaw;
+      wantYaw = facing;
       crouch = Math.max(crouch, lerp(0.35, 0.85, smoothstep(0, 0.35, this.holdTime)));
       hunting = 1;
-      const wiggle = smoothstep(0.3, 0.7, this.holdTime) * (wantSpeed > 0 ? 0.3 : 1);
-      locomotion.hipSway = Math.sin(this.holdTime * 23) * 0.0075 * wiggle;
+      if (wantSpeed === 0) coil = smoothstep(0.12, 0.45, this.holdTime);
+    }
+    this.coilValue = damp(this.coilValue, coil, coil > this.coilValue ? 8 : 12, dt);
+    locomotion.coil = this.coilValue;
+    this.wiggle(dt, coil > 0);
+    // ---- having sprung: paws on it, eyes on it, and if there is anything there, down it goes ----
+    if (this.pinning > 0 || this.snack) {
+      if (acting) {
+        this.pinning = 0;
+        this.snack = false;
+      } else {
+        // Lower still to eat: the catch is on the floor.
+        crouch = Math.max(crouch, this.eating > 0 ? 0.9 : jump.target.crouch);
+        hunting = 1;
+        if (this.pinning > 0) {
+          this.pinning -= dt;
+          if (this.pinning <= 0 && this.snack) this.eat(this.pinPoint, SNACK_TIME);
+        } else if (this.eating <= 0) {
+          this.snack = false;
+        }
+      }
+      // The forepaws stay where they came down for as long as there is anything to keep them there.
+      const pinned = this.pinning > 0 || this.snack;
+      locomotion.feet.FL.held = pinned;
+      locomotion.feet.FR.held = pinned;
     }
     // ---- a paw: close the distance first if the thing is just out of reach -----------------
     if (command.swipe && this.swipePhase === "none" && this.approach <= 0 && !this.scratching && this.posture !== "lie" && this.dipTime < 0 && !this.aiming) {
@@ -489,6 +569,11 @@ export class CatController {
 
     // ---- attention --------------------------------------------------------------------
     const mood = cat.mood;
+    // Something alive nearby has all of its attention.
+    const prey = this.prey && leisure.act === "none" && !leisure.asleep && speed < 2.2
+      && this.prey.distanceToSquared(locomotion.chest) < WATCH_RANGE * WATCH_RANGE ? this.prey : null;
+    if (prey) hunting = Math.max(hunting, 0.5);
+    this.updateChatter(dt, prey, wantsMove || speed > 0.2 || this.aiming || this.eating > 0 || this.carrying || this.pinning > 0 || this.posture === "lie");
     mood.hunting = damp(mood.hunting, hunting, 5, dt);
     mood.alert = damp(mood.alert, clamp01(0.35 + (this.interest ? 0.4 : 0) + speed * 0.1 + (this.aiming ? 0.4 : 0) - this.lieValue * 0.5), 3, dt);
     mood.smug = damp(mood.smug, this.carrying ? 0.8 : this.posture === "sit" ? 0.35 : 0, 2, dt);
@@ -497,11 +582,16 @@ export class CatController {
       this.lookPoint.y += 0.05;
       locomotion.lookAt = this.lookPoint;
     } else if (this.eating > 0) {
-      locomotion.lookAt = this.eatPoint;
+      // A catch is too close under the nose to look at: the head just goes down to it.
+      locomotion.lookAt = this.snack ? null : this.eatPoint;
+    } else if (this.pinning > 0) {
+      locomotion.lookAt = this.pinPoint;
     } else if (this.dipTime >= 0) {
       locomotion.lookAt = this.dipPoint;
     } else if (this.swipePhase !== "none") {
       locomotion.lookAt = this.swipeHit;
+    } else if (prey) {
+      locomotion.lookAt = prey;
     } else if (this.interest && speed < 2.2 && leisure.act === "none" && !leisure.asleep) {
       locomotion.lookAt = this.interest;
     } else {
@@ -510,7 +600,23 @@ export class CatController {
     // Head carriage: down for a bite, up for a meow or to carry a prize.
     const meow = this.meowTime >= 0 ? Math.sin(Math.PI * clamp01(this.meowTime / this.meowLength)) : 0;
     locomotion.headOffset.set(0, -dip * 0.1 + meow * 0.012 + (this.carrying ? 0.012 : 0), dip * 0.035 + meow * 0.01).add(leisure.headOffset);
-    locomotion.headPitch = -dip * 0.55 + meow * 0.3 + (this.carrying ? 0.12 : 0) + leisure.headPitch;
+    if (this.snack && this.eating > 0) {
+      // What it caught is under its paws, not out in front in a bowl: the chin tucks in until the mouth is on it.
+      const mouth = this.mouth(va);
+      const ex = this.pinPoint.x - mouth.x;
+      const ez = this.pinPoint.z - mouth.z;
+      const sin = Math.sin(locomotion.yaw);
+      const cos = Math.cos(locomotion.yaw);
+      const gain = 1 - Math.exp(-10 * dt);
+      const reach = this.snackReach;
+      reach.x = clamp(reach.x + (ex * cos - ez * sin) * gain, -0.04, 0.04);
+      reach.y = clamp(reach.y + (this.pinPoint.y + 0.014 - mouth.y) * gain, -0.12, 0.02);
+      reach.z = clamp(reach.z + (ex * sin + ez * cos) * gain, -0.1, 0.03);
+    } else {
+      this.snackReach.multiplyScalar(Math.exp(-9 * dt));
+    }
+    locomotion.headOffset.add(this.snackReach);
+    locomotion.headPitch = -dip * (this.snack ? 0.95 : 0.55) + meow * 0.3 + (this.carrying ? 0.12 : 0) + leisure.headPitch;
     locomotion.headYaw = leisure.headYaw;
     locomotion.headRoll = leisure.headRoll;
     if (leisure.tailUp) {
@@ -519,11 +625,143 @@ export class CatController {
       cat.tailOverride = SIT_TAIL;
     } else if (this.posture === "lie") {
       cat.tailOverride = LIE_TAIL;
-    } else if (cat.tailOverride === SIT_TAIL || cat.tailOverride === LIE_TAIL || cat.tailOverride === STRETCH_TAIL) {
+    } else if (this.coilValue > 0.3) {
+      cat.tailOverride = COIL_TAIL;
+    } else if (cat.tailOverride === SIT_TAIL || cat.tailOverride === LIE_TAIL || cat.tailOverride === STRETCH_TAIL || cat.tailOverride === COIL_TAIL) {
       cat.tailOverride = null;
     }
 
     cat.update(dt, () => this.posePaws(dt));
+  }
+
+  /**
+   * Finds somewhere to leap to. Across open floor, prey comes first whichever
+   * way it lies, and failing that a toy. With somewhere to get up on ahead,
+   * the cat goes there unless the prey is sitting right in the way.
+   */
+  private planLeap(yaw: number, power: number): boolean {
+    const kind = this.chooseLeap(yaw, power, this.aim);
+    this.quarry = kind === "prey" ? this.prey : kind === "toy" ? this.toy : null;
+    return kind !== null;
+  }
+
+  private chooseLeap(yaw: number, power: number, out: JumpTarget): "prey" | "toy" | "plain" | null {
+    const jump = this.jump;
+    const found = jump.plan(yaw, power, out);
+    const open = !found || out.kind === "hop";
+    const spare = this.spareAim;
+    if (this.prey && this.preySitting && jump.planPounce(this.prey, yaw, spare) && (open || this.inTheWay(spare, out, yaw))) {
+      copyJumpTarget(spare, out);
+      return "prey";
+    }
+    if (this.toy && open && jump.planPounce(this.toy, yaw, spare)) {
+      copyJumpTarget(spare, out);
+      return "toy";
+    }
+    return found ? "plain" : null;
+  }
+
+  /** True if springing to `nearer` is as good as on the way to `further`: dead ahead, and not so far. */
+  private inTheWay(nearer: JumpTarget, further: JumpTarget, yaw: number): boolean {
+    if (Math.abs(angleDelta(yaw, nearer.yaw)) > IN_THE_WAY) return false;
+    const from = this.cat.locomotion.centre(leapFrom);
+    return Math.hypot(nearer.point.x - from.x, nearer.point.z - from.z) < Math.hypot(further.point.x - from.x, further.point.z - from.z);
+  }
+
+  /**
+   * What the cat would spring on if the jump button were held now, facing the
+   * way it is: its prey, a toy, or nothing. For telling the player; it
+   * changes nothing.
+   */
+  wouldPounce(): "prey" | "toy" | null {
+    const jump = this.jump;
+    if (jump.active || this.pinning > 0 || this.eating > 0 || this.posture === "lie") return null;
+    const yaw = this.cat.locomotion.yaw;
+    // The cheap question first: most of the time there is nothing near enough to spring on.
+    const prey = this.prey !== null && this.preySitting && jump.planPounce(this.prey, yaw, this.spareAim);
+    if (!prey && !(this.toy && jump.planPounce(this.toy, yaw, this.spareAim))) return null;
+    const kind = this.chooseLeap(yaw, 0, this.promptAim);
+    return kind === "plain" ? null : kind;
+  }
+
+  /**
+   * A cat that can see prey and cannot get at it — a fly on the ceiling, a
+   * bird beyond the glass — sits and chatters its teeth at it, in bursts.
+   */
+  private updateChatter(dt: number, prey: THREE.Vector3 | null, busy: boolean): void {
+    const locomotion = this.cat.locomotion;
+    const beyond = prey !== null && prey.y - locomotion.frontPoint.y > CHATTER_HEIGHT
+      && prey.distanceToSquared(locomotion.chest) < CHATTER_RANGE * CHATTER_RANGE;
+    if (!beyond || busy) {
+      this.watchTime = 0;
+      this.chatterTime = -1;
+      this.chattering = false;
+      return;
+    }
+    this.watchTime += dt;
+    if (this.chatterTime >= 0) {
+      this.chatterTime += dt;
+      if (this.chatterTime >= CHATTER_LENGTH) {
+        this.chatterTime = -1;
+        // The next burst comes when it comes: never quite regular.
+        this.watchTime = CHATTER_WAIT - lerp(CHATTER_GAP[0], CHATTER_GAP[1], (this.chatterCount * 0.618) % 1);
+      }
+    } else if (this.watchTime > CHATTER_WAIT) {
+      this.chatterTime = 0;
+      this.chatterCount += 1;
+      this.senses.onChatter?.();
+    }
+    this.chattering = this.chatterTime >= 0;
+  }
+
+  /**
+   * The wiggle before a spring. Once the hind paws are under it the cat swings
+   * its hips from side to side, quicker and quicker, and treads whichever hind
+   * paw the weight has just come off: it is feeling for purchase with each in
+   * turn, and winding up the legs that will throw it.
+   */
+  private wiggle(dt: number, wound: boolean): void {
+    const locomotion = this.cat.locomotion;
+    const feet = locomotion.feet;
+    if (!wound || this.coilValue < 0.85) {
+      this.wiggleTime = 0;
+      this.wiggleSide = 0;
+      locomotion.hipSway = damp(locomotion.hipSway, 0, 20, dt);
+      return;
+    }
+    if (this.wiggleTime <= 0) {
+      // Not before both hind paws have been brought up and put down.
+      for (const id of ["HL", "HR"] as const) {
+        const foot = feet[id];
+        if (!foot.planted || Math.hypot(foot.position.x - foot.home.x, foot.position.z - foot.home.z) > 0.034) return;
+      }
+      this.wigglePhase = 0;
+    }
+    this.wiggleTime += dt;
+    const rate = lerp(WIGGLE_RATE[0], WIGGLE_RATE[1], smoothstep(0, 1.4, this.wiggleTime));
+    this.wigglePhase += dt * rate * Math.PI * 2;
+    const swing = Math.sin(this.wigglePhase);
+    locomotion.hipSway = swing * WIGGLE_SWAY * smoothstep(0, 0.3, this.wiggleTime);
+    const side = swing >= 0 ? 1 : -1;
+    if (side !== this.wiggleSide) {
+      this.wiggleSide = side;
+      // Hips over the left paw: the right one comes up, and the other way about.
+      locomotion.tread(side > 0 ? "HR" : "HL", 0.4 / rate, 0.013);
+    }
+  }
+
+  /** Lets go of the coil and the wiggle at once: the cat has sprung, or been given something else to do. */
+  private uncoil(): void {
+    this.coilValue = 0;
+    this.wiggleTime = 0;
+    this.wiggleSide = 0;
+    this.cat.locomotion.coil = 0;
+    this.cat.locomotion.hipSway = 0;
+  }
+
+  /** True while the hips are going from side to side before a spring. */
+  get wiggling(): boolean {
+    return this.wiggleTime > 0;
   }
 
   private setPosture(posture: Posture): void {
@@ -545,7 +783,9 @@ export class CatController {
     if (this.dipTime >= 0) open = Math.max(open, Math.sin(Math.PI * clamp01(this.dipTime / 0.3)) * 0.6);
     if (this.eating > 0) open = Math.max(open, 0.12 + Math.max(0, Math.sin(this.eatClock * 17)) * 0.3);
     open = Math.max(open, this.leisure.mouth);
-    cat.mouthOpen = damp(cat.mouthOpen, open, 30, dt);
+    // Chattering: the jaw shivers open and shut, far faster than it does anything else.
+    const chatter = this.chatterTime >= 0 ? 0.1 + 0.34 * Math.max(0, Math.sin(this.chatterTime * CHATTER_RATE * Math.PI * 2)) : 0;
+    cat.mouthOpen = Math.max(damp(cat.mouthOpen, open, 30, dt), chatter);
   }
 
   // ---- batting --------------------------------------------------------------------------
@@ -743,3 +983,28 @@ const SIT_TAIL = { lift: -0.05, curl: 0.5, sway: 0.95, hook: 0.7 };
 const LIE_TAIL = { lift: -0.2, curl: 0, sway: 2.3, hook: 0.2 };
 /** Tail up and over, as it goes in a stretch. */
 const STRETCH_TAIL = { lift: 0.85, curl: 0.3, sway: 0, hook: 0.55 };
+/** Tail out low and straight behind a cat about to spring; the tip is left to twitch. */
+const COIL_TAIL = { lift: -0.12, curl: 0.12, sway: 0, hook: 0.3 };
+/** How many times a second the hips go from side to side: as the wiggle starts, and once it is in full swing. */
+const WIGGLE_RATE = [3.1, 4.4] as const;
+/** How far the hips swing to either side at the height of it, metres. */
+const WIGGLE_SWAY = 0.016;
+/** How far off the line of a leap prey can sit and still be taken as being in the way of it, radians. */
+const IN_THE_WAY = 0.3;
+/** How long the paws stay down on whatever was sprung on, seconds. */
+const PIN_TIME = 0.4;
+/** How long something caught takes to eat, seconds. */
+const SNACK_TIME = 0.85;
+/** How far off the cat notices something alive, metres. */
+const WATCH_RANGE = 3.6;
+/** Higher off the floor than this, prey is out of reach and gets chattered at instead. */
+const CHATTER_HEIGHT = 0.3;
+/** And further off than this, it is only watched. */
+const CHATTER_RANGE = 2.6;
+/** How long the cat watches before its teeth start, seconds. */
+const CHATTER_WAIT = 1.1;
+/** The shortest and the longest it leaves between one burst and the next, seconds. */
+const CHATTER_GAP = [2.4, 5.2] as const;
+/** How long a burst lasts, seconds, and how many times a second the jaw opens in it. The sound keeps time with these. */
+export const CHATTER_LENGTH = 0.75;
+export const CHATTER_RATE = 11;
