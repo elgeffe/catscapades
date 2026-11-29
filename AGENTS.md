@@ -25,7 +25,10 @@ be added. The README has the map of the source tree.
   changing the anatomy, not by patching vertices afterwards.
 - `src/creature/` is shared by the cat and the human and knows about neither.
 - The cat and the human are kinematic: their rigs move them and physics is
-  asked questions. Only props are dynamic bodies.
+  asked questions. Only props are dynamic bodies. The cat's trunk, legs and
+  head shove what it walks into. A blow from a paw is a knock the simulation
+  gives the thing, not a collision. A paw laid against a thing to push it
+  slowly is the exception: it is made solid for as long as it lies there.
 - Motion is solved from goals (where the paws stand, where the hips are), never
   played back from clips. A paw in stance does not move.
 - Input is read in `src/game/input.ts` and nowhere else. Settings go through

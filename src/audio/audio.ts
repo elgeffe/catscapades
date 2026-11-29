@@ -45,6 +45,13 @@ const VOICE: Record<HumanMood, { pitch: number; rise: number; pace: number }> = 
   fond: { pitch: 235, rise: 0.06, pace: 0.09 },
 };
 
+/**
+ * A thing being pushed along by a paw: how loud at its source, and how long
+ * for, which is as long as a push takes. Set by measurement: see
+ * `npm run listen -- nudge:ceramic`.
+ */
+const SCRAPE_LEVEL = 0.16;
+const SCRAPE_LENGTH = 0.62;
 /** How loud the fly is at its source. Set by measurement: see `npm run listen -- buzz`. */
 const BUZZ_LEVEL = 0.055;
 
@@ -201,6 +208,7 @@ export class GameAudio {
       shatter: (prop) => this.shatter(prop.position, prop.spec.sound === "glass"),
       spill: (_prop, at) => this.splash(at),
       bat: (prop) => this.impact(prop.spec.sound, prop.position, 0.25 + prop.spec.loudness * 0.25),
+      nudge: (prop) => this.scrape(prop.spec.sound, prop.position),
       swipe: () => this.whoosh(where.cat()),
       pickUp: () => this.tap(where.cat(), 520, 0.05),
       putDown: () => this.tap(where.cat(), 300, 0.06),
@@ -364,6 +372,38 @@ export class GameAudio {
     const voice = this.at(position, level);
     if (!voice) return;
     this.noise(voice.input, now, 0.045, "lowpass", 300 + Math.random() * 160, 0.6, 0.9, 0.004);
+  }
+
+  /**
+   * Something being pushed slowly along a table: the grit under it, and a
+   * little of what it is made of. It comes up with the push and dies away
+   * with it, which is not how a knock goes: so it has an envelope of its own.
+   */
+  private scrape(sound: PropSound, position: THREE.Vector3): void {
+    const context = this.context;
+    const voice = this.at(position, SCRAPE_LEVEL);
+    if (!context || !voice || !this.noiseBuffer) return;
+    const now = context.currentTime;
+    const band = TONES[sound].noiseBand;
+    // The table, low and dull; and the thing, higher and thinner, catching as it goes.
+    const parts: readonly (readonly [frequency: number, q: number, level: number])[] = [[420, 0.9, 0.9], [band * 0.6, 2.4, sound === "soft" ? 0.2 : 0.7]];
+    for (const [frequency, q, level] of parts) {
+      const source = context.createBufferSource();
+      source.buffer = this.noiseBuffer;
+      source.loop = true;
+      const filter = context.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = frequency;
+      filter.Q.value = q;
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(level, now + SCRAPE_LENGTH * 0.4);
+      gain.gain.linearRampToValueAtTime(level * 0.8, now + SCRAPE_LENGTH * 0.7);
+      gain.gain.linearRampToValueAtTime(0, now + SCRAPE_LENGTH);
+      source.connect(filter).connect(gain).connect(voice.input);
+      source.start(now, Math.random() * 1.5);
+      source.stop(now + SCRAPE_LENGTH + 0.02);
+    }
   }
 
   private whoosh(position: THREE.Vector3, level = 0.3): void {

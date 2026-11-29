@@ -11,7 +11,7 @@ import type { Simulation } from "./simulation";
  * and ticks things off, so it runs the same in a test as in the game.
  */
 
-export type TaskId = "fridge" | "mug" | "five" | "sofa" | "sock" | "fed" | "laptop" | "bin" | "vase" | "alarm" | "fish" | "trip" | "mouse" | "fly" | "dot" | "nap";
+export type TaskId = "fridge" | "mug" | "five" | "sofa" | "sock" | "fed" | "laptop" | "bin" | "vase" | "alarm" | "fish" | "trip" | "mouse" | "fly" | "dot" | "dare" | "nap";
 
 export interface Task {
   readonly id: TaskId;
@@ -35,6 +35,7 @@ const LIST: readonly (readonly [TaskId, string, number])[] = [
   ["laptop", "Sit on the laptop", 1],
   ["bin", "Tip over the kitchen bin", 1],
   ["alarm", "Make the human come running", 1],
+  ["dare", "Be told not to. Do it anyway.", 1],
   ["fish", "Steal the fish", 1],
   ["vase", "Break the vase on the bookcase", 1],
   ["trip", "Get under the human's feet", 1],
@@ -88,6 +89,7 @@ export class Tasks {
       moment: (moment) => {
         if (moment === "alarm") this.advance("alarm");
         else if (moment === "trip") this.advance("trip");
+        else if (moment === "defy") this.advance("dare");
       },
     });
   }

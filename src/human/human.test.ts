@@ -141,6 +141,11 @@ describe("the human", () => {
     const cat = sim.catCentre(new THREE.Vector3());
     expect(inZone(sim.level.zones.desk, cat)).toBe(false);
     expect(inZone(sim.level.bounds, cat)).toBe(true);
+    // And having glared after it for a moment, they get on with their day.
+    const human = sim.human!;
+    const over = until(sim, 6, () => human.activity.kind !== "shoo");
+    expect(over).toBeGreaterThan(0);
+    expect(over).toBeLessThan(3);
   });
 
   it("puts back what it finds on the floor", async () => {
@@ -155,6 +160,30 @@ describe("the human", () => {
     until(sim, 1, () => false);
     expect(remote.position.distanceTo(remote.home)).toBeLessThan(0.08);
     expect(human.held).toBeNull();
+  });
+
+  it("still puts it back if something takes them away from it on the way", async () => {
+    const sim = await Simulation.create();
+    const human = sim.human!;
+    const diary = watch(sim);
+    // Out of the way: this is not about the cat.
+    sim.teleport(new THREE.Vector3(5.6, 0, -3.0), 0);
+    const remote = sim.props.all.find((prop) => prop.kind === "remote")!;
+    sim.props.place(remote, new THREE.Vector3(3.6, 0.02, 2.2), 0.4);
+    const carrying = until(sim, 120, () => human.held === remote);
+    expect(carrying).toBeGreaterThan(0);
+    // A crash in the next room, with the thing in their hand.
+    sim.props.shatter(sim.props.byTag("tableVase")[0]!);
+    sim.step(STEP, createCommand());
+    expect(human.activity.kind).toBe("investigate");
+    expect(human.held).toBe(remote);
+    // They go and look, and then it goes back where it lives all the same.
+    const took = until(sim, 40, () => diary.moments.includes("tidy"));
+    expect(took).toBeGreaterThan(0);
+    until(sim, 1, () => false);
+    expect(human.held).toBeNull();
+    expect(remote.held).toBe(false);
+    expect(remote.position.distanceTo(remote.home)).toBeLessThan(0.08);
   });
 
   it("fills the bowl for a cat that asks, and the cat eats", async () => {

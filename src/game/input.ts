@@ -16,6 +16,8 @@ export interface InputState {
   sneak: boolean;
   jump: boolean;
   scratch: boolean;
+  /** The swat button, for as long as it is held. */
+  paw: boolean;
   /** These are true only on the frame the button goes down. */
   swipe: boolean;
   grab: boolean;
@@ -40,6 +42,7 @@ export function createInputState(): InputState {
     sneak: false,
     jump: false,
     scratch: false,
+    paw: false,
     swipe: false,
     grab: false,
     meow: false,
@@ -162,6 +165,7 @@ export class Input {
     state.jump = this.held("jump");
     state.scratch = this.held("scratch");
     state.swipe = this.tapped("swipe") || (this.mousePressed & 1) !== 0;
+    state.paw = this.held("swipe") || (this.locked && (this.mouseButtons & 1) !== 0);
     state.grab = this.tapped("grab") || (this.mousePressed & 4) !== 0;
     state.meow = this.tapped("meow");
     state.sit = this.tapped("sit");
@@ -193,6 +197,7 @@ export class Input {
       state.jump ||= button(PAD.jump);
       state.scratch ||= button(PAD.scratch);
       state.swipe ||= tap(PAD.swipe);
+      state.paw ||= button(PAD.swipe);
       state.grab ||= tap(PAD.grab);
       state.meow ||= tap(PAD.meow);
       state.sit ||= tap(PAD.sit);

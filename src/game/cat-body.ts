@@ -1,12 +1,14 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import type { Cat } from "../cat/cat";
+import { PAW_SIZE } from "../cat/controller";
 import type { Physics } from "../physics/physics";
 
 /**
  * The cat as the physics scene sees it: a few kinematic shapes carried by
  * the rig. They are what shoves a mug along a table when the cat walks
- * through it and what sends it flying when a paw connects.
+ * through it, and what pushes it along when a paw is laid against it. (A
+ * blow from a paw is another matter: the simulation gives the thing a knock.)
  */
 export class CatBody {
   private readonly torso: RAPIER.RigidBody;
@@ -24,8 +26,8 @@ export class CatBody {
     this.legs = physics.addKinematic({ type: "capsule", halfHeight: half * 0.9, radius: 0.042 }, "cat");
     this.head = physics.addKinematic({ type: "ball", radius: 0.052 }, "cat");
     this.paws = {
-      FL: physics.addKinematic({ type: "ball", radius: 0.03 }, "cat"),
-      FR: physics.addKinematic({ type: "ball", radius: 0.03 }, "cat"),
+      FL: physics.addKinematic({ type: "ball", radius: PAW_SIZE }, "cat"),
+      FR: physics.addKinematic({ type: "ball", radius: PAW_SIZE }, "cat"),
     };
     physics.setLayer(this.paws.FL, "none");
     physics.setLayer(this.paws.FR, "none");
@@ -45,22 +47,23 @@ export class CatBody {
   }
 
   /**
-   * Carries the shapes to where the rig is now. `striking` arms the front
-   * paw that is swiping; `ghost` makes the whole cat pass through props
-   * (in the air, where it would otherwise land on things like a hammer).
+   * Carries the shapes to where the rig is now. `laid` makes solid the front
+   * paw that is lying against something to push it; `ghost` makes the whole
+   * cat pass through props (in the air, where it would otherwise land on
+   * things like a hammer).
    */
-  update(striking: "FL" | "FR" | null, ghost: boolean): void {
+  update(laid: "FL" | "FR" | null, ghost: boolean): void {
     const pose = this.cat.rig.pose;
     const bones = this.bones;
     if (ghost === this.solid) {
       this.solid = !ghost;
       for (const body of [this.torso, this.legs, this.head]) this.physics.setLayer(body, ghost ? "none" : "cat");
     }
-    const armed = striking !== null && !ghost;
+    const armed = laid !== null && !ghost;
     if (armed !== this.pawsOut || armed) {
       this.pawsOut = armed;
-      this.physics.setLayer(this.paws.FL, striking === "FL" && armed ? "cat" : "none");
-      this.physics.setLayer(this.paws.FR, striking === "FR" && armed ? "cat" : "none");
+      this.physics.setLayer(this.paws.FL, laid === "FL" && armed ? "cat" : "none");
+      this.physics.setLayer(this.paws.FR, laid === "FR" && armed ? "cat" : "none");
     }
 
     // Trunk: a capsule along the spine.

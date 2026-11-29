@@ -75,6 +75,7 @@ export type ShapeSpec =
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
+const STILL = { x: 0, y: 0, z: 0 };
 
 let ready: Promise<void> | null = null;
 
@@ -214,6 +215,42 @@ export class Physics {
     }
     const hit = this.world.castRay(ray, maxDistance, true, undefined, groups);
     return hit ? hit.timeOfImpact : maxDistance;
+  }
+
+  /**
+   * How far along a ray the surface of one particular body is, or
+   * `maxDistance` if the ray misses it: for finding the side of a thing that
+   * something is about to be laid against.
+   */
+  raycastBody(body: RAPIER.RigidBody, origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number): number {
+    const ray = this.ray;
+    ray.origin.x = origin.x;
+    ray.origin.y = origin.y;
+    ray.origin.z = origin.z;
+    ray.dir.x = direction.x;
+    ray.dir.y = direction.y;
+    ray.dir.z = direction.z;
+    let nearest = maxDistance;
+    for (let index = 0; index < body.numColliders(); index += 1) {
+      const hit = body.collider(index).castRay(ray, nearest, true);
+      if (hit >= 0 && hit < nearest) nearest = hit;
+    }
+    return nearest;
+  }
+
+  /**
+   * How far a ball of `radius` gets from `origin` along `direction` (unit
+   * length) before it touches one particular body, or `maxDistance` if it
+   * never does: for laying something round against a thing of any shape.
+   */
+  ballToBody(body: RAPIER.RigidBody, origin: THREE.Vector3, direction: THREE.Vector3, radius: number, maxDistance: number): number {
+    const ball = this.ball(radius);
+    let nearest = maxDistance;
+    for (let index = 0; index < body.numColliders(); index += 1) {
+      const hit = body.collider(index).castShape(STILL, ball, origin, IDENTITY, direction, 0, nearest, true);
+      if (hit && hit.time_of_impact < nearest) nearest = hit.time_of_impact;
+    }
+    return nearest;
   }
 
   /** Highest walkable surface under (x, z) between maxY and minY; false if none (or the column starts inside something). */

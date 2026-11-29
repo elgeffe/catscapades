@@ -15,6 +15,7 @@ import { DEG } from "../core/math";
  *   jump           hold the jump button (released when the step ends)
  *   scratch        hold the scratch button
  *   swipe grab meow sit    press that button once, at the start of the step
+ *   push           press the swat button and keep it down (let go when the step ends)
  *   idle           nothing
  */
 interface Step {
@@ -66,6 +67,7 @@ export class Script {
     command.jump = false;
     command.scratch = false;
     command.swipe = false;
+    command.paw = false;
     command.grab = false;
     command.meow = false;
     command.sit = false;
@@ -102,6 +104,10 @@ export class Script {
       else if (key === "jump") command.jump = true;
       else if (key === "scratch") command.scratch = true;
       else if (key === "swipe") command.swipe = this.fresh;
+      else if (key === "push") {
+        command.swipe = this.fresh;
+        command.paw = true;
+      }
       else if (key === "grab") command.grab = this.fresh;
       else if (key === "meow") command.meow = this.fresh;
       else if (key === "sit") command.sit = this.fresh;

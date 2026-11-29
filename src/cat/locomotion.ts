@@ -712,6 +712,19 @@ export class CatLocomotion {
     return true;
   }
 
+  /**
+   * Takes back a paw that something else has had hold of and has left in the
+   * air: from `from`, where it has got to, it is brought home and put down
+   * like any other step.
+   */
+  bringHome(id: LegId, from: THREE.Vector3, normal: THREE.Vector3, duration = 0.24, height = 0.02): void {
+    const foot = this.feet[id];
+    foot.held = false;
+    foot.position.copy(from);
+    foot.normal.copy(normal);
+    this.beginSwing(foot, duration, height);
+  }
+
   /** How far ahead of its home a paw should land so the home passes over it mid-stance. */
   private leadOf(girdle: Girdle): THREE.Vector3 {
     if (this.frequency <= 0) return vc.set(0, 0, 0);

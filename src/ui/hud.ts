@@ -384,7 +384,15 @@ export class Hud {
       top = maxY;
     }
     const clampedX = Math.min(Math.max(left, margin), Math.max(margin, maxX));
-    const clampedY = Math.min(Math.max(top, margin + 50), Math.max(margin, maxY));
+    let clampedY = Math.min(Math.max(top, margin + 50), Math.max(margin, maxY));
+    if (this.toast.dataset.show === "true") {
+      // A tick on the list is often what they are shouting about: the words go under it, not across it.
+      const card = this.toast.getBoundingClientRect();
+      const gap = 10;
+      const across = clampedX < card.right + gap && clampedX + width > card.left - gap;
+      const down = clampedY < card.bottom + gap && clampedY + height > card.top - gap;
+      if (across && down) clampedY = Math.min(card.bottom + gap, Math.max(margin, maxY));
+    }
     this.speech.dataset.edge = String(!ahead || Math.abs(clampedX - left) > 4 || Math.abs(clampedY - top) > 4);
     this.speech.style.transform = `translate(${Math.round(clampedX)}px, ${Math.round(clampedY)}px)`;
   }

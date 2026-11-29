@@ -65,7 +65,7 @@ function chase({ sim, tasks }: Day, times: number, seconds: number): void {
 describe("the to-do list", () => {
   it("starts with everything to do and the last task out of sight", async () => {
     const { tasks } = await day();
-    expect(tasks.tally).toEqual({ done: 0, total: 15 });
+    expect(tasks.tally).toEqual({ done: 0, total: 16 });
     expect(tasks.get("nap").hidden).toBe(true);
     expect(tasks.finished).toBe(false);
   });
@@ -162,15 +162,17 @@ describe("the to-do list", () => {
     sim.teleport(new THREE.Vector3(-0.6, 0, -1.0), -90 * DEGREES);
     chase(today, 3, 30);
     expect(ticked).toContain("dot");
-    // What the human makes of it all.
+    // What the human makes of it all. (Being told not to, with them there to do the telling, is played in nudge.test.ts.)
     sim.humanMoment("alarm");
     sim.humanMoment("trip");
+    sim.humanMoment("defy");
     expect(ticked).toContain("alarm");
     expect(ticked).toContain("trip");
+    expect(ticked).toContain("dare");
 
     // Two to go, and the nap is on the list already; it cannot be had before it is.
     expect(tasks.get("nap").hidden).toBe(false);
-    expect(tasks.tally.total).toBe(16);
+    expect(tasks.tally.total).toBe(17);
     play(today, [-0.55, 0.05, -2.7, 30], "idle:0.3,sit:1.5,sit:4.5");
     expect(tasks.get("nap").done).toBe(true);
     expect(finished).toBe(true);

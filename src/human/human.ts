@@ -15,7 +15,9 @@ import { Nav } from "./nav";
  * They have a day of their own: work at the desk, coffee, a sit down with a
  * book, a look out of the window. They hear things, come to look, tidy up
  * what they find out of place, and take a dim view of cats on worktops. Sat
- * on the sofa with the cat about, they will get the red dot out for it.
+ * on the sofa with the cat about, they will get the red dot out for it. A paw
+ * laid on something of theirs gets a warning, then another, and then they
+ * come and take the thing away.
  * Everything they know about the world comes through `HumanWorld`, and
  * everything they do to it goes back the same way, so they can be run and
  * tested without a renderer.
@@ -23,8 +25,8 @@ import { Nav } from "./nav";
 
 export type HumanMood = "calm" | "curious" | "cross" | "alarmed" | "fond";
 /** Things that happen to them which the rest of the game may care about. */
-export type HumanMoment = "alarm" | "trip" | "shoo" | "scold" | "feed" | "tidy" | "dismay" | "doze" | "wake" | "play";
-export type Offence = "counter" | "table" | "desk" | "laptop" | "thief" | "sofa";
+export type HumanMoment = "alarm" | "trip" | "shoo" | "scold" | "feed" | "tidy" | "dismay" | "doze" | "wake" | "play" | "warn" | "rescue" | "defy";
+export type Offence = "counter" | "table" | "desk" | "laptop" | "thief" | "sofa" | "defiance";
 
 export interface HumanWorld {
   readonly physics: Physics;
@@ -49,6 +51,10 @@ export interface HumanWorld {
   readonly dotPoint: THREE.Vector3 | null;
   /** How many times the cat has come down on it. */
   readonly dotPounces: number;
+  /** What the cat has a paw laid on, if it has one laid on anything. */
+  readonly catMeddling: Prop | null;
+  /** How many pushes it has given things that way, ever. */
+  readonly catNudges: number;
 }
 
 type Activity =
@@ -56,9 +62,29 @@ type Activity =
   | { kind: "investigate"; point: THREE.Vector3; hurry: boolean; stage: "go" | "look"; timer: number }
   | { kind: "shoo"; reason: Offence; stage: "chase" | "shoo" | "glare"; timer: number; replan: number; lost: number; done: boolean }
   | { kind: "tidy"; prop: Prop; stage: "go" | "pick" | "carry" | "place"; timer: number }
-  | { kind: "feed"; stage: "go" | "pour"; timer: number };
+  | { kind: "feed"; stage: "go" | "pour"; timer: number }
+  | { kind: "rescue"; prop: Prop; stage: "go" | "flap"; timer: number; replan: number; done: boolean };
 
-const PRIORITY: Record<Activity["kind"], number> = { station: 1, tidy: 2, feed: 3, investigate: 3, shoo: 5 };
+const PRIORITY: Record<Activity["kind"], number> = { station: 1, tidy: 2, feed: 3, investigate: 3, rescue: 4, shoo: 5 };
+
+/** Something they have told the cat to leave alone, while it is still an open question whether it will. */
+interface Warning {
+  readonly prop: Prop;
+  /** How many times they have said so. */
+  told: number;
+  /** When the cat can be taken to have heard: a push begun after this is made in the teeth of it. */
+  heard: number;
+  /** How many pushes the cat had given things when they last took stock. */
+  pushes: number;
+  /** Seconds the paw has been off the thing, and seconds the cat has been out of sight. */
+  quiet: number;
+  lost: number;
+  /** How high the thing was standing, and whether it had already been tipped out. */
+  readonly stood: number;
+  readonly spilt: boolean;
+  /** Which way they were turning to face before they stopped to say it. */
+  readonly face: number | null;
+}
 const WALK = 1.15;
 const HURRY = 2.3;
 /** The cat's own things: nobody minds where those end up. */
@@ -82,6 +108,35 @@ const PLAY_REST = 60;
 const PLAY_REMARK = 4.5;
 /** How long what they said stays up after they have finished saying it, seconds. */
 const SPEECH_LINGER = 1.1;
+/**
+ * Minding their things. How far off the floor something has to be before a
+ * paw on it worries them, metres. How long the cat is given to take in what
+ * they said, seconds; how long its paw has to have been off the thing before
+ * they believe it; how long it can be out of their sight before they let the
+ * matter drop; and how long they remember having said it.
+ */
+const MIND_HEIGHT = 0.25;
+/** How long the paw has to have been out, in their sight, before they have taken in what it is on. */
+const WARN_NOTICE = 0.35;
+const WARN_GRACE = 0.9;
+const WARN_SPARED = 1.8;
+const WARN_LOST = 2.5;
+const WARN_MEMORY = 20;
+/** How many times they say it before they get up. */
+const WARN_TIMES = 2;
+/** Coming to take it away: how near the cat has to be to it to be seen off first, metres, and how long that takes, seconds. */
+const RESCUE_FLAP = 0.9;
+const RESCUE_FLAP_TIME = 0.55;
+/**
+ * How far a thing has to drop from where it stood to have gone over the
+ * edge, metres; how long after that they do not need telling what the crash
+ * was, seconds; and how long they go after the cat for it.
+ */
+const DEFY_DROP = 0.2;
+const DEFY_HUSH = 2.5;
+const DEFY_CHASE = 7;
+/** How long they stand there with their hands in the air before they go after it. */
+const DEFY_BEAT = 0.6;
 const ROUTINE: readonly StationName[] = ["desk", "coffee", "desk", "window", "sofa", "bookcase", "desk", "fridge", "wardrobe", "sofa"];
 const DURATION: Record<StationName, readonly [number, number]> = {
   desk: [24, 38],
@@ -111,6 +166,11 @@ const LINES = {
   laptop: ["I was using that.", "Not the keyboard!"],
   thief: ["Hey! That's mine!", "Give that back.", "Drop it!"],
   sofa: ["Not the sofa!", "Claws off!", "You have a post for that."],
+  defiance: ["NO!", "I said NO!", "What did I JUST say?"],
+  warn: ["Don't you dare.", "Don't.", "Leave it.", "No. No, no."],
+  warned: ["I mean it.", "I'm warning you.", "Don't. You. Dare."],
+  rescue: ["Right. That's it.", "Oh no you don't.", "Give me that."],
+  spared: ["Good.", "Thank you.", "That's better."],
   shoo: ["Psst!", "Shoo!", "Off you go."],
   stay: ["And stay off.", "Thank you.", "Honestly."],
   lost: ["Where did you go?", "Hmph.", "I know it was you."],
@@ -190,6 +250,16 @@ export class Human {
   private playAfter = 0;
   private playRemark = 0;
   private playLine = -1;
+  /** What they have told the cat to leave alone and are waiting to see about. */
+  private warning: Warning | null = null;
+  /** Seconds they have been watching a paw go out towards something of theirs. */
+  private noticing = 0;
+  /** What they last told it to leave alone, when the matter was dropped, and how many times they had said so by then. */
+  private warnedBefore: { prop: Prop; time: number; told: number } | null = null;
+  /** Something they have just watched go over the edge: what, where, and until when its crash is no news to them. */
+  private defiedProp: Prop | null = null;
+  private readonly defiedAt = new THREE.Vector3();
+  private hushUntil = 0;
 
   constructor(private readonly world: HumanWorld, readonly model: HumanModel | null = null) {
     this.body = new HumanBody(model ?? undefined);
@@ -237,6 +307,8 @@ export class Human {
       return;
     }
     if (perceived < 0.05) return;
+    // They watched it go: nobody needs to ask what that was.
+    if (this.time < this.hushUntil && position.distanceToSquared(this.defiedAt) < 3 * 3) return;
     this.wake();
     if (perceived < 0.15) {
       this.glanceAt(position, 1.6);
@@ -276,7 +348,9 @@ export class Human {
 
   /** Something has smashed. */
   sawShatter(prop: Prop): void {
-    this.breakages.push({ position: prop.position.clone(), seen: false });
+    // Something they had their eye on at the time is not a thing they come across later.
+    const watched = this.warning?.prop === prop || (prop === this.defiedProp && this.time < this.hushUntil);
+    this.breakages.push({ position: prop.position.clone(), seen: watched });
     if (this.breakages.length > 12) this.breakages.shift();
     this.noticed.delete(prop);
     if (this.held === prop) this.held = null;
@@ -321,7 +395,7 @@ export class Human {
       this.senseTimer = 0.2;
       this.sense();
     }
-    this.think(dt);
+    if (!this.mind(dt)) this.think(dt);
     this.move(dt);
     this.underfoot();
     this.look(dt);
@@ -433,7 +507,10 @@ export class Human {
       this.glanceAt(spot.position, 2);
       world.humanMoment("dismay");
     }
-    if (this.seesCat && this.time > this.scoldAfter) {
+    // A paw on something of theirs is a more pressing matter than where the cat is standing to do it.
+    const meddled = world.catMeddling;
+    const minding = this.warning !== null || (meddled !== null && this.minds(meddled));
+    if (this.seesCat && this.time > this.scoldAfter && !minding) {
       const offence = this.offence();
       if (offence) this.scold(offence);
     }
@@ -476,6 +553,7 @@ export class Human {
   private start(next: Activity): void {
     // Whatever they were doing, they stop: up out of the chair, hands free.
     this.putDotAway();
+    if (next.kind !== "rescue") this.dropWarning();
     this.body.seat = null;
     this.body.crouch = 0;
     this.body.gesture = this.held ? "hold" : "swing";
@@ -503,10 +581,14 @@ export class Human {
         break;
       }
       case "tidy":
-        if (!this.plan(next.prop.position, 0.75, WALK)) {
+        if (next.stage === "carry") this.plan(next.prop.home, 0.85, WALK);
+        else if (!this.plan(next.prop.position, 0.75, WALK)) {
           this.ignored.add(next.prop);
           this.noticed.delete(next.prop);
         }
+        break;
+      case "rescue":
+        this.plan(next.prop.position, 0.75, HURRY);
         break;
       default:
         break;
@@ -531,6 +613,11 @@ export class Human {
   private finish(): void {
     this.body.gesture = this.held ? "hold" : "swing";
     this.body.crouch = 0;
+    if (this.held) {
+      // Whatever took them away from it, they still have something in their hand that lives somewhere.
+      this.start({ kind: "tidy", prop: this.held, stage: "carry", timer: 0 });
+      return;
+    }
     for (const prop of this.noticed) {
       if (prop.broken || prop.held) {
         this.noticed.delete(prop);
@@ -540,6 +627,118 @@ export class Human {
       if (this.noticed.has(prop)) return;
     }
     this.start({ kind: "station", name: ROUTINE[this.routineIndex % ROUTINE.length] as StationName, stage: "go", timer: 0 });
+  }
+
+  // ---- minding their things ------------------------------------------------------------------
+
+  /** Whether a paw on `prop` is something to say anything about: it is theirs, and it has somewhere to fall. */
+  private minds(prop: Prop): boolean {
+    return !TOYS.has(prop.kind) && !prop.broken && prop.position.y > MIND_HEIGHT;
+  }
+
+  /**
+   * Keeps an eye on whatever the cat has laid a paw on. They say so; if it
+   * pushes the thing after that they say so again; and if it pushes it after
+   * that they come and take it away. Returns true while watching the cat is
+   * all they are doing.
+   */
+  private mind(dt: number): boolean {
+    const world = this.world;
+    const meddled = world.catMeddling;
+    let warning = this.warning;
+    if (!warning) {
+      if (!meddled || !this.seesCat || PRIORITY[this.activity.kind] >= PRIORITY.rescue || !this.minds(meddled)) {
+        this.noticing = 0;
+        return false;
+      }
+      // They look up first, and speak when the paw has got there: a tap is over before they can.
+      this.noticing += dt;
+      this.glanceAt(this.catPoint, 0.2);
+      if (this.noticing < WARN_NOTICE) return false;
+      this.noticing = 0;
+      warning = this.warn(meddled);
+    }
+    const prop = warning.prop;
+    if (prop.broken || prop.position.y < warning.stood - DEFY_DROP || (prop.spilt && !warning.spilt)) {
+      this.defied(prop);
+      return false;
+    }
+    if (prop.held) {
+      // Somebody has picked it up: a different matter.
+      this.dropWarning();
+      return false;
+    }
+    // Once they are on their way there is nothing more to be said.
+    if (this.activity.kind === "rescue") return false;
+    const pushes = world.catNudges;
+    if (this.time < warning.heard) {
+      warning.pushes = pushes;
+    } else if (pushes > warning.pushes) {
+      if (warning.told >= WARN_TIMES) {
+        this.say(LINES.rescue, "cross", true);
+        world.humanMoment("rescue");
+        this.start({ kind: "rescue", prop, stage: "go", timer: 0, replan: 0.5, done: false });
+        return false;
+      }
+      warning.pushes = pushes;
+      warning.told += 1;
+      warning.heard = this.time + WARN_GRACE;
+      this.say(LINES.warned, "cross", true);
+    }
+    warning.quiet = meddled === prop ? 0 : warning.quiet + dt;
+    warning.lost = this.seesCat ? 0 : warning.lost + dt;
+    if (warning.quiet > WARN_SPARED || warning.lost > WARN_LOST) {
+      if (warning.lost <= WARN_LOST) this.say(LINES.spared, "calm", true);
+      this.dropWarning();
+      return false;
+    }
+    // Stopped where they are, eyes on the cat, and a finger going.
+    this.setMood("cross", 0.6);
+    const body = this.body;
+    if (!this.held) body.gesture = "warn";
+    if (body.seat === null) this.face = Math.atan2(this.catPoint.x - body.position.x, this.catPoint.z - body.position.z);
+    return true;
+  }
+
+  private warn(prop: Prop): Warning {
+    // At it again, and so soon: they do not start from the beginning.
+    const before = this.warnedBefore;
+    const again = before !== null && before.prop === prop && this.time - before.time < WARN_MEMORY;
+    const told = again ? Math.min(WARN_TIMES, before.told + 1) : 1;
+    this.say(told > 1 ? LINES.warned : LINES.warn, "cross", true);
+    this.world.humanMoment("warn");
+    const activity = this.activity;
+    if (activity.kind === "station" && activity.stage === "play") {
+      // The game is over.
+      this.putDotAway();
+      activity.stage = "use";
+      activity.timer = Math.max(activity.timer, 16);
+    }
+    const warning: Warning = { prop, told, heard: this.time + WARN_GRACE, pushes: this.world.catNudges, quiet: 0, lost: 0, stood: prop.position.y, spilt: prop.spilt, face: this.face };
+    this.warning = warning;
+    return warning;
+  }
+
+  /** Lets the matter drop, and goes back to whatever they were about. */
+  private dropWarning(): void {
+    const warning = this.warning;
+    if (!warning) return;
+    this.warning = null;
+    this.warnedBefore = { prop: warning.prop, time: this.time, told: warning.told };
+    if (this.activity.kind === "rescue") return;
+    this.face = warning.face;
+    this.body.gesture = this.held ? "hold" : "swing";
+  }
+
+  /** It did it anyway, and they watched it do it. */
+  private defied(prop: Prop): void {
+    this.warning = null;
+    this.warnedBefore = null;
+    this.defiedProp = prop;
+    this.defiedAt.copy(prop.position);
+    this.hushUntil = this.time + DEFY_HUSH;
+    this.world.humanMoment("defy");
+    this.scold("defiance");
   }
 
   // ---- the red dot ----------------------------------------------------------------------------
@@ -682,10 +881,20 @@ export class Human {
       case "shoo": {
         const target = this.seesCat ? this.catPoint : this.lastCatPoint;
         const distance = Math.hypot(target.x - body.position.x, target.z - body.position.z);
-        activity.timer += dt;
+        // Chasing and flapping are timed from when they began. A glare is counted down, below.
+        if (activity.stage !== "glare") activity.timer += dt;
         if (activity.stage === "chase") {
+          if (activity.reason === "defiance" && activity.timer < DEFY_BEAT) {
+            // It looked at them and did it. That takes a moment to believe.
+            this.face = Math.atan2(target.x - body.position.x, target.z - body.position.z);
+            if (!this.held) body.gesture = "up";
+            break;
+          }
+          if (body.gesture === "up") body.gesture = this.held ? "hold" : "swing";
           activity.lost = this.seesCat ? 0 : activity.lost + dt;
-          const still = this.offence() !== null || (activity.reason === "sofa" && this.time - this.lastScratch < 1.5);
+          // Having done what it was told not to, it is not let off for looking innocent afterwards.
+          const still = this.offence() !== null || (activity.reason === "sofa" && this.time - this.lastScratch < 1.5)
+            || (activity.reason === "defiance" && activity.timer < DEFY_CHASE);
           if (activity.lost > 3.2 || activity.timer > 16) {
             this.say(LINES.lost, "cross");
             this.scoldAfter = this.time + 2;
@@ -719,7 +928,8 @@ export class Human {
           body.gesture = "shoo";
           if (activity.timer > 0.32 && !activity.done) {
             activity.done = true;
-            this.say(LINES.shoo, "cross", true);
+            // Not on top of what they have only just shouted.
+            this.say(LINES.shoo, "cross", activity.reason !== "defiance");
             world.startleCat(body.position.x, body.position.z);
             world.humanMoment("shoo");
           }
@@ -793,6 +1003,59 @@ export class Human {
         }
         break;
       }
+      case "rescue": {
+        const prop = activity.prop;
+        if (prop.broken || prop.held) {
+          this.dropWarning();
+          this.finish();
+          break;
+        }
+        activity.timer += dt;
+        const reach = Math.hypot(prop.position.x - body.position.x, prop.position.z - body.position.z);
+        if (activity.stage === "go") {
+          this.glanceAt(prop.position, 0.2);
+          if (!this.arrived) {
+            // It may not be where it was when they set off.
+            activity.replan -= dt;
+            if (activity.replan <= 0) {
+              activity.replan = 0.5;
+              this.plan(prop.position, 0.75, HURRY);
+            }
+            break;
+          }
+          if (reach > 1.15) {
+            // They cannot get at it after all.
+            this.dropWarning();
+            this.finish();
+            break;
+          }
+          activity.stage = "flap";
+          activity.timer = 0;
+        } else {
+          // The cat is seen off first, if it is still at it; and then the thing is taken out of harm's way.
+          this.face = Math.atan2(prop.position.x - body.position.x, prop.position.z - body.position.z);
+          const near = Math.hypot(this.catPoint.x - prop.position.x, this.catPoint.z - prop.position.z) < RESCUE_FLAP;
+          if ((near || activity.done) && activity.timer < RESCUE_FLAP_TIME) {
+            body.gesture = "shoo";
+            if (activity.timer > 0.25 && !activity.done) {
+              activity.done = true;
+              world.startleCat(body.position.x, body.position.z);
+              world.humanMoment("shoo");
+            }
+            break;
+          }
+          this.dropWarning();
+          this.warnedBefore = null;
+          if (this.held) {
+            // With their hands full, seeing the cat off is all they can do about it.
+            this.finish();
+            break;
+          }
+          this.noticed.add(prop);
+          this.activity = { kind: "tidy", prop, stage: "pick", timer: 0 };
+        }
+        break;
+      }
       case "feed": {
         const station = world.level.stations.bowl;
         if (activity.stage === "go") {
@@ -829,7 +1092,9 @@ export class Human {
     const here = body.position;
     // No walking until they are up out of the chair and off their haunches.
     const ready = body.sitting < 0.12 && body.crouching < 0.25 && body.stumble < 0.5;
-    const target = this.path[this.pathIndex];
+    // Stopped to tell the cat something, they stay stopped until that is settled.
+    const halted = this.warning !== null && this.activity.kind !== "rescue";
+    const target = halted ? undefined : this.path[this.pathIndex];
     let wanted = 0;
     if (target && ready) {
       const dx = target.x - here.x;
@@ -850,7 +1115,7 @@ export class Human {
         // Slow right down to turn, and into the last step.
         wanted = this.pace * clamp01(1.25 - Math.abs(off) / 1.1) * (last ? clamp(distance / 0.6, 0.22, 1) : 1);
       }
-    } else if (!target && this.face !== null && ready) {
+    } else if (this.face !== null && ready) {
       const off = angleDelta(body.yaw, this.face);
       const rate = 3.6 * dt;
       body.yaw += clamp(off, -rate, rate);

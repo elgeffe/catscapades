@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { LegId } from "../cat/anatomy";
 import { Cat } from "../cat/cat";
 import type { CatModel } from "../cat/cat-model";
-import { CatController, SWIPE_REACH, type CatCommand, type Posture } from "../cat/controller";
+import { CatController, PAW_SIZE, SWIPE_REACH, type CatCommand, type NudgeTarget, type Posture } from "../cat/controller";
 import type { GroundSample } from "../cat/environment";
 import type { Foot } from "../cat/locomotion";
 import { clamp } from "../core/math";
@@ -34,6 +34,8 @@ export interface SimulationEvents {
   fall?(prop: Prop, drop: number): void;
   /** A paw has connected. */
   bat?(prop: Prop, paw: LegId): void;
+  /** A paw that was lying against something has begun to push it along. */
+  nudge?(prop: Prop, paw: LegId): void;
   swipe?(paw: LegId): void;
   pickUp?(prop: Prop): void;
   putDown?(prop: Prop): void;
@@ -88,10 +90,29 @@ const forward = new THREE.Vector3();
 const strikeFrom = new THREE.Vector3();
 const strikeTo = new THREE.Vector3();
 const groundSample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
+const DOWN = new THREE.Vector3(0, -1, 0);
 /** How far beyond a thing's own edge to look for a drop, metres; nearest first. */
 const EDGE_REACH = [0.1, 0.2, 0.32] as const;
 /** Ways to tip something heavy, as turns from straight away; the first with room wins. */
 const TIP_OFFSETS = [0, 0.9, -0.9, 1.8, -1.8, Math.PI] as const;
+/**
+ * The slow push. The heaviest thing a paw laid against it will shift, kg;
+ * how far from its chest the cat will go on trying, metres; and how high up
+ * the thing the paw is laid, least and most, above what it stands on.
+ */
+const NUDGE_MASS = 1.5;
+const NUDGE_RANGE = 0.6;
+const NUDGE_HEIGHT = [0.022, 0.09] as const;
+/**
+ * A cat pushing something along has the edge in mind. Ways it will bend the
+ * push to get it there, as turns from straight away from itself; and how far
+ * ahead it looks for the edge, metres, and in what steps.
+ */
+const NUDGE_BENDS = [0, 0.22, -0.22, 0.44, -0.44] as const;
+const NUDGE_FORESIGHT = 0.5;
+const NUDGE_STEP = 0.05;
+/** How far off the cat will catch somebody's eye while it is about it, metres. */
+const AUDIENCE_RANGE = 9;
 /** The cat's own things: small, light, and worth springing on. */
 const PLAYTHINGS: ReadonlySet<PropKind> = new Set<PropKind>(["toyMouse", "yarn", "paperBall"]);
 /** How near the fly the forepaws have to come down to have it, metres. */
@@ -146,6 +167,12 @@ export class Simulation implements HumanWorld {
   /** Which of the things it could be after the cat has its eye on. */
   private preyKind: "fly" | "dot" | null = null;
   private readonly pawBones: Record<"FL" | "FR", THREE.Bone>;
+  /** What the paw that last went up was going for, if that was a thing. */
+  private aimedAt: Prop | null = null;
+  /** What the cat has a paw laid on, for as long as it has; and which way it has settled on pushing it. */
+  private meddled: Prop | null = null;
+  private readonly nudgeWay = new THREE.Vector3();
+  private readonly audiencePoint = new THREE.Vector3();
 
   private constructor(readonly physics: Physics, options: SimulationOptions) {
     this.level = buildLevel(physics, options.visual ?? false);
@@ -157,6 +184,7 @@ export class Simulation implements HumanWorld {
     this.controller = new CatController(this.cat, {
       swipeTarget: (_from, _forward, out) => {
         // A fly in reach of a paw comes before anything that will still be there afterwards.
+        this.aimedAt = this.flyNear ? null : this.focus;
         if (this.flyNear) {
           out.copy(this.swatPoint);
           return true;
@@ -176,6 +204,10 @@ export class Simulation implements HumanWorld {
         // A paw going up is plain to anything sitting in front of it.
         const fly = this.fly;
         if (fly && fly.state === "perched" && fly.position.distanceToSquared(this.cat.locomotion.chest) < 0.6 * 0.6) fly.scare(this.cat.locomotion.chest);
+      },
+      nudgeTarget: (out) => this.nudgeTarget(out),
+      onNudge: (paw) => {
+        if (this.meddled) this.emit("nudge", this.meddled, paw);
       },
       onTakeoff: () => this.emit("takeoff"),
       onLanding: (impact) => {
@@ -267,6 +299,20 @@ export class Simulation implements HumanWorld {
     return this.controller.posture;
   }
 
+  get catMeddling(): Prop | null {
+    return this.controller.nudging ? this.meddled : null;
+  }
+
+  /** What a paw would be laid on and pushed along if the swat button were held down now: the thing in front of the cat, if a paw could shift it. */
+  get pushable(): Prop | null {
+    const focus = this.focus;
+    return focus && !this.flyNear && this.canNudge(focus) ? focus : null;
+  }
+
+  get catNudges(): number {
+    return this.controller.nudges;
+  }
+
   startleCat(fromX: number, fromZ: number): void {
     this.controller.startle(fromX, fromZ);
   }
@@ -319,9 +365,13 @@ export class Simulation implements HumanWorld {
     controller.enthralled = dot.on;
     this.flyNear = this.reachFly();
     controller.toy = this.pickToy();
+    controller.audience = controller.nudging ? this.findAudience() : null;
     controller.update(dt, command);
+    if (!controller.nudging) this.meddled = null;
     this.updateStrike(dt);
-    this.body.update(null, controller.jump.airborne);
+    // A paw that is lying against something is as solid as the rest of the cat: that is what pushes the thing along.
+    const laid = controller.nudgePaw;
+    this.body.update(laid === "FL" || laid === "FR" ? laid : null, controller.jump.airborne);
     this.updateCarry();
     if (controller.eating > 0 && !this.snacking) this.kibble = Math.max(0, this.kibble - dt / 3.4);
     this.human?.update(dt);
@@ -544,6 +594,108 @@ export class Simulation implements HumanWorld {
   }
 
   // ---- paws and teeth ------------------------------------------------------------------------
+
+  /**
+   * What a paw needs to know to push the thing in front of the cat along:
+   * where it is, where its near side is, and which way it is to go. False if
+   * there is nothing there a paw could shift. Once a paw is on something it
+   * is that thing and no other until the paw comes off.
+   */
+  private nudgeTarget(out: NudgeTarget): boolean {
+    const begun = this.controller.nudging;
+    // Whatever the paw went up for, and nothing that has come along since. (A fly wants a blow, not a push: that was nothing.)
+    const prop = begun ? this.meddled : this.aimedAt;
+    if (!prop || !this.canNudge(prop)) return false;
+    const physics = this.physics;
+    const chest = this.cat.locomotion.chest;
+    const position = prop.position;
+    const dx = position.x - chest.x;
+    const dz = position.z - chest.z;
+    const flat = Math.hypot(dx, dz);
+    const floor = groundSample.y;
+    const stands = position.y - floor;
+    if (!begun) {
+      // Away from the cat, or near enough: and having chosen a way it keeps to it, or it would chase the thing round in circles.
+      this.meddled = prop;
+      this.nudgeWay.set(dx / flat, 0, dz / flat);
+      this.steerNudge(position, floor, this.nudgeWay);
+    }
+    out.centre.copy(position);
+    out.floor = floor;
+    out.height = floor + clamp(stands * 0.7, NUDGE_HEIGHT[0], NUDGE_HEIGHT[1]);
+    out.direction.copy(this.nudgeWay);
+    // Its near side, at the height the paw comes at it: found by trying, with something the size of the paw, since things are all shapes.
+    const from = va.set(position.x - out.direction.x * 0.5, out.height, position.z - out.direction.z * 0.5);
+    const hit = physics.ballToBody(prop.body, from, out.direction, PAW_SIZE, 0.5);
+    out.radius = hit < 0.5 ? 0.5 - hit - PAW_SIZE : prop.spec.radius * 0.5;
+    // And its top, the same way.
+    from.set(position.x, position.y + 0.6, position.z);
+    out.top = position.y + 0.6 - physics.raycastBody(prop.body, from, DOWN, 0.6);
+    return true;
+  }
+
+  /**
+   * Whether a paw could be laid against `prop` from where the cat stands: it
+   * is light enough, near enough, and standing on what the cat is standing
+   * on. (Once it has gone over the edge there is nothing left to push.)
+   * Leaves the height of what it stands on in `groundSample`.
+   */
+  private canNudge(prop: Prop): boolean {
+    if (prop.broken || prop.held || prop.spec.mass > NUDGE_MASS) return false;
+    const locomotion = this.cat.locomotion;
+    const position = prop.position;
+    const flat = Math.hypot(position.x - locomotion.chest.x, position.z - locomotion.chest.z);
+    if (flat > NUDGE_RANGE || flat < 0.02) return false;
+    if (!this.physics.groundBelow(position.x, position.z, position.y + 0.02, position.y - 0.4, groundSample)) return false;
+    return Math.abs(groundSample.y - locomotion.frontPoint.y) <= 0.1 && position.y - groundSample.y <= 0.3;
+  }
+
+  /**
+   * Turns the way something is being pushed (`direction`: level, unit length)
+   * a little towards the nearest place it could go over an edge, if there is
+   * one more or less that way.
+   */
+  private steerNudge(position: THREE.Vector3, floor: number, direction: THREE.Vector3): void {
+    const physics = this.physics;
+    const heading = Math.atan2(direction.x, direction.z);
+    let best = Infinity;
+    let bend = 0;
+    for (const offset of NUDGE_BENDS) {
+      const sin = Math.sin(heading + offset);
+      const cos = Math.cos(heading + offset);
+      // How far that way what it stands on goes on for.
+      let edge = Infinity;
+      for (let reach = NUDGE_STEP; reach <= NUDGE_FORESIGHT + 1e-6; reach += NUDGE_STEP) {
+        const there = physics.groundBelow(position.x + sin * reach, position.z + cos * reach, floor + 0.08, floor - 0.25, groundSample);
+        if (there && groundSample.y > floor + 0.03) break;
+        if (!there) {
+          edge = reach;
+          break;
+        }
+      }
+      if (edge === Infinity) continue;
+      // Straight on unless the edge is distinctly nearer round to one side.
+      const score = edge + Math.abs(offset) * 0.2;
+      if (score < best) {
+        best = score;
+        bend = offset;
+      }
+    }
+    if (bend !== 0) direction.set(Math.sin(heading + bend), 0, Math.cos(heading + bend));
+  }
+
+  /** Where the face of somebody the cat could look in the eye is, or null if there is nobody watching: the back of a head is no audience. */
+  private findAudience(): THREE.Vector3 | null {
+    const human = this.human;
+    if (!human || !human.seesCat) return null;
+    const eyes = human.body.eyes(this.audiencePoint);
+    const head = this.cat.rig.pose.headPosition;
+    const to = vb.subVectors(eyes, head);
+    const distance = to.length();
+    if (distance > AUDIENCE_RANGE || distance < 0.3) return null;
+    to.multiplyScalar(1 / distance);
+    return this.physics.raycast(head, to, distance, "solid") >= distance - 0.15 ? eyes : null;
+  }
 
   private updateStrike(dt: number): void {
     const controller = this.controller;

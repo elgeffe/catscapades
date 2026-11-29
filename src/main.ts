@@ -22,6 +22,7 @@ import { Hud, type Prompt } from "./ui/hud";
  *     cam=x,y,z&look=x,y,z&fov=    a fixed camera instead of the one that follows
  *     orbit=yaw°,pitch°,distance   where the following camera sits
  *     hud=play|title|pause|end     draw the heads-up display as well
+ *     list=0                       with the to-do list folded away, as Tab leaves it
  *     q=low|medium|high  coat=  chonk=  shells=
  */
 
@@ -297,6 +298,7 @@ function runCapture(game: Game): void {
     game.tasks.onProgress = (task) => hud.progress(task);
     hud.freeze();
     hud.showPlay();
+    if (params.get("list") === "0") hud.toggleList();
   }
 
   const STEP = 1 / 60;
