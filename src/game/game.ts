@@ -250,7 +250,7 @@ export class Game {
     out.length = 0;
     const simulation = this.simulation;
     const controller = simulation.controller;
-    if (controller.jump.active || controller.spooked > 0) return out;
+    if (controller.jump.active || controller.spooked > 0 || controller.shifting > 0 || controller.nipping) return out;
     if (controller.aiming) {
       // Prey that has hopped a little way off is as often as not sat still again before the words could be read.
       const text = controller.quarryLost
@@ -266,6 +266,7 @@ export class Game {
       return out;
     }
     if (simulation.carried) out.push({ action: "grab", text: `Drop the ${propName(simulation.carried.kind)}` });
+    else if (controller.handy) out.push({ action: "grab", text: "Bite the hand" });
     else if (simulation.canEat) out.push({ action: "grab", text: "Eat" });
     else if (simulation.pickable) out.push({ action: "grab", text: `Pick up the ${propName(simulation.pickable.kind)}` });
     if (simulation.flyNear) out.push({ action: "swipe", text: "Swat the fly" });
@@ -273,6 +274,7 @@ export class Game {
     if (simulation.pushable) out.push({ action: "swipe", text: "Hold to push it slowly" });
     const quarry = simulation.pounceTarget();
     if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? "fly" : quarry === "dot" ? "red dot" : propName(quarry.kind)}` });
+    else if (simulation.lapAhead) out.push({ action: "jump", text: "Jump up on their lap" });
     return out;
   }
 

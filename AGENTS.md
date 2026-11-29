@@ -31,6 +31,16 @@ be added. The README has the map of the source tree.
   slowly is the exception: it is made solid for as long as it lies there.
 - Motion is solved from goals (where the paws stand, where the hips are), never
   played back from clips. A paw in stance does not move.
+- The person knows the cat only through `HumanWorld`, and touches it only
+  along one line: the top of it, from between its ears to the root of its
+  tail (`Strokable` in `src/human/fuss.ts`). A hand is told where that line
+  is and tells the cat how far along it lies and how firmly. What the cat
+  does about it is posture and soft tissue like everything else. Anything
+  else that is to be laid on the cat comes through the same door.
+- A lap is a `perch` in the physics: it holds up paws and whatever is put
+  down on it, stops nobody and hides nothing. Only what is part of the house
+  goes on the ground layer, because that layer blocks lines of sight and the
+  camera too.
 - Input is read in `src/game/input.ts` and nowhere else. Settings go through
   `src/game/settings.ts`, which must survive storage being unavailable.
 
@@ -57,7 +67,10 @@ be added. The README has the map of the source tree.
    hear it.
 3. If it changes what can happen in the game, add or extend a test that plays
    it. `src/game/tasks.test.ts` proves every item on the to-do list can be
-   done by a scripted cat; keep that true.
+   done by a scripted cat; keep that true. The items that need the person
+   there to do their part are played for real beside what they belong to:
+   being told not to in `src/game/nudge.test.ts`, being stroked and biting
+   the hand in `src/human/fuss.test.ts`.
 
 ## Before you commit
 

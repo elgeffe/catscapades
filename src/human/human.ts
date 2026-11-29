@@ -5,7 +5,8 @@ import { angleDelta, clamp, clamp01, moveToward, Random } from "../core/math";
 import type { Physics } from "../physics/physics";
 import { inZone, type Level, type Station, type StationName } from "../world/level";
 import type { Prop, Props } from "../world/props";
-import { HumanBody, type Gesture } from "./human-body";
+import { Fuss, type Strokable } from "./fuss";
+import { HumanBody, type Gesture, type Seat } from "./human-body";
 import type { Expression, HumanModel } from "./human-model";
 import { Nav } from "./nav";
 
@@ -25,10 +26,13 @@ import { Nav } from "./nav";
 
 export type HumanMood = "calm" | "curious" | "cross" | "alarmed" | "fond";
 /** Things that happen to them which the rest of the game may care about. */
-export type HumanMoment = "alarm" | "trip" | "shoo" | "scold" | "feed" | "tidy" | "dismay" | "doze" | "wake" | "play" | "warn" | "rescue" | "defy";
+export type HumanMoment =
+  | "alarm" | "trip" | "shoo" | "scold" | "feed" | "tidy" | "dismay" | "doze" | "wake" | "play" | "warn" | "rescue" | "defy"
+  /** They have patted their knee at the cat; begun to make a fuss of it; a hand has gone the whole way down its back; and it has bitten the hand. */
+  | "beckon" | "fuss" | "stroke" | "nip";
 export type Offence = "counter" | "table" | "desk" | "laptop" | "thief" | "sofa" | "defiance";
 
-export interface HumanWorld {
+export interface HumanWorld extends Strokable {
   readonly physics: Physics;
   readonly level: Level;
   readonly props: Props;
@@ -41,6 +45,8 @@ export interface HumanWorld {
   readonly catAirborne: boolean;
   readonly catPosture: Posture;
   startleCat(fromX: number, fromZ: number): void;
+  /** Asks the cat to get down from where it is, without frightening it: it goes off the way given if it can. */
+  shiftCat(yaw: number): void;
   /** Shoulders the cat aside at this velocity for a moment. */
   nudgeCat(x: number, z: number): void;
   humanSays(text: string, mood: HumanMood): void;
@@ -58,7 +64,7 @@ export interface HumanWorld {
 }
 
 type Activity =
-  | { kind: "station"; name: StationName; stage: "go" | "settle" | "use" | "doze" | "play"; timer: number }
+  | { kind: "station"; name: StationName; stage: "go" | "settle" | "use" | "doze" | "play" | "fuss"; timer: number }
   | { kind: "investigate"; point: THREE.Vector3; hurry: boolean; stage: "go" | "look"; timer: number }
   | { kind: "shoo"; reason: Offence; stage: "chase" | "shoo" | "glare"; timer: number; replan: number; lost: number; done: boolean }
   | { kind: "tidy"; prop: Prop; stage: "go" | "pick" | "carry" | "place"; timer: number }
@@ -137,6 +143,59 @@ const DEFY_HUSH = 2.5;
 const DEFY_CHASE = 7;
 /** How long they stand there with their hands in the air before they go after it. */
 const DEFY_BEAT = 0.6;
+/**
+ * Making a fuss of the cat. How long it has to have been settled within
+ * reach before a hand comes out, seconds; how fast it can be going and still
+ * count as settled, m/s; how long it can be out of reach before they give
+ * up; how long they will go on for if it stays; how long before they will
+ * start again; and how often, least and most, they have something to say.
+ */
+const FUSS_NOTICE = 0.7;
+const FUSS_STILL = 0.35;
+const FUSS_LOST = 0.9;
+const FUSS_LONGEST = 50;
+const FUSS_REST = 5;
+const FUSS_REMARK = [6, 10] as const;
+/** Asleep, they are not woken by a cat that has been lying still on them for longer than this, seconds. */
+const FUSS_ASLEEP = 2.5;
+/**
+ * Asking the cat up. How near their knees it has to be, on the floor, to be
+ * asked, metres; how long it has to have stopped there; how long they pat
+ * their knee at it; how long they will then wait for it; and how long
+ * before they ask again.
+ */
+const BECKON_RANGE = 1.05;
+const BECKON_STILL = 0.6;
+const BECKON_TIME = 1.5;
+const BECKON_WAIT = 9;
+const BECKON_REST = 16;
+/** Woken by a cat asking, how long it takes them to see what it wants, seconds. */
+const BECKON_WOKEN = 1.3;
+/** How long after being woken, or after the cat has left them, before they can nod off again, seconds. */
+const AWAKE_FOR = 6;
+/**
+ * A lap. How far across the knees it goes and how far from the hips towards
+ * them, metres; how far in front of the hips the middle of it is; how far
+ * above the seat the top of it is; and how thick it is taken to be. The top
+ * is low enough over a cushion for a cat to walk onto it off one.
+ */
+const LAP_SIZE = [0.36, 0.4] as const;
+const LAP_AHEAD = 0.27;
+const LAP_HEIGHT = 0.105;
+const LAP_THICKNESS = 0.05;
+/** How thick through they are sitting down, metres from the middle: what a cat on their lap comes up against. */
+const SEATED_GIRTH = 0.15;
+/** How long somebody on their lap is given to get off it before they get up anyway, seconds: asked, and thrown off. */
+const RISE_ASKED = 1.5;
+const RISE_THROWN = 0.3;
+/**
+ * Bitten: how long they nurse the hand, seconds; how long before they say
+ * what they think of it; and how long before the cat is offered that hand
+ * again.
+ */
+const STING_TIME = 2.6;
+const STING_REMARK = 1.1;
+const NIP_SULK = 22;
 const ROUTINE: readonly StationName[] = ["desk", "coffee", "desk", "window", "sofa", "bookcase", "desk", "fridge", "wardrobe", "sofa"];
 const DURATION: Record<StationName, readonly [number, number]> = {
   desk: [24, 38],
@@ -172,6 +231,13 @@ const LINES = {
   rescue: ["Right. That's it.", "Oh no you don't.", "Give me that."],
   spared: ["Good.", "Thank you.", "That's better."],
   shoo: ["Psst!", "Shoo!", "Off you go."],
+  up: ["Up we get.", "Sorry, puss.", "Come on. Down you go."],
+  beckon: ["Up you come.", "Come on up, then.", "Room for one.", "Coming up?"],
+  fuss: ["Hello, you.", "Oh, hello.", "There you are.", "Come here, then."],
+  fussing: ["Who's a good cat?", "You like that, don't you.", "Soft old thing.", "Yes. Yes, I know.", "Where has this come from?"],
+  fussOver: ["Off you go, then.", "Was it something I said?", "Charming."],
+  nip: ["Ow!", "Ow! Teeth!", "Ouch!"],
+  nipAfter: ["What was that for?", "Fine. Be like that.", "And I was being so nice.", "Every time. Every single time."],
   stay: ["And stay off.", "Thank you.", "Honestly."],
   lost: ["Where did you go?", "Hmph.", "I know it was you."],
   alarm: ["What was THAT?", "What now?!", "Oh no."],
@@ -213,7 +279,23 @@ export class Human {
   speech: { text: string; until: number; mood: HumanMood } | null = null;
   time = 0;
 
+  /**
+   * Their body as the cat and loose things find it. On their feet it is a
+   * pillar. Sat down it is a trunk in the seat and a pair of shins in front of
+   * it, with nothing in between: that is where a lap is.
+   */
   private readonly capsule: RAPIER.RigidBody;
+  private readonly seated: RAPIER.RigidBody;
+  private seatedOut = false;
+  /** Their lap: something to stand on, for as long as they are sat somewhere that leaves them one. */
+  private readonly lap: RAPIER.RigidBody;
+  private lapOut = false;
+  private readonly lapCentre = new THREE.Vector3();
+  private lapYaw = 0;
+  /** The seat they are in, if it is one that leaves them a lap. */
+  private lapSeat: Seat | null = null;
+  /** When they will get up, having given whoever is on their lap the chance to get off it first; 0 if they are not waiting to. */
+  private riseAt = 0;
   private readonly random = new Random(4242);
   private readonly path: THREE.Vector3[] = [];
   private pathIndex = 0;
@@ -250,6 +332,31 @@ export class Human {
   private playAfter = 0;
   private playRemark = 0;
   private playLine = -1;
+  /**
+   * Making a fuss of the cat: the hand that does it, how long the cat has
+   * been settled within reach of one, how long it has been out of reach
+   * since, and when they will next be of a mind to and have something to say.
+   */
+  private readonly fuss: Fuss;
+  private fussHand: "L" | "R" = "R";
+  private fussNotice = 0;
+  private fussLost = 0;
+  private fussAfter = 0;
+  private fussRemark = 0;
+  private fussLine = -1;
+  /** How many times the hand had been down the cat's back when last they looked. */
+  private fussStrokes = 0;
+  /** Until when they are patting their knee at the cat, and when they will next think of it. */
+  private beckonUntil = 0;
+  private beckonAfter = 0;
+  /** Nobody drops off the moment they have been woken, or stopped doing something: not before this. */
+  private dozeAfter = 0;
+  /** Until when they are nursing a bitten hand, and when they will have something to say about it; 0 if they are not. */
+  private stung = 0;
+  private stungRemark = 0;
+  /** Where the cat was a moment ago, and how long it has been more or less still. */
+  private readonly catWas = new THREE.Vector3();
+  private catStill = 0;
   /** What they have told the cat to leave alone and are waiting to see about. */
   private warning: Warning | null = null;
   /** Seconds they have been watching a paw go out towards something of theirs. */
@@ -263,8 +370,19 @@ export class Human {
 
   constructor(private readonly world: HumanWorld, readonly model: HumanModel | null = null) {
     this.body = new HumanBody(model ?? undefined);
+    this.fuss = new Fuss(this.body, world);
     this.nav = new Nav(world.level, world.physics);
     this.capsule = world.physics.addKinematic({ type: "capsule", halfHeight: 0.55, radius: 0.2 }, "human");
+    this.seated = world.physics.addKinematic(
+      [
+        { type: "capsule", halfHeight: 0.28, radius: SEATED_GIRTH, offset: [0, 0.43, 0] },
+        { type: "box", half: [0.17, 0.2, 0.09], offset: [0, -0.22, 0.44] },
+      ],
+      "human",
+    );
+    world.physics.setLayer(this.seated, "none");
+    this.lap = world.physics.addKinematic({ type: "box", half: [LAP_SIZE[0] / 2, LAP_THICKNESS / 2, LAP_SIZE[1] / 2] }, "perch");
+    world.physics.setLayer(this.lap, "none");
     // The day starts at the desk.
     const desk = world.level.stations.desk;
     this.body.place(desk.entry ?? desk.position, desk.yaw);
@@ -358,6 +476,7 @@ export class Human {
 
   private heardMeow(position: THREE.Vector3, perceived: number, distance: number): void {
     if (perceived < 0.04) return;
+    const asleep = this.dozing;
     this.wake();
     this.glanceAt(position, 1.8);
     this.meows.push(this.time);
@@ -373,9 +492,16 @@ export class Human {
       this.begin({ kind: "feed", stage: "go", timer: 0 }, 3);
       return;
     }
-    // Asked nicely, from the sofa, they will play.
     const activity = this.activity;
-    if (activity.kind === "station" && activity.name === "sofa" && activity.stage === "use" && distance < PLAY_RANGE && this.mayPlay()) {
+    // From the floor by their knees, it is asking to come up.
+    if (activity.kind === "station" && activity.stage === "use" && this.time > this.beckonUntil && this.welcoming && this.catAtKnees) {
+      // Woken by it, they have to find out what is going on first.
+      if (asleep) this.beckonAfter = this.time + BECKON_WOKEN;
+      else this.beckon(activity);
+      return;
+    }
+    // Asked nicely, from the sofa, they will play.
+    if (activity.kind === "station" && activity.name === "sofa" && activity.stage === "use" && distance < PLAY_RANGE && this.mayPlay() && !this.catOnLap) {
       this.beginPlay(activity);
       return;
     }
@@ -395,7 +521,11 @@ export class Human {
       this.senseTimer = 0.2;
       this.sense();
     }
+    const cat = this.world.catCentre(va);
+    this.catStill = dt > 0 && !this.world.catAirborne && cat.distanceTo(this.catWas) < FUSS_STILL * dt ? this.catStill + dt : 0;
+    this.catWas.copy(cat);
     if (!this.mind(dt)) this.think(dt);
+    this.keepLap();
     this.move(dt);
     this.underfoot();
     this.look(dt);
@@ -459,6 +589,7 @@ export class Human {
     if (this.activity.kind === "station" && this.activity.stage === "doze") {
       this.activity.stage = "use";
       this.activity.timer = Math.min(this.activity.timer, 4);
+      this.dozeAfter = this.time + AWAKE_FOR;
     }
   }
 
@@ -553,8 +684,10 @@ export class Human {
   private start(next: Activity): void {
     // Whatever they were doing, they stop: up out of the chair, hands free.
     this.putDotAway();
+    this.fuss.end();
+    this.fussNotice = 0;
     if (next.kind !== "rescue") this.dropWarning();
-    this.body.seat = null;
+    this.rise(next.kind === "shoo" || next.kind === "rescue" || (next.kind === "investigate" && next.hurry));
     this.body.crouch = 0;
     this.body.gesture = this.held ? "hold" : "swing";
     this.dozing = false;
@@ -627,6 +760,73 @@ export class Human {
       if (this.noticed.has(prop)) return;
     }
     this.start({ kind: "station", name: ROUTINE[this.routineIndex % ROUTINE.length] as StationName, stage: "go", timer: 0 });
+  }
+
+  // ---- a lap ---------------------------------------------------------------------------------
+
+  /** True while the cat is on their lap. */
+  get catOnLap(): boolean {
+    if (!this.lapOut || this.world.catAirborne) return false;
+    const cat = this.world.catCentre(va);
+    const top = this.lapCentre.y + LAP_THICKNESS / 2;
+    if (Math.abs(this.world.catGround - top) > 0.06) return false;
+    const dx = cat.x - this.lapCentre.x;
+    const dz = cat.z - this.lapCentre.z;
+    const sin = Math.sin(this.lapYaw);
+    const cos = Math.cos(this.lapYaw);
+    return Math.abs(dx * cos - dz * sin) < LAP_SIZE[0] / 2 + 0.06 && Math.abs(dx * sin + dz * cos) < LAP_SIZE[1] / 2 + 0.06;
+  }
+
+  /**
+   * Gets them up out of their seat. Somebody on their lap is asked to get
+   * down first and given a moment to do it; in a hurry they are simply
+   * thrown off, which is what happens to cats on laps when something
+   * smashes.
+   */
+  private rise(hurried: boolean): void {
+    const body = this.body;
+    const seat = body.seat;
+    if (!seat) return;
+    if (!this.catOnLap) {
+      body.seat = null;
+      this.riseAt = 0;
+      return;
+    }
+    if (hurried) {
+      this.world.startleCat(seat.position.x, seat.position.z);
+      this.riseAt = this.time + RISE_THROWN;
+    } else if (this.riseAt <= 0) {
+      this.say(LINES.up, "fond", true);
+      this.world.shiftCat(seat.yaw);
+      this.riseAt = this.time + RISE_ASKED;
+    }
+  }
+
+  /** Keeps the lap where their knees are, and gets them up once it is empty or they have waited long enough. */
+  private keepLap(): void {
+    const body = this.body;
+    const physics = this.world.physics;
+    if (this.riseAt > 0 && (this.time >= this.riseAt || !this.catOnLap)) {
+      this.riseAt = 0;
+      body.seat = null;
+    }
+    const seat = this.lapSeat;
+    // There while they are sat in it, and until they are well on the way up out of it.
+    const out = seat !== null && body.sitting > (body.seat ? 0.9 : 0.6);
+    if (seat && body.seat !== seat && body.sitting < 0.05) this.lapSeat = null;
+    if (out && seat) {
+      this.lapYaw = seat.yaw;
+      this.lapCentre.set(
+        seat.position.x + Math.sin(seat.yaw) * LAP_AHEAD,
+        seat.position.y + LAP_HEIGHT - LAP_THICKNESS / 2,
+        seat.position.z + Math.cos(seat.yaw) * LAP_AHEAD,
+      );
+      physics.moveKinematic(this.lap, this.lapCentre, seat.yaw, !this.lapOut);
+    }
+    if (out !== this.lapOut) {
+      this.lapOut = out;
+      physics.setLayer(this.lap, out ? "perch" : "none");
+    }
   }
 
   // ---- minding their things ------------------------------------------------------------------
@@ -741,6 +941,152 @@ export class Human {
     this.scold("defiance");
   }
 
+  // ---- making a fuss of the cat ----------------------------------------------------------------
+
+  /**
+   * Whether the cat has put itself where a hand could make a fuss of it, and
+   * they are of a mind to: which hand, or null.
+   */
+  private fussable(): "L" | "R" | null {
+    if (!this.welcoming || this.catStill < 0.25) return null;
+    // One that has been lying on them all the while does not wake them. One that has just arrived does.
+    if (this.dozing && this.catStill > FUSS_ASLEEP) return null;
+    return this.fuss.handFor();
+  }
+
+  /** Whether they are sat down with their hands free and of a mind to have the cat on them. */
+  private get welcoming(): boolean {
+    const body = this.body;
+    if (body.seat === null || body.sitting < 0.94 || this.held || this.riseAt > 0) return false;
+    if (this.mood === "cross" || this.mood === "alarmed" || this.time < this.fussAfter) return false;
+    // Not with something of theirs in its mouth, or under its paw.
+    const carried = this.world.carried;
+    return !((carried && !TOYS.has(carried.kind)) || this.world.catMeddling);
+  }
+
+  /**
+   * Where a cat would get up onto their lap: the middle of it, on top.
+   * Returns false if they have not got one just now.
+   */
+  lapPoint(out: THREE.Vector3): boolean {
+    if (!this.lapOut || this.riseAt > 0) return false;
+    out.copy(this.lapCentre);
+    out.y += LAP_THICKNESS / 2;
+    return true;
+  }
+
+  /** Whether the cat is on the floor by their knees: which is where a cat asks from. */
+  private get catAtKnees(): boolean {
+    if (!this.lapOut || this.world.catAirborne) return false;
+    // On the floor: up on the cushion beside them it does not need asking.
+    if (this.world.catGround > this.lapCentre.y - 0.3) return false;
+    const cat = this.world.catCentre(va);
+    return Math.hypot(cat.x - this.lapCentre.x, cat.z - this.lapCentre.z) < BECKON_RANGE;
+  }
+
+  /** Pats their knee at it. */
+  private beckon(activity: Extract<Activity, { kind: "station" }>): void {
+    this.beckonUntil = this.time + BECKON_TIME;
+    this.beckonAfter = this.time + BECKON_REST;
+    // Having asked, they neither nod off nor get up and go before it has had the chance to come.
+    activity.timer = Math.max(activity.timer, BECKON_WAIT);
+    this.dozeAfter = this.time + BECKON_WAIT;
+    this.say(LINES.beckon, "fond", true);
+    this.setMood("fond", 2);
+    this.world.humanMoment("beckon");
+  }
+
+  /** True once the cat has been settled within reach for long enough to be taken as asking. */
+  private noticeFuss(dt: number): boolean {
+    const hand = this.fussable();
+    this.fussNotice = hand ? this.fussNotice + dt : 0;
+    if (!hand || this.fussNotice < FUSS_NOTICE) return false;
+    this.fussHand = hand;
+    return true;
+  }
+
+  private beginFuss(activity: Extract<Activity, { kind: "station" }>): void {
+    this.putDotAway();
+    if (this.dozing) {
+      // Woken by a cat arriving: no complaints.
+      this.dozing = false;
+      this.world.humanMoment("wake");
+    }
+    activity.stage = "fuss";
+    this.fussNotice = 0;
+    this.fussLost = 0;
+    this.fussRemark = this.time + this.random.range(FUSS_REMARK[0], FUSS_REMARK[1]);
+    this.fussStrokes = 0;
+    this.fuss.begin(this.fussHand);
+    this.say(LINES.fuss, "fond", true);
+    this.setMood("fond", 2);
+    this.world.humanMoment("fuss");
+  }
+
+  /** Sat where they are with a hand on the cat, for as long as the cat will have it. */
+  private makeFuss(activity: Extract<Activity, { kind: "station" }>, dt: number): void {
+    const body = this.body;
+    const fuss = this.fuss;
+    this.setMood("fond", 1);
+    const reached = fuss.update(dt) && !this.world.catAirborne;
+    body.gesture = reached ? "stroke" : this.catOnLap ? "aside" : "lap";
+    this.fussLost = reached ? 0 : this.fussLost + dt;
+    if (this.fussLost > FUSS_LOST) {
+      // It has gone, or got out of reach, which comes to the same thing.
+      this.endFuss(activity);
+      this.say(LINES.fussOver, "calm", true);
+      return;
+    }
+    if (fuss.strokes > this.fussStrokes) {
+      this.fussStrokes = fuss.strokes;
+      this.world.humanMoment("stroke");
+    }
+    if (reached && this.time > this.fussRemark && fuss.phase === "stroke") {
+      this.fussRemark = this.time + this.random.range(FUSS_REMARK[0], FUSS_REMARK[1]);
+      // Never the same thing twice running.
+      const lines = LINES.fussing;
+      let line = Math.min(lines.length - 1, Math.floor(this.random.range(0, lines.length)));
+      if (line === this.fussLine) line = (line + 1) % lines.length;
+      this.fussLine = line;
+      this.say([lines[line] as string], "fond", true);
+    }
+    // Nobody gets up with a cat on them until they really have to.
+    if (fuss.time > FUSS_LONGEST) {
+      this.fussAfter = this.time + FUSS_REST;
+      this.routineIndex += 1;
+      this.finish();
+    }
+  }
+
+  private endFuss(activity: Extract<Activity, { kind: "station" }>): void {
+    this.fuss.end();
+    activity.stage = "use";
+    activity.timer = Math.max(activity.timer, 5);
+    this.dozeAfter = this.time + AWAKE_FOR;
+    this.fussAfter = this.time + FUSS_REST;
+    this.fussNotice = 0;
+  }
+
+  /**
+   * The cat has bitten the hand that was stroking it. The hand comes away
+   * at once, and it is some time before it is offered again. Returns false
+   * if there was no hand there to bite.
+   */
+  nipped(): boolean {
+    const activity = this.activity;
+    if (activity.kind !== "station" || activity.stage !== "fuss") return false;
+    this.endFuss(activity);
+    this.fussAfter = this.time + NIP_SULK;
+    this.stung = this.time + STING_TIME;
+    this.stungRemark = this.time + STING_REMARK;
+    this.body.handed = this.fussHand;
+    this.body.gesture = "sting";
+    this.say(LINES.nip, "alarmed", true);
+    this.setMood("alarmed", 0.9);
+    this.world.humanMoment("nip");
+    return true;
+  }
+
   // ---- the red dot ----------------------------------------------------------------------------
 
   private mayPlay(): boolean {
@@ -791,6 +1137,8 @@ export class Human {
     if (this.time < this.playUntil && this.playLost < PLAY_LOST) return;
     this.say(this.playScore > 0 ? LINES.played : LINES.bored, "fond", true);
     this.putDotAway();
+    // One thing said at a time.
+    this.beckonAfter = Math.max(this.beckonAfter, this.time + 2.4);
     // A page or two more before the book wins.
     activity.stage = "use";
     activity.timer = Math.max(activity.timer, 16);
@@ -803,10 +1151,13 @@ export class Human {
     this.world.shineDot(null);
   }
 
-  private seatOf(station: Station): { position: THREE.Vector3; yaw: number } {
+  private seatOf(station: Station): Seat {
+    const depth = station.depth ?? 0.24;
     return {
-      position: new THREE.Vector3(station.position.x - Math.sin(station.yaw) * 0.24, station.seat ?? 0.45, station.position.z - Math.cos(station.yaw) * 0.24),
+      position: new THREE.Vector3(station.position.x - Math.sin(station.yaw) * depth, station.seat ?? 0.45, station.position.z - Math.cos(station.yaw) * depth),
       yaw: station.yaw,
+      recline: station.recline,
+      legs: station.legs,
     };
   }
 
@@ -825,28 +1176,53 @@ export class Human {
           activity.timer = this.random.range(low, high);
           if (station.pose === "sit") {
             body.seat = this.seatOf(station);
+            this.lapSeat = station.lap ? body.seat : null;
             activity.stage = "settle";
           } else {
             activity.stage = "use";
           }
         } else if (activity.stage === "settle") {
           if (body.sitting > 0.94) activity.stage = "use";
+        } else if (activity.stage === "fuss") {
+          this.makeFuss(activity, dt);
+        } else if (this.noticeFuss(dt)) {
+          // Whatever they were at, it can wait.
+          this.beginFuss(activity);
         } else if (activity.stage === "play") {
           this.play(activity, dt);
+        } else if (this.time < this.stung) {
+          // Nursing it, and looking at the cat that did it.
+          body.gesture = "sting";
+          this.glanceAt(this.catPoint, 0.3);
+          if (this.stungRemark > 0 && this.time > this.stungRemark) {
+            this.stungRemark = 0;
+            this.say(LINES.nipAfter, "cross", true);
+            this.setMood("cross", 1.6);
+          }
+        } else if (this.time < this.beckonUntil) {
+          body.gesture = "pat";
+          this.glanceAt(this.catPoint, 0.3);
         } else {
           const dozing = activity.stage === "doze";
-          body.gesture = dozing ? "lap" : USE[activity.name];
+          // With the cat on their lap there is nowhere there to put their hands, or a book.
+          body.gesture = this.catOnLap ? "aside" : dozing ? "lap" : USE[activity.name];
           if (station.focus) body.reach.copy(station.focus);
           activity.timer -= dt;
-          // With the cat sitting there looking at them, the book can wait.
-          const watched = activity.name === "sofa" && !dozing && this.seesCat && this.mayPlay()
+          // Stopped at their knees where they can see it, it wants to come up.
+          const atKnees = this.catAtKnees;
+          if (!dozing && atKnees && this.time > this.beckonAfter && this.seesCat && this.catStill > BECKON_STILL && this.welcoming) {
+            this.beckon(activity);
+            break;
+          }
+          // With the cat sitting further off looking at them, the book can wait. (Not with it sitting on them: there is no pointing a light at the floor round a cat.)
+          const watched = activity.name === "sofa" && !dozing && !atKnees && !this.catOnLap && this.seesCat && this.mayPlay()
             && Math.hypot(this.catPoint.x - body.position.x, this.catPoint.z - body.position.z) < PLAY_RANGE;
           this.playNotice = watched ? this.playNotice + dt : 0;
           if (this.playNotice > PLAY_NOTICE) {
             this.beginPlay(activity);
             break;
           }
-          if (activity.name === "sofa" && !dozing && activity.timer < 14) {
+          if (activity.name === "sofa" && !dozing && activity.timer < 14 && this.time > this.dozeAfter) {
             // A page or two and the book wins.
             activity.stage = "doze";
             this.dozing = true;
@@ -1196,10 +1572,19 @@ export class Human {
 
   private moveCapsule(): void {
     const body = this.body;
+    const physics = this.world.physics;
     const pelvis = body.rig.pose.pelvis;
     va.set(pelvis.x, body.position.y + 0.76, pelvis.z);
-    if (this.placed) this.capsule.setNextKinematicTranslation(va);
-    else this.capsule.setTranslation(va, true);
+    physics.moveKinematic(this.capsule, va, 0, !this.placed);
+    // Sat down, they are a different shape: one a cat can get in close to, and up onto.
+    const seat = body.seat;
+    const down = seat !== null && body.sitting > 0.7;
+    if (down && seat) physics.moveKinematic(this.seated, seat.position, seat.yaw, !this.seatedOut);
+    if (down !== this.seatedOut || !this.placed) {
+      this.seatedOut = down;
+      physics.setLayer(this.seated, down ? "human" : "none");
+      physics.setLayer(this.capsule, down ? "none" : "human");
+    }
     this.placed = true;
   }
 }

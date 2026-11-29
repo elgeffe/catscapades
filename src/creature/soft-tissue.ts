@@ -63,6 +63,9 @@ const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
 const rotationMatrix = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
+/** How quickly loose flesh right under a hand takes up the hand's speed, per second; and how hard the hand bears down on it, m/s². */
+const RUB_DRAG = 42;
+const RUB_PRESS = 4.5;
 
 /**
  * Advances a damped spring exactly. `y` is displacement from the target and
@@ -181,6 +184,30 @@ export class SoftTissue {
   kick(velocity: THREE.Vector3, scale = 1): void {
     for (const soft of this.softs) soft.velocity.addScaledVector(velocity, scale);
     for (const muscle of this.muscles) muscle.velocity.addScaledVector(velocity, scale * (1 - 0.7 * muscle.tone));
+  }
+
+  /**
+   * Something lying on the animal and moving over it: a hand. Whatever is
+   * loose within `reach` of `point` goes along with it, more the nearer it
+   * is, and is pressed in under it. `velocity` is how the thing is moving in
+   * the world, m/s; `into` is the way it presses, of unit length; `grip` is
+   * how firmly it lies, 0..1. Call it every frame the thing is there. What it
+   * lets go of springs back, and takes a moment to settle.
+   */
+  rub(point: THREE.Vector3, velocity: THREE.Vector3, into: THREE.Vector3, reach: number, grip: number, dt: number): void {
+    if (grip <= 0 || dt <= 0 || reach <= 0 || !this.primed) return;
+    const carry = (centre: THREE.Vector3, moving: THREE.Vector3, slack: number): void => {
+      const distance = centre.distanceTo(point);
+      if (distance >= reach) return;
+      const near = 1 - distance / reach;
+      const hold = near * near * grip * slack;
+      // Skin under a hand goes where the hand goes, as far as it has the slack to.
+      moving.lerp(velocity, 1 - Math.exp(-RUB_DRAG * hold * dt));
+      moving.addScaledVector(into, RUB_PRESS * hold * dt);
+    };
+    for (const soft of this.softs) carry(soft.centre, soft.velocity, 1);
+    // A muscle that is working is not to be pushed about.
+    for (const muscle of this.muscles) carry(muscle.centre, muscle.velocity, 1 - 0.6 * muscle.tone);
   }
 
   /** Current fur displacement of a bone, in strand lengths. */

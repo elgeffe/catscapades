@@ -52,6 +52,10 @@ export class Cat {
   mouthOpen = 0;
   /** 0..1 as the face is pulled taut by a yawn: ears back and out, whiskers fanned forward. */
   taut = 0;
+  /** 0..1 as the ears are laid out sideways under a hand going over them. They come back up by themselves. */
+  earsFlat = 0;
+  /** 0..1 as the cat is being made much of: whiskers forward, and nothing else on its mind. */
+  pampered = 0;
   /** How hard the cat has been working, 0 rested .. 1 blown. It breathes faster and deeper for it, and goes on doing so for a while after. */
   exertion = 0;
   /** 0..1 as a long deep breath is drawn and held, as in a yawn. Letting it go lets the breath out. */
@@ -75,6 +79,29 @@ export class Cat {
   private tailTwitch = 0;
   /** Where in a breath the cat is: 0 as it starts to breathe in, round to 1 as the next one starts. */
   private breathPhase = 0;
+  /**
+   * The line down its back: where each point of it is on the cat at rest,
+   * the bones that carry the skin there with how much of it each carries,
+   * and where that puts the point now.
+   */
+  private readonly backRest: THREE.Vector3[];
+  private readonly backCarriers: { readonly bone: THREE.Bone; readonly inverse: THREE.Matrix4; readonly weight: number }[][];
+  private readonly backPoints: THREE.Vector3[];
+  private readonly backNormals: THREE.Vector3[];
+  private readonly backLengths: number[];
+  private backIndex = 1;
+  private backMeasured = -1;
+  private solves = 0;
+  /**
+   * A hand on its back: how far along it last lay, how far along the coat is
+   * still down behind it, where in the world it was last frame, how firmly
+   * it lies (smoothed), and whether it was there last frame at all.
+   */
+  private strokeAlong = 0;
+  private strokeWake = 0;
+  private readonly strokeAt = new THREE.Vector3();
+  private strokeWeight = 0;
+  private stroking = false;
 
   constructor(readonly environment: CatEnvironment, options: CatOptions = {}) {
     this.model = options.model ?? null;
@@ -86,8 +113,168 @@ export class Cat {
     this.tail = new TailSim(this.anatomy.landmarks.tailSegments, this.anatomy.landmarks.tailSegmentLength);
     this.flesh = new SoftTissue(this.skeleton, this.model ? this.model.fur.uniforms.furLagTexture.value : null);
     this.headIndex = this.skeleton.index("head");
+    const line = this.anatomy.landmarks.backLine;
+    const inverses = this.skeleton.skeleton.boneInverses;
+    this.backRest = line.map((station) => new THREE.Vector3().fromArray(station.point));
+    this.backCarriers = line.map((station) =>
+      station.bones.map(({ bone, weight }) => ({ bone: this.skeleton.bone(bone), inverse: inverses[this.skeleton.index(bone)] as THREE.Matrix4, weight })),
+    );
+    this.backPoints = line.map(() => new THREE.Vector3());
+    this.backNormals = line.map(() => new THREE.Vector3(0, 1, 0));
+    this.backLengths = line.map(() => 0);
     this.locomotion.onFootfall = (foot, impact) => this.footfall(foot, impact);
     this.settle();
+  }
+
+  /** How long the line down its back is as it is posed now, from between the ears to the root of the tail, metres. */
+  get backLength(): number {
+    this.measureBack();
+    return this.backLengths[this.backLengths.length - 1] as number;
+  }
+
+  /**
+   * A point on the top of the cat as it is posed now: `along` is 0 between
+   * the ears and 1 at the root of the tail, and goes evenly by distance in
+   * between. `normal`, if given, is set to the way the skin faces there, and
+   * `tangent` to the way the line runs, towards the tail.
+   */
+  backPoint(along: number, out: THREE.Vector3, normal?: THREE.Vector3, tangent?: THREE.Vector3): THREE.Vector3 {
+    this.measureBack();
+    const at = clamp01(along);
+    if (normal || tangent) {
+      // Which way the line runs is taken across a finger's width of it, not at the point: where the neck is bent
+      // right back the curve through the joints turns a corner in next to no distance, and a hand that took its
+      // bearings from that would twitch as it went over.
+      this.backCurve(Math.min(1, at + BACK_SPAN), backAhead);
+      this.backCurve(Math.max(0, at - BACK_SPAN), backBehind);
+      const run = backRun.subVectors(backAhead, backBehind);
+      if (run.lengthSq() < 1e-10) run.set(0, 0, -1);
+      run.normalize();
+      tangent?.copy(run);
+      const t = this.backCurve(at, out);
+      if (normal) {
+        // Square to the line, and as nearly as that allows the way the skin faces at the points on either side:
+        // going over from the one to the next by degrees.
+        const index = this.backIndex;
+        normal.copy(this.backNormals[index - 1] as THREE.Vector3).lerp(this.backNormals[index] as THREE.Vector3, t);
+        normal.addScaledVector(run, -normal.dot(run));
+        if (normal.lengthSq() < 1e-8) normal.set(0, 1, 0);
+        normal.normalize();
+      }
+      return out;
+    }
+    this.backCurve(at, out);
+    return out;
+  }
+
+  /**
+   * The line down the back as a smooth curve through the points on the
+   * bones: sets `out` to where it is `along` it, 0..1, and `backIndex` to
+   * the point it has just passed or is coming to. Returns how far it is from
+   * the one before that to that one, 0..1.
+   */
+  private backCurve(along: number, out: THREE.Vector3): number {
+    const points = this.backPoints;
+    const lengths = this.backLengths;
+    const last = points.length - 1;
+    const want = along * (lengths[last] as number);
+    let index = 1;
+    while (index < last && (lengths[index] as number) < want) index += 1;
+    const from = lengths[index - 1] as number;
+    const to = lengths[index] as number;
+    const t = to > from ? (want - from) / (to - from) : 0;
+    const p0 = points[Math.max(0, index - 2)] as THREE.Vector3;
+    const p1 = points[index - 1] as THREE.Vector3;
+    const p2 = points[index] as THREE.Vector3;
+    const p3 = points[Math.min(last, index + 1)] as THREE.Vector3;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    out.set(0, 0, 0)
+      .addScaledVector(p0, -0.5 * t3 + t2 - 0.5 * t)
+      .addScaledVector(p1, 1.5 * t3 - 2.5 * t2 + 1)
+      .addScaledVector(p2, -1.5 * t3 + 2 * t2 + 0.5 * t)
+      .addScaledVector(p3, 0.5 * t3 - 0.5 * t2);
+    this.backIndex = index;
+    return t;
+  }
+
+  /**
+   * A hand lying on the cat's back, `along` it as for `backPoint` and
+   * `weight` firm, 0..1. Call it once a frame, hand or no hand. The loose
+   * skin under the hand is carried along with it, and the coat is laid flat
+   * under it and stays down for a little way behind.
+   */
+  stroked(along: number, weight: number, dt: number): void {
+    const firm = clamp01(weight);
+    if (firm > 0) {
+      if (!this.stroking) this.strokeWake = along;
+      this.strokeAlong = along;
+    }
+    // Where the hand lies, or lay last: the coat takes a moment to come up after it has gone.
+    const point = this.backPoint(this.strokeAlong, strokePoint, strokeNormal, strokeRun);
+    if (firm > 0 && dt > 0) {
+      if (this.stroking) {
+        strokeVelocity.subVectors(point, this.strokeAt).multiplyScalar(1 / dt);
+        // A hand that has only now arrived drags nothing; nor does one that has jumped from one place to another.
+        if (strokeVelocity.lengthSq() < 4) this.flesh.rub(point, strokeVelocity, strokeInto.copy(strokeNormal).negate(), RUB_REACH, firm, dt);
+      }
+      this.strokeAt.copy(point);
+    }
+    this.stroking = firm > 0;
+    this.strokeWeight = damp(this.strokeWeight, firm, firm > this.strokeWeight ? 18 : 5, dt);
+    this.strokeWake += (this.strokeAlong - this.strokeWake) * (1 - Math.exp(-dt / WAKE_TIME));
+    const model = this.model;
+    if (!model) return;
+    const uniforms = model.fur.uniforms;
+    uniforms.furPress.value.set(point.x, point.y, point.z, PRESS_REACH * this.strokeWeight);
+    // Laid over the way the hand goes, which is the way the coat lies anyway, and pressed down.
+    uniforms.furPressLag.value.copy(strokeRun).multiplyScalar(1.1).addScaledVector(strokeNormal, -0.9);
+    this.backPoint(this.strokeWake, uniforms.furPressWake.value);
+  }
+
+  private measureBack(): void {
+    if (this.backMeasured === this.solves) return;
+    this.backMeasured = this.solves;
+    const points = this.backPoints;
+    const normals = this.backNormals;
+    let length = 0;
+    for (let index = 0; index < points.length; index += 1) {
+      // Each point goes where a vertex of the skin there would: moved from its place at rest by every bone that
+      // has a share of it, in proportion. `top` is what those bones make of straight up, kept for the moment
+      // where the answer is to go.
+      const rest = this.backRest[index] as THREE.Vector3;
+      const point = (points[index] as THREE.Vector3).set(0, 0, 0);
+      const top = (normals[index] as THREE.Vector3).set(0, 0, 0);
+      for (const carrier of this.backCarriers[index] as (typeof this.backCarriers)[number]) {
+        backSkin.multiplyMatrices(carrier.bone.matrixWorld, carrier.inverse);
+        point.addScaledVector(backMoved.copy(rest).applyMatrix4(backSkin), carrier.weight);
+        top.addScaledVector(backMoved.set(0, 1, 0).transformDirection(backSkin), carrier.weight);
+      }
+      if (index > 0) length += point.distanceTo(points[index - 1] as THREE.Vector3);
+      this.backLengths[index] = length;
+    }
+    // Which way the skin faces at each point. Along the back that is the way the tops of the bones under it
+    // face. Up the back of the neck and over the skull it is not: there the line runs the way the bones' tops
+    // point, and they have nothing to say about which side of the line is out. So the answer is carried
+    // forward from the tail, turned only as the line turns, and the bones are listened to as far as their top
+    // is square to the line there.
+    const last = points.length - 1;
+    for (let index = last; index >= 0; index -= 1) {
+      const run = backRun.subVectors(points[Math.max(0, index - 1)] as THREE.Vector3, points[Math.min(last, index + 1)] as THREE.Vector3).normalize();
+      const normal = normals[index] as THREE.Vector3;
+      const up = backUp.copy(normal);
+      if (up.lengthSq() > 1e-8) up.normalize();
+      up.addScaledVector(run, -up.dot(run));
+      if (index === last) normal.copy(up);
+      else {
+        normal.copy(normals[index + 1] as THREE.Vector3);
+        normal.addScaledVector(run, -normal.dot(run)).normalize();
+        // `up` is as long as the bones' top is square to the line: at its shortest it is not listened to at all.
+        normal.addScaledVector(up, up.length());
+      }
+      if (normal.lengthSq() < 1e-8) normal.set(0, 1, 0);
+      normal.normalize();
+    }
   }
 
   /** Middle of the body (half-way between shoulders and hips), wherever the cat is: on the ground or in the air. */
@@ -113,6 +300,7 @@ export class Cat {
     this.tail.reset(root, tailFrame);
     this.copyTail();
     this.rig.solve();
+    this.solves += 1;
     this.flesh.reset();
     this.flesh.step(0);
     this.headPrevious.copy(this.rig.positions[this.headIndex] as THREE.Vector3);
@@ -146,6 +334,7 @@ export class Cat {
     this.updateBreath(dt);
     this.updateTail(dt);
     this.rig.solve();
+    this.solves += 1;
 
     // Muscle tone follows what each leg is doing.
     const activation = this.flesh.activation;
@@ -168,7 +357,7 @@ export class Cat {
     if (model) {
       this.flesh.furLag(this.headIndex, scratch);
       model.whiskers.sway.copy(scratch).multiplyScalar(0.012);
-      model.whiskers.setFan(lerp(0.25, 1, clamp01(this.mood.alert * 0.6 + this.mood.hunting * 0.6 + this.taut * 0.7)) - this.mood.annoyed * 0.3);
+      model.whiskers.setFan(lerp(0.25, 1, clamp01(this.mood.alert * 0.6 + this.mood.hunting * 0.6 + this.taut * 0.7 + clamp01(this.pampered) * 0.5)) - this.mood.annoyed * 0.3);
       // Pleased with itself, its upper lids come part of the way down: the look of a cat that knows what it is doing.
       const closed = clamp01(Math.max(this.blink, this.eyesClosed, this.mood.smug * SMUG_LIDS));
       model.eyes.setLids(closed, clamp01(this.mood.smug * 0.55 + this.mood.annoyed * 0.35 + (1 - this.mood.alert) * 0.25));
@@ -193,7 +382,8 @@ export class Cat {
 
     // Ears: forward when interested, back and flat when cross or running flat out.
     const back = clamp01(mood.annoyed + gallop * 0.55 + clamp01(this.taut) * 0.6);
-    const forward = clamp01(mood.alert * 0.5 + mood.hunting * 0.6) * (1 - back);
+    const flat = clamp01(this.earsFlat) * (1 - back);
+    const forward = clamp01(mood.alert * 0.5 + mood.hunting * 0.6) * (1 - back) * (1 - flat);
     for (const key of ["L", "R"] as const) {
       const side = key === "L" ? 1 : -1;
       this.earFlickTimer[key] -= dt;
@@ -203,9 +393,10 @@ export class Cat {
       }
       this.earFlick[key] = damp(this.earFlick[key], 0, 9, dt);
       const ear = pose.ears[key];
-      ear.x = forward * 0.16 - back * 0.85;
-      ear.y = side * (back * 0.5 + this.earFlick[key] * 0.55 - forward * 0.12);
-      ear.z = -side * back * 0.6;
+      // Under a hand they go out sideways more than back: there is no fright in it.
+      ear.x = forward * 0.16 - back * 0.85 - flat * 0.42;
+      ear.y = side * (back * 0.5 + this.earFlick[key] * 0.55 * (1 - flat) - forward * 0.12 + flat * 0.22);
+      ear.z = -side * (back * 0.6 + flat * 0.78);
       // Ear tips are thin cartilage: they trail the head.
       const local = this.headVelocity.y * 0.03 - this.headVelocity.length() * 0.012;
       pose.earTips[key] = clamp(this.earTipSpring[key].step(local, 7, 0.3, dt), -0.35, 0.35);
@@ -292,6 +483,24 @@ export class Cat {
 const BREATH_IN = 0.36;
 /** How far a cat that is thoroughly pleased with itself lets its upper lids down: 1 would be shut. */
 const SMUG_LIDS = 0.32;
+/** How far from the middle of a hand the loose skin feels it, and how far from it the coat is laid flat, metres. */
+const RUB_REACH = 0.11;
+const PRESS_REACH = 0.056;
+/** How long the coat stays down behind a hand, seconds. */
+const WAKE_TIME = 0.28;
 const scratch = new THREE.Vector3();
+const strokePoint = new THREE.Vector3();
+const strokeNormal = new THREE.Vector3();
+const strokeRun = new THREE.Vector3();
+const strokeVelocity = new THREE.Vector3();
+const strokeInto = new THREE.Vector3();
+const backRun = new THREE.Vector3();
+const backUp = new THREE.Vector3();
+const backAhead = new THREE.Vector3();
+const backBehind = new THREE.Vector3();
+const backMoved = new THREE.Vector3();
+const backSkin = new THREE.Matrix4();
+/** How far either side of a point on the back the line is looked at to tell which way it runs there, as a share of its length. */
+const BACK_SPAN = 0.03;
 const tailFrame = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);

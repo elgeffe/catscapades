@@ -27,17 +27,29 @@ export type Gesture =
   | "warn" // right hand up with a finger going from side to side
   | "hold" // right hand carrying something
   | "lap" // resting on the knees
+  | "stroke" // one hand laid flat on something at `reach`, the other out of the way
+  | "sting" // that hand snatched back and shaken, because something has bitten it
+  | "aside" // both hands down beside them, because there is somebody on their lap
+  | "pat" // right hand patting their knee, to say that there is room on it
   | "flail"; // windmilling
 
 export interface Seat {
   /** Where the hips go: x, z, and the height of the seat. */
   readonly position: THREE.Vector3;
   readonly yaw: number;
+  /** How far they lean back into it, radians, beyond sitting up straight. */
+  readonly recline?: number;
+  /** How far out in front of the hips the feet rest, metres, if not tucked under a chair's worth. */
+  readonly legs?: number;
 }
 
 const TAU = Math.PI * 2;
+/** How far out in front of the hips the feet rest on an upright chair, metres. */
+const SEAT_LEGS = 0.44;
 /** How fast a warning finger goes from side to side, radians a second. */
 const WAG_RATE = 8.5;
+/** How fast a hand pats a knee: half a turn of this is one pat. */
+const PAT_RATE = 9.5;
 /** How the ankle moves as the foot rocks over the heel at the start of a step and the toes at the end, metres. */
 const HEEL_BACK = 0.024;
 const HEEL_UP = 0.019;
@@ -45,6 +57,8 @@ const TOE_FORWARD = 0.067;
 const TOE_UP = 0.055;
 const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
+const vc = new THREE.Vector3();
+const vd = new THREE.Vector3();
 const forward = new THREE.Vector3();
 const left = new THREE.Vector3();
 
@@ -62,8 +76,11 @@ export class HumanBody {
   /** 0 standing .. 1 squatting on the heels. */
   crouch = 0;
   gesture: Gesture = "swing";
-  /** The point `type` and `reach` go for and `point` points at, in the world. */
+  /** The point `type` and `reach` go for, `point` points at and `stroke` lays a palm on, in the world. */
   readonly reach = new THREE.Vector3();
+  /** For `stroke`: which hand, and the way what it is laid on faces there. */
+  handed: Side = "R";
+  readonly reachNormal = new THREE.Vector3(0, 1, 0);
   /** Something to look at, or null to look where they are going. */
   lookAt: THREE.Vector3 | null = null;
   /** Set to 1 to trip; it wears off by itself. */
@@ -78,7 +95,7 @@ export class HumanBody {
   private phase = 0;
   private previousYaw = 0;
   private turning = 0;
-  private readonly lastSeat = { position: new THREE.Vector3(), yaw: 0 };
+  private readonly lastSeat = { position: new THREE.Vector3(), yaw: 0, recline: 0, legs: SEAT_LEGS };
   private readonly walk = new HumanPose();
   private readonly sit = new HumanPose();
   private readonly squat = new HumanPose();
@@ -86,9 +103,11 @@ export class HumanBody {
   private readonly hand: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(0.235, -0.5, 0), R: new THREE.Vector3(-0.235, -0.5, 0) };
   private elbowOut = 0.3;
   private elbowDown = 0;
+  private readonly palmFlat: Record<Side, number> = { L: 0, R: 0 };
   private headYaw = 0;
   private headPitch = 0;
   private readonly shoulderDrop: number;
+  private readonly shoulderWidth: number;
 
   constructor(model?: HumanModel) {
     this.anatomy = model ? model.anatomy : buildHumanAnatomy();
@@ -96,6 +115,7 @@ export class HumanBody {
     this.rig = new HumanRig(this.skeleton, this.anatomy);
     const marks = this.anatomy.landmarks;
     this.shoulderDrop = marks.shoulder.L[1] - marks.pelvis[1];
+    this.shoulderWidth = marks.shoulder.L[0];
     this.update(0);
   }
 
@@ -144,6 +164,8 @@ export class HumanBody {
     if (this.seat) {
       this.lastSeat.position.copy(this.seat.position);
       this.lastSeat.yaw = this.seat.yaw;
+      this.lastSeat.recline = this.seat.recline ?? 0;
+      this.lastSeat.legs = this.seat.legs ?? SEAT_LEGS;
     }
     this.crouching = damp(this.crouching, this.crouch, 5, dt);
     this.stumble = Math.max(0, this.stumble - dt * 1.3);
@@ -217,7 +239,7 @@ export class HumanBody {
       const seatLeft = vb.set(seatForward.z, 0, -seatForward.x);
       sit.yaw = seat.yaw;
       sit.pelvis.set(seat.position.x, seat.position.y + 0.095, seat.position.z);
-      sit.pitch = -0.1;
+      sit.pitch = -0.1 - seat.recline;
       sit.roll = 0;
       sit.twist = 0;
       sit.side = 0;
@@ -225,7 +247,7 @@ export class HumanBody {
       for (const s of SIDES) {
         const sign = s === "L" ? 1 : -1;
         const foot = sit.feet[s];
-        foot.position.copy(sit.pelvis).addScaledVector(seatForward, 0.44).addScaledVector(seatLeft, sign * 0.105);
+        foot.position.copy(sit.pelvis).addScaledVector(seatForward, seat.legs).addScaledVector(seatLeft, sign * 0.105);
         foot.position.y = this.position.y + marks.ankle.L[1];
         foot.pitch = 0;
         foot.yaw = sign * 0.1;
@@ -281,6 +303,7 @@ export class HumanBody {
       const sign = s === "L" ? 1 : -1;
       const want = vb;
       let world = false;
+      let flat = false;
       switch (gesture) {
         case "hips":
           want.set(sign * 0.205, -0.4, 0.03);
@@ -311,6 +334,36 @@ export class HumanBody {
           break;
         case "lap":
           want.set(sign * 0.11, -0.43, 0.3);
+          break;
+        case "stroke":
+          if (s === this.handed) {
+            // Palm down on it, wherever it is and whichever way it faces.
+            const from = vc.copy(shoulders).addScaledVector(left, sign * this.shoulderWidth);
+            this.rig.layHand(s, this.reach, vd.copy(this.reachNormal).negate(), from, want);
+            world = true;
+            flat = true;
+          } else if (this.sitting > 0.5) {
+            // The other one out of the way, on the cushion beside them.
+            want.set(sign * 0.27, -0.5, 0.1);
+          } else want.set(sign * 0.22, -0.45, 0.08);
+          elbowOut = 0.6;
+          break;
+        case "sting":
+          if (s === this.handed) {
+            // Up in front of the chest, out of harm's way, and shaken as if that would help.
+            want.set(sign * (0.13 + Math.sin(time * 27 + 1) * 0.022), -0.1 + Math.sin(time * 31) * 0.04, 0.27);
+          } else if (this.sitting > 0.5) want.set(sign * 0.27, -0.5, 0.1);
+          else want.set(sign * 0.22, -0.45, 0.08);
+          elbowOut = 0.55;
+          break;
+        case "aside":
+          if (this.sitting > 0.5) want.set(sign * 0.27, -0.5, 0.1);
+          else want.set(sign * 0.22, -0.45, 0.08);
+          elbowOut = 0.6;
+          break;
+        case "pat":
+          // Up off the knee and down on it again, three times a second: the other one stays where it was.
+          want.set(sign * 0.11, -0.43 + (s === "R" ? Math.abs(Math.sin(time * PAT_RATE)) * 0.07 : 0), 0.3);
           break;
         case "flail":
           want.set(sign * 0.44, -0.02 + Math.sin(time * 23 + sign * 1.5) * 0.12, 0.22);
@@ -369,10 +422,13 @@ export class HumanBody {
         want.set(x, want.y, z);
       }
       const hand = this.hand[s];
-      const rate = 1 - Math.exp(-(gesture === "swing" ? 16 : 10) * dt);
+      // A hand that is on something keeps up with it: anything slower and it trails behind what it is stroking.
+      const rate = 1 - Math.exp(-(gesture === "swing" ? 16 : flat || gesture === "sting" || gesture === "pat" ? 28 : 10) * dt);
       hand.lerp(want, dt > 0 ? rate : 1);
       pose.hands[s].copy(shoulders).addScaledVector(left, hand.x).addScaledVector(forward, hand.z);
       pose.hands[s].y += hand.y;
+      this.palmFlat[s] = damp(this.palmFlat[s], flat ? 1 : 0, 9, dt);
+      pose.palmFlat[s] = this.palmFlat[s];
     }
     this.elbowOut = damp(this.elbowOut, elbowOut, 8, dt);
     pose.elbowOut = this.elbowOut;

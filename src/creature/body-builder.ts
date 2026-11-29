@@ -180,11 +180,7 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
       const dz = z - shape.cz;
       const reach = ownerReach[p] as number;
       if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
-      const falloff = part.falloff ?? DEFAULT_FALLOFF;
-      const distance = shape.distance(x, y, z);
-      if (distance >= falloff) continue;
-      const t = 1 - Math.max(0, distance) / falloff;
-      const influence = t * t * t * (part.strength ?? 1);
+      const influence = claim(part, x, y, z);
       if (influence <= 0) continue;
 
       total += influence;
@@ -197,19 +193,7 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
       gy += flow[1] * influence;
       gz += flow[2] * influence;
 
-      if (part.bind === undefined) continue;
-      if (typeof part.bind === "number") {
-        if ((boneAccumulator[part.bind] as number) === 0) touched.push(part.bind);
-        boneAccumulator[part.bind] = (boneAccumulator[part.bind] as number) + influence;
-      } else {
-        const written = part.bind(x, y, z, scratchWeights);
-        for (let w = 0; w < written; w += 1) {
-          const entry = scratchWeights[w] as BoneWeight;
-          if (entry.weight <= 0) continue;
-          if ((boneAccumulator[entry.bone] as number) === 0) touched.push(entry.bone);
-          boneAccumulator[entry.bone] = (boneAccumulator[entry.bone] as number) + influence * entry.weight;
-        }
-      }
+      tally(part, influence, x, y, z, boneAccumulator, touched, scratchWeights);
     }
 
     // ---- skin weights: keep the eight strongest bones ----------------------
@@ -318,6 +302,78 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
   timings.relax = (now() - stamp) / 1000;
 
   return { ...surface, skinIndex0, skinWeight0, skinIndex1, skinWeight1, colors, fur, timings };
+}
+
+/**
+ * How strongly a part claims the skin at a point of the rest pose: wholly on
+ * or inside it, and less and less out to its falloff, where it has no say.
+ */
+function claim(part: BodyPart, x: number, y: number, z: number): number {
+  const falloff = part.falloff ?? DEFAULT_FALLOFF;
+  const distance = part.shape.distance(x, y, z);
+  if (distance >= falloff) return 0;
+  const t = 1 - Math.max(0, distance) / falloff;
+  return t * t * t * (part.strength ?? 1);
+}
+
+/**
+ * Adds what a part's claim on a point is worth to each of the bones the part
+ * hangs from. `touched` lists the bones that have anything against them so
+ * far, so that the tally can be read and wiped without going through them all.
+ */
+function tally(
+  part: BodyPart,
+  influence: number,
+  x: number,
+  y: number,
+  z: number,
+  accumulator: Float32Array,
+  touched: number[],
+  scratch: BoneWeight[],
+): void {
+  if (part.bind === undefined) return;
+  if (typeof part.bind === "number") {
+    if ((accumulator[part.bind] as number) === 0) touched.push(part.bind);
+    accumulator[part.bind] = (accumulator[part.bind] as number) + influence;
+    return;
+  }
+  const written = part.bind(x, y, z, scratch);
+  for (let w = 0; w < written; w += 1) {
+    const entry = scratch[w] as BoneWeight;
+    if (entry.weight <= 0) continue;
+    if ((accumulator[entry.bone] as number) === 0) touched.push(entry.bone);
+    accumulator[entry.bone] = (accumulator[entry.bone] as number) + influence * entry.weight;
+  }
+}
+
+/**
+ * Which bones carry the skin at a point of the rest pose, and how much of it
+ * each: strongest first, adding up to one. It is the answer every vertex of a
+ * body starts from, so that something which is no part of the skin but has to
+ * go where the skin goes (a line for a hand to follow) can be carried the way
+ * the skin under it is.
+ *
+ * It is the answer before the weights are spread over loose skin, which takes
+ * the whole surface to do. That spreading moves a point on a bent body by a
+ * few millimetres at most.
+ */
+export function skinBinding(parts: readonly BodyPart[], boneCount: number, x: number, y: number, z: number): BoneWeight[] {
+  const accumulator = new Float32Array(boneCount);
+  const touched: number[] = [];
+  const scratch: BoneWeight[] = [];
+  for (let index = 0; index < INFLUENCES; index += 1) scratch.push({ bone: 0, weight: 0 });
+  for (const part of parts) {
+    if (part.subtract) continue;
+    const influence = claim(part, x, y, z);
+    if (influence > 0) tally(part, influence, x, y, z, accumulator, touched, scratch);
+  }
+  const out = touched.map((bone) => ({ bone, weight: accumulator[bone] as number }));
+  out.sort((a, b) => b.weight - a.weight);
+  out.length = Math.min(out.length, INFLUENCES);
+  let sum = 0;
+  for (const entry of out) sum += entry.weight;
+  for (const entry of out) entry.weight /= sum;
+  return out;
 }
 
 /**

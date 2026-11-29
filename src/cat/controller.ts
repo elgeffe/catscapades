@@ -77,6 +77,8 @@ export interface CatSenses {
   onPounce?(paws: THREE.Vector3): boolean;
   /** The cat's teeth have started going at something it cannot get at. */
   onChatter?(): void;
+  /** The cat has snapped at the hand that was on it: its teeth have this moment shut. Return true if they found it. */
+  onNip?(): boolean;
 }
 
 export type Posture = "stand" | "sit" | "lie";
@@ -191,12 +193,35 @@ export class CatController {
    * their face is. Set by the game, or left null.
    */
   audience: THREE.Vector3 | null = null;
+  /**
+   * A hand on the cat: how far along it is, from between the ears (0) to the
+   * root of the tail (1); how firmly it lies there, 0..1; for a hand that is
+   * over the cat and not on it yet, how near it has come, 0..1; and which
+   * side of the cat the arm it is on the end of comes from, 1 its left and
+   * -1 its right, or 0 if there is no saying. Set by the game. No weight and
+   * no nearness is no hand at all.
+   */
+  readonly touch = { along: 0, weight: 0, near: 0, side: 0 };
+  /**
+   * How much it is enjoying being made a fuss of, 0..1. It comes on with the
+   * hand and takes its time going: the purr is this, and so is most of what
+   * its face does.
+   */
+  bliss = 0;
+  /** True while it is treading with its forepaws for the pleasure of it. */
+  kneading = false;
   /** Set to let the cat please itself when left alone: sit, wash, yawn, doze off, stretch. */
   autoRest = true;
   /** What it does then. */
   readonly leisure: CatLeisure;
   /** Seconds of fright left. While it lasts the cat bolts, whatever the player wants. */
   spooked = 0;
+  /**
+   * Seconds left of getting down from somewhere it has been asked to leave.
+   * While it lasts the cat goes, whatever the player wants, but there is no
+   * fright in it: it walks, and keeps hold of what it had.
+   */
+  shifting = 0;
   /** Extra velocity for this frame, m/s: something is shouldering the cat aside. Cleared once used. */
   readonly push = new THREE.Vector3();
   /** Seconds of eating left: head down, jaw going. */
@@ -285,6 +310,20 @@ export class CatController {
   private dipTime = -1;
   private readonly dipPoint = new THREE.Vector3();
   private bitten = false;
+  /**
+   * A snap at a hand: seconds into it, or -1; how far along the cat the
+   * hand was, and which side the head goes round to get at it; how far open
+   * the jaw is; whether the teeth have shut yet; and how far round and up
+   * the head is being taken, 0..1.
+   */
+  private nipTime = -1;
+  private nipAlong = 0;
+  private nipSide: 1 | -1 = 1;
+  private nipJaw = 0;
+  private nipShut = false;
+  private nipTurn = 0;
+  /** Seconds left of looking whoever it has bitten in the eye. */
+  private gloat = 0;
   private scratchClock = 0;
   private scratchSurface = 0;
   private lastStroke = 0;
@@ -303,6 +342,25 @@ export class CatController {
   private readonly spookCommand: CatCommand = createCommand();
   private readonly mouthLocal = new THREE.Vector3();
   private readonly headBone: THREE.Bone;
+  /**
+   * What it feels of a hand, each smoothed so that nothing about the cat
+   * jumps when the hand does: one coming to its head (`meet`), one lying on
+   * its head, on the back of its neck, along its back and on its rump, and
+   * the first weight of one arriving (`give`).
+   */
+  private readonly felt = { meet: 0, head: 0, nape: 0, back: 0, rump: 0, give: 0 };
+  /** Whether a hand was on it a moment ago, and how far along the cat it came down. */
+  private handOn = false;
+  private handCame = 0;
+  /** What being stroked does to its eyelids, 0..1, and to how its head is carried: metres up, and radians nose up. */
+  private strokedLids = 0;
+  private strokedRise = 0;
+  private strokedTilt = 0;
+  /** Seconds it has been made a fuss of, for whatever goes round and round while it is; and its feet, treading. */
+  private fussClock = 0;
+  private treadWait = 0;
+  private treadSide: 1 | -1 = 1;
+  private readonly fussTail = { lift: 0.2, curl: 0.55, sway: 0, hook: 0.35 };
 
   constructor(readonly cat: Cat, readonly senses: CatSenses = {}) {
     this.jump = new CatJump(cat);
@@ -336,7 +394,22 @@ export class CatController {
 
   /** True when the cat is doing something that movement should not interrupt. */
   get busy(): boolean {
-    return this.jump.active || this.swipePhase !== "none" || this.dipTime >= 0 || this.approach > 0;
+    return this.jump.active || this.swipePhase !== "none" || this.dipTime >= 0 || this.approach > 0 || this.nipTime >= 0;
+  }
+
+  /** True while there is a hand on the cat, or near enough over it to be got at with its teeth. */
+  get handy(): boolean {
+    return this.touch.weight > 0 || this.touch.near > NIP_NEAR;
+  }
+
+  /** True while it is snapping at a hand. */
+  get nipping(): boolean {
+    return this.nipTime >= 0;
+  }
+
+  /** True for a moment after it has bitten somebody: it wants to see how they have taken it. */
+  get gloating(): boolean {
+    return this.gloat > 0;
   }
 
   /** Asks the cat to drop what it is carrying. */
@@ -364,6 +437,7 @@ export class CatController {
   startle(fromX: number, fromZ: number): void {
     if (this.spooked > 0) return;
     this.spooked = 1.15;
+    this.shifting = 0;
     this.eating = 0;
     this.spookFrom.set(fromX, 0, fromZ);
     this.drop();
@@ -371,17 +445,32 @@ export class CatController {
     this.aiming = false;
     this.approach = 0;
     if (this.nudging) this.endNudge();
-    this.pickFlight();
+    const locomotion = this.cat.locomotion;
+    const dx = locomotion.chest.x - fromX;
+    const dz = locomotion.chest.z - fromZ;
+    this.pickFlight(Math.hypot(dx, dz) < 1e-3 ? locomotion.yaw : Math.atan2(dx, dz));
     this.senses.onStartle?.();
   }
 
-  /** Chooses which way to bolt: away from the fright if there is a way out there, otherwise the nearest way out to that. */
-  private pickFlight(): void {
+  /**
+   * Asks the cat to get down from where it is, the way given if there is a
+   * way down there: what a lap does when it is about to get up.
+   */
+  shift(yaw: number): void {
+    if (this.spooked > 0 || this.shifting > 0 || this.jump.active) return;
+    this.shifting = 1.3;
+    this.eating = 0;
+    this.setPosture("stand");
+    this.aiming = false;
+    this.approach = 0;
+    if (this.nudging) this.endNudge();
+    this.pickFlight(yaw);
+  }
+
+  /** Chooses which way to go: `away` if there is a way out there, otherwise the nearest way out to that. */
+  private pickFlight(away: number): void {
     const locomotion = this.cat.locomotion;
     const chest = locomotion.chest;
-    const dx = chest.x - this.spookFrom.x;
-    const dz = chest.z - this.spookFrom.z;
-    const away = Math.hypot(dx, dz) < 1e-3 ? locomotion.yaw : Math.atan2(dx, dz);
     // Up on something, the way out is down; on the floor it is wherever there is room to run.
     const raised = locomotion.frontPoint.y > 0.25;
     this.spookYaw = away;
@@ -405,28 +494,33 @@ export class CatController {
     const cat = this.cat;
     const locomotion = cat.locomotion;
     const jump = this.jump;
-    if (this.spooked > 0) {
-      // Flight takes over: away from whatever it was, flat out.
-      this.spooked -= dt;
+    if (this.spooked > 0 || this.shifting > 0) {
+      // Flight takes over: away from whatever it was, flat out. Asked to move, it goes the same way at a walk.
+      const frightened = this.spooked > 0;
+      if (frightened) this.spooked -= dt;
+      else this.shifting -= dt;
       const flee = this.spookCommand;
       flee.moveX = Math.sin(this.spookYaw);
       flee.moveZ = Math.cos(this.spookYaw);
-      flee.sprint = true;
+      flee.sprint = frightened;
       command = flee;
     }
-    cat.mood.annoyed = damp(cat.mood.annoyed, this.spooked > 0 ? 1 : 0, this.spooked > 0 ? 25 : 1.1, dt);
+    // Cross, for as long as it is frightened or has its teeth in somebody, and for a while after.
+    const cross = this.spooked > 0 || this.nipTime >= 0;
+    cat.mood.annoyed = damp(cat.mood.annoyed, cross ? 1 : 0, cross ? 25 : 1.1, dt);
     const moveLength = Math.min(1, Math.hypot(command.moveX, command.moveZ));
     const wantsMove = moveLength > 0.12;
     this.steering = wantsMove;
     this.pawHeld = command.paw;
     const acting = wantsMove || command.jump || command.swipe || command.paw || command.grab || command.meow || command.sit || command.scratch;
     this.idle = acting || jump.active || this.eating > 0 ? 0 : this.idle + dt;
+    this.feel(dt);
 
     // ---- left to itself, the cat finds things to do -----------------------------------
     const leisure = this.leisure;
     // With that about there is no question of a wash or a nap.
     const rapt = this.enthralled && this.prey !== null && this.prey.distanceToSquared(locomotion.chest) < WATCH_RANGE * WATCH_RANGE;
-    const free = this.autoRest && !rapt && !acting && !jump.active && this.spooked <= 0 && this.eating <= 0 && !this.carrying
+    const free = this.autoRest && !rapt && !acting && !jump.active && this.spooked <= 0 && this.shifting <= 0 && this.eating <= 0 && !this.carrying
       && this.swipePhase === "none" && this.dipTime < 0 && this.approach <= 0 && !this.scratching && this.meowTime < 0
       && this.push.lengthSq() < 1e-4 && this.pinning <= 0;
     const restIn = leisure.update(dt, free, this.posture, this.autoPosture, this.sitValue, this.lieValue);
@@ -438,7 +532,7 @@ export class CatController {
     cat.deepBreath = leisure.deepBreath;
     cat.taut = leisure.taut;
     this.sleepLid = damp(this.sleepLid, leisure.asleep ? 1 : 0, 1.5, dt);
-    cat.eyesClosed = Math.max(this.sleepLid, leisure.eyes);
+    cat.eyesClosed = Math.max(this.sleepLid, leisure.eyes, this.strokedLids);
 
     // ---- in the air: nothing to decide but how to come out of it -------------------
     if (jump.active) {
@@ -480,7 +574,8 @@ export class CatController {
     }
     this.sitValue = damp(this.sitValue, this.posture === "sit" ? 1 : 0, this.posture === "sit" ? 3.2 : 7, dt);
     this.lieValue = damp(this.lieValue, this.posture === "lie" ? 1 : 0, this.posture === "lie" ? 2.6 : 6, dt);
-    locomotion.sit = this.sitValue;
+    // Sat down, with a hand at the root of its tail, it comes half-way up off its haunches after it.
+    locomotion.sit = this.sitValue * (1 - SIT_RISE * this.felt.rump);
     locomotion.lie = this.lieValue;
     const upright = 1 - clamp01((this.sitValue + this.lieValue) * 3);
 
@@ -491,11 +586,13 @@ export class CatController {
     const speed = Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
     const moveYaw = wantsMove ? Math.atan2(command.moveX, command.moveZ) : locomotion.yaw;
     let leaping = false;
-    if (this.spooked > 0 && (locomotion.atLedge || this.spookLeap) && this.swipePhase === "none") {
+    if ((this.spooked > 0 || this.shifting > 0) && (locomotion.atLedge || this.spookLeap) && this.swipePhase === "none") {
       // Up on something with nowhere to run: off it goes, as soon as it has turned to face the drop.
       if (Math.abs(angleDelta(locomotion.yaw, moveYaw)) < 1.1 && jump.plan(moveYaw, 0.2, this.aim, true) && this.aim.kind !== "hop") {
         jump.begin(this.aim, 0.2);
         this.spookLeap = false;
+        // Down is all that was asked of it.
+        this.shifting = 0;
         leaping = true;
       }
     } else if (pressed && speed > 1.4 && this.swipePhase === "none") {
@@ -689,9 +786,16 @@ export class CatController {
     this.advanceSwipe(dt);
 
     // ---- the mouth --------------------------------------------------------------------
-    if (command.grab && this.dipTime < 0 && this.swipePhase === "none" && this.eating <= 0) {
+    if (command.grab && this.dipTime < 0 && this.nipTime < 0 && this.swipePhase === "none" && this.eating <= 0) {
       if (this.carrying) this.drop();
-      else {
+      else if (this.handy) {
+        // There is a hand within reach of its teeth, and that is what they are for.
+        this.nipTime = 0;
+        this.nipShut = false;
+        this.nipAlong = clamp01(this.touch.along);
+        // Round by the side the arm comes from, where there is most to get hold of; or if there is no telling, by the other side from last time.
+        this.nipSide = this.touch.side > 0 ? 1 : this.touch.side < 0 ? -1 : this.nipSide === 1 ? -1 : 1;
+      } else {
         // Dip the head to whatever is in front and see what the teeth find.
         this.dipTime = 0;
         this.bitten = false;
@@ -722,6 +826,23 @@ export class CatController {
       }
       if (this.dipTime >= 0.42) this.dipTime = -1;
     }
+    this.nipJaw = 0;
+    if (this.nipTime >= 0) {
+      // Round at it with its mouth open, shut on it, and back as if nothing had happened.
+      this.nipTime += dt;
+      const t = this.nipTime / NIP_TIME;
+      this.nipJaw = smoothstep(0, 0.3, t) * (1 - smoothstep(NIP_SNAP - 0.05, NIP_SNAP + 0.04, t)) * 0.85;
+      this.nipTurn = 1 - smoothstep(0.72, 1, t);
+      if (!this.nipShut && t >= NIP_SNAP) {
+        this.nipShut = true;
+        if (this.senses.onNip?.()) this.gloat = NIP_GLOAT;
+      }
+      if (t >= 1) this.nipTime = -1;
+    } else {
+      this.nipTurn = 0;
+      this.gloat = Math.max(0, this.gloat - dt);
+      if (acting) this.gloat = 0;
+    }
     if (command.meow && this.meowTime < 0) {
       this.meowTime = 0;
       this.meowLength = this.carrying ? 0.3 : 0.55;
@@ -732,7 +853,9 @@ export class CatController {
     // ---- attention --------------------------------------------------------------------
     const mood = cat.mood;
     // Something alive nearby has all of its attention.
-    const prey = this.prey && leisure.act === "none" && !leisure.asleep && speed < 2.2
+    // (Unless somebody is making a fuss of it, which is not a thing to be distracted from.)
+    const pampered = this.bliss > 0.1 || this.felt.meet > 0.2;
+    const prey = this.prey && leisure.act === "none" && !leisure.asleep && speed < 2.2 && !pampered
       && this.prey.distanceToSquared(locomotion.chest) < WATCH_RANGE * WATCH_RANGE ? this.prey : null;
     // (Unless it has a paw on something of somebody's: that is done with the whole of its mind, and its mouth shut.)
     const pawBusy = this.swipePhase !== "none";
@@ -740,8 +863,13 @@ export class CatController {
     this.updateChatter(dt, prey, wantsMove || speed > 0.2 || this.aiming || this.eating > 0 || this.carrying || this.pinning > 0 || pawBusy || this.posture === "lie");
     mood.hunting = damp(mood.hunting, hunting, 5, dt);
     mood.alert = damp(mood.alert, clamp01(0.35 + (this.interest ? 0.4 : 0) + speed * 0.1 + (this.aiming ? 0.4 : 0) - this.lieValue * 0.5), 3, dt);
-    mood.smug = damp(mood.smug, this.carrying ? 0.8 : this.nudging ? 0.9 : this.posture === "sit" ? 0.35 : 0, 2, dt);
-    if (this.aiming && this.aimValid) {
+    mood.smug = damp(mood.smug, this.carrying ? 0.8 : this.nudging || this.gloat > 0 ? 0.9 : this.posture === "sit" ? 0.35 : 0, 2, dt);
+    if (this.nipTime >= 0) {
+      // Where its head goes for that is not a matter of looking.
+      locomotion.lookAt = null;
+    } else if (this.gloat > 0 && this.audience) {
+      locomotion.lookAt = this.audience;
+    } else if (this.aiming && this.aimValid) {
       this.lookPoint.copy(this.aim.point);
       this.lookPoint.y += 0.05;
       locomotion.lookAt = this.lookPoint;
@@ -760,7 +888,7 @@ export class CatController {
       locomotion.lookAt = this.swipeHit;
     } else if (prey) {
       locomotion.lookAt = prey;
-    } else if (this.interest && speed < 2.2 && leisure.act === "none" && !leisure.asleep) {
+    } else if (this.interest && speed < 2.2 && leisure.act === "none" && !leisure.asleep && !pampered) {
       locomotion.lookAt = this.interest;
     } else {
       locomotion.lookAt = null;
@@ -784,15 +912,29 @@ export class CatController {
       this.snackReach.multiplyScalar(Math.exp(-9 * dt));
     }
     locomotion.headOffset.add(this.snackReach);
-    locomotion.headPitch = -dip * (this.snack ? 0.95 : 0.55) + meow * 0.3 + (this.carrying ? 0.12 : 0) + leisure.headPitch;
+    locomotion.headOffset.y += this.strokedRise;
+    locomotion.headPitch = -dip * (this.snack ? 0.95 : 0.55) + meow * 0.3 + (this.carrying ? 0.12 : 0) + leisure.headPitch + this.strokedTilt;
     locomotion.headYaw = leisure.headYaw;
     locomotion.headRoll = leisure.headRoll;
+    if (this.nipTurn > 0) {
+      // A hand on its head is snapped at straight up. One further down its back is a long way round.
+      const back = smoothstep(0.05, 0.6, this.nipAlong);
+      const turn = this.nipTurn;
+      locomotion.headYaw += this.nipSide * lerp(0.55, 1.75, back) * turn;
+      locomotion.headPitch += lerp(1.0, 0.3, back) * turn;
+      locomotion.headRoll -= this.nipSide * 0.35 * back * turn;
+      locomotion.headOffset.x += this.nipSide * 0.016 * back * turn;
+      locomotion.headOffset.y += lerp(0.022, 0.006, back) * turn;
+      locomotion.headOffset.z -= lerp(0.012, 0.03, back) * turn;
+    }
     if (leisure.tailUp) {
       cat.tailOverride = STRETCH_TAIL;
     } else if (this.nudging && this.posture === "stand") {
       // Up, hooked over, and going slowly from side to side: it is enjoying this.
       this.nudgeTail.sway = Math.sin(this.nudgeClock * NUDGE_SWISH) * 0.5;
       cat.tailOverride = this.nudgeTail;
+    } else if (this.bliss > 0.04 && this.coilValue <= 0.3) {
+      cat.tailOverride = this.carryTail();
     } else if (this.posture === "sit") {
       cat.tailOverride = SIT_TAIL;
     } else if (this.posture === "lie") {
@@ -801,12 +943,128 @@ export class CatController {
       cat.tailOverride = COIL_TAIL;
     } else if (
       cat.tailOverride === SIT_TAIL || cat.tailOverride === LIE_TAIL || cat.tailOverride === STRETCH_TAIL || cat.tailOverride === COIL_TAIL
-      || cat.tailOverride === this.nudgeTail
+      || cat.tailOverride === this.nudgeTail || cat.tailOverride === this.fussTail
     ) {
       cat.tailOverride = null;
     }
 
     cat.update(dt, () => this.posePaws(dt));
+  }
+
+  /**
+   * Being stroked. A hand coming to its head is met half-way. Under it the
+   * eyes shut and the ears go out flat. As it goes on down the back the back
+   * comes up under it, and when it gets to the root of the tail the hind legs
+   * straighten and the rump goes up after it. None of it is asked for: it is
+   * what a cat's body does about a hand, and the player has only to keep
+   * still for it.
+   */
+  private feel(dt: number): void {
+    const cat = this.cat;
+    const locomotion = cat.locomotion;
+    const touch = this.touch;
+    const felt = this.felt;
+    // Not in the air, not with the wind up, and not with its teeth in the hand.
+    const deaf = this.spooked > 0 || this.jump.active || this.nipTime >= 0;
+    const weight = deaf ? 0 : clamp01(touch.weight);
+    const near = deaf ? 0 : Math.max(weight, clamp01(touch.near));
+    const along = clamp01(touch.along);
+    // Which part of it the hand is on: its head, the length of its back, or its rump.
+    const onHead = 1 - smoothstep(HEAD_ENDS[0], HEAD_ENDS[1], along);
+    const onRump = smoothstep(RUMP_BEGINS[0], RUMP_BEGINS[1], along);
+    const onNape = smoothstep(0.08, 0.2, along) * (1 - smoothstep(0.3, 0.46, along));
+    felt.meet = damp(felt.meet, near * onHead, 9, dt);
+    felt.head = damp(felt.head, weight * onHead, 12, dt);
+    felt.nape = damp(felt.nape, weight * onNape, 9, dt);
+    felt.back = damp(felt.back, weight * (1 - onHead) * (1 - onRump), 8, dt);
+    // The rump is quick to go up and in no hurry to come down.
+    const rump = weight * onRump;
+    felt.rump = damp(felt.rump, rump, rump > felt.rump ? 9 : 3.2, dt);
+    // A hand coming down on it is a weight before it is a pleasure: whichever end it lands on gives under it.
+    const on = weight > 0.5;
+    if (on && !this.handOn) {
+      felt.give = 1;
+      this.handCame = along;
+    }
+    this.handOn = on;
+    felt.give = damp(felt.give, 0, 6.5, dt);
+    this.bliss = clamp01(this.bliss + (deaf ? -BLISS_FRIGHT : weight > 0.3 ? BLISS_GAIN : -BLISS_FADE) * dt);
+    const bliss = this.bliss;
+    if (bliss > 0) this.fussClock += dt;
+    else this.fussClock = 0;
+    cat.pampered = bliss;
+    this.leisure.pampered = bliss > 0.1;
+    // Skin and coat go with the hand.
+    cat.stroked(along, weight, dt);
+
+    // ---- its back and its legs ----
+    const upright = 1 - clamp01((this.sitValue + this.lieValue) * 3);
+    // Only a cat that is standing still has its legs to spare for this.
+    const stand = upright * (1 - smoothstep(0.15, 0.6, locomotion.speed));
+    // Sat or lying it can still round its back, a little.
+    const supple = stand + (1 - upright) * lerp(0.4, 0.2, clamp01(this.lieValue));
+    locomotion.arch = felt.back * ARCH_UP * supple - felt.rump * RUMP_HOLLOW * stand;
+    const giveFront = felt.give * (1 - this.handCame) * GIVE;
+    const giveRear = felt.give * this.handCame * GIVE;
+    locomotion.heave.front = stand * (felt.back * BACK_RISE * 0.8 - felt.rump * RUMP_DIP - giveFront);
+    locomotion.heave.rear = stand * (felt.back * BACK_RISE + felt.rump * RUMP_RISE - giveRear);
+
+    // ---- its head and its face ----
+    // Fast asleep it stirs for a hand, and no more.
+    const awake = 1 - 0.75 * this.leisure.slumber;
+    const keen = lerp(0.75, 1, bliss);
+    this.strokedRise = (felt.meet * MEET_RISE * keen - felt.head * felt.give * 0.004) * awake;
+    this.strokedTilt = (felt.meet * 0.2 + felt.nape * 0.16 + felt.rump * 0.26 * stand) * awake;
+    this.strokedLids = clamp01(felt.head * 0.95 + (felt.meet - felt.head) * 0.45 + bliss * BLISS_LIDS + felt.rump * 0.3);
+    cat.earsFlat = felt.head;
+
+    // ---- its feet ----
+    this.kneading = false;
+    this.treadWait -= dt;
+    if (stand > 0.9 && this.idle > 0.4 && this.swipePhase === "none" && !this.scratching && this.leisure.act === "none") {
+      if (felt.rump > 0.5) {
+        // A hand going at the root of its tail sets its hind feet treading.
+        if (this.treadWait <= 0 && locomotion.tread(this.treadSide > 0 ? "HL" : "HR", 0.2, 0.015)) {
+          this.treadSide = this.treadSide > 0 ? -1 : 1;
+          this.treadWait = 0.31;
+        }
+      } else if (bliss > KNEAD_FROM && felt.rump < 0.15) {
+        // Thoroughly pleased, it kneads whatever it is standing on: one forepaw and then the other.
+        this.kneading = true;
+        if (this.treadWait <= 0 && locomotion.tread(this.treadSide > 0 ? "FL" : "FR", KNEAD_TIME, 0.021)) {
+          this.treadSide = this.treadSide > 0 ? -1 : 1;
+          this.treadWait = KNEAD_TIME + 0.2;
+        }
+      }
+    }
+  }
+
+  /** How the tail is carried while somebody is making a fuss of the cat. */
+  private carryTail(): { lift: number; curl: number; sway: number; hook: number } {
+    const tail = this.fussTail;
+    const rump = this.felt.rump;
+    const glad = smoothstep(0.04, 0.45, this.bliss);
+    const clock = this.fussClock;
+    if (this.posture === "stand") {
+      // Straight up, as it goes to greet somebody it likes; and with a hand at the root of it, further still, and all of a quiver.
+      tail.lift = lerp(0.3, lerp(1.02, 1.3, rump), glad);
+      tail.curl = lerp(0.5, lerp(0.3, 0.08, rump), glad);
+      tail.hook = lerp(0.35, lerp(0.75, 0.4, rump), glad);
+      tail.sway = (Math.sin(clock * 1.7) * 0.2 * (1 - rump) + Math.sin(clock * TAIL_QUIVER) * 0.1 * rump) * glad;
+    } else if (this.posture === "sit") {
+      // Round its feet as ever, with the end of it going up and down.
+      // (And with a hand at the root of it, the whole of it going up after its rump.)
+      tail.lift = SIT_TAIL.lift + rump * 0.95;
+      tail.curl = SIT_TAIL.curl * (1 - 0.5 * rump);
+      tail.sway = SIT_TAIL.sway * (1 - 0.7 * rump);
+      tail.hook = SIT_TAIL.hook + (0.5 + 0.5 * Math.sin(clock * 2.3)) * 0.55 * glad;
+    } else {
+      tail.lift = LIE_TAIL.lift + rump * 0.2;
+      tail.curl = LIE_TAIL.curl;
+      tail.sway = LIE_TAIL.sway;
+      tail.hook = LIE_TAIL.hook + (0.5 + 0.5 * Math.sin(clock * 1.9)) * 0.6 * glad;
+    }
+    return tail;
   }
 
   /**
@@ -891,6 +1149,17 @@ export class CatController {
     if (!prey && !(this.toy && jump.planPounce(this.toy, yaw, this.spareAim, cone))) return null;
     const kind = this.chooseLeap(yaw, 0, this.promptAim);
     return kind === "plain" ? null : kind;
+  }
+
+  /**
+   * Where a tap of the jump button would put the cat, facing the way it is:
+   * null if it would go nowhere, spring on something, or only hop along the
+   * floor it is on. For telling the player; it changes nothing.
+   */
+  wouldLeapTo(): THREE.Vector3 | null {
+    if (this.jump.active || this.pinning > 0 || this.eating > 0) return null;
+    const kind = this.chooseLeap(this.cat.locomotion.yaw, 0, this.promptAim);
+    return kind === "plain" && this.promptAim.kind !== "hop" ? this.promptAim.point : null;
   }
 
   /**
@@ -991,7 +1260,7 @@ export class CatController {
     }
     if (this.dipTime >= 0) open = Math.max(open, Math.sin(Math.PI * clamp01(this.dipTime / 0.3)) * 0.6);
     if (this.eating > 0) open = Math.max(open, 0.12 + Math.max(0, Math.sin(this.eatClock * 17)) * 0.3);
-    open = Math.max(open, this.leisure.mouth);
+    open = Math.max(open, this.leisure.mouth, this.nipJaw);
     // Chattering: the jaw shivers open and shut, far faster than it does anything else.
     const chatter = this.chatterTime >= 0 ? 0.1 + 0.34 * Math.max(0, Math.sin(this.chatterTime * CHATTER_RATE * Math.PI * 2)) : 0;
     cat.mouthOpen = Math.max(damp(cat.mouthOpen, open, 30, dt), chatter);
@@ -1559,6 +1828,51 @@ const NUDGE_ASIDE = 0.5;
 const NUDGE_HOME = 0.24;
 /** How fast the tail goes from side to side meanwhile, radians a second. */
 const NUDGE_SWISH = 2.3;
+/**
+ * Being stroked. Where along the cat a hand stops being on its head, and
+ * where it starts being on its rump: each a stretch over which one turns
+ * into the other.
+ */
+const HEAD_ENDS = [0.1, 0.3] as const;
+const RUMP_BEGINS = [0.6, 0.86] as const;
+/** How fast the pleasure of it comes on with a hand on the cat, goes with none, and goes when something frightens it: all per second. */
+const BLISS_GAIN = 0.3;
+const BLISS_FADE = 0.11;
+const BLISS_FRIGHT = 3;
+/** How far a cat that is thoroughly pleased lets its eyes close: 1 would be shut. */
+const BLISS_LIDS = 0.5;
+/** How far the head comes up to meet a hand, metres. A hand is held out a little nearer than this. */
+const MEET_RISE = 0.036;
+/** How far the back arches up under a hand going down it, 0..1, and how far each end of the cat comes up on its legs to do it, metres. */
+const ARCH_UP = 0.85;
+const BACK_RISE = 0.011;
+/**
+ * A hand at the root of the tail: how far the hips go up after it, metres,
+ * which is most of what the hind legs have left; how far the shoulders go
+ * down; and how far the back hollows between them, 0..1.
+ */
+const RUMP_RISE = 0.035;
+const RUMP_DIP = 0.007;
+const RUMP_HOLLOW = 0.8;
+/** How far a cat gives under a hand that has just come down on it, metres. */
+const GIVE = 0.006;
+/** How much of the way up off its haunches a sitting cat comes for a hand at the root of its tail. */
+const SIT_RISE = 0.45;
+/** How pleased it has to be before it starts to knead, and how long each paw takes over it, seconds. */
+const KNEAD_FROM = 0.6;
+const KNEAD_TIME = 0.36;
+/** How fast a tail held straight up quivers, radians a second. */
+const TAIL_QUIVER = 41;
+/**
+ * A snap at a hand: how near over the cat a hand that is not on it has to be
+ * to be snapped at, 0..1 (see `touch`); how long the whole thing takes,
+ * seconds; and how far through it the teeth shut.
+ */
+const NIP_NEAR = 0.3;
+const NIP_TIME = 0.6;
+const NIP_SNAP = 0.42;
+/** How long it looks whoever it has bitten in the eye afterwards, seconds. */
+const NIP_GLOAT = 1.7;
 /** Tail wrapped round the body. */
 const SIT_TAIL = { lift: -0.05, curl: 0.5, sway: 0.95, hook: 0.7 };
 /** Tail laid flat on the floor and curled round beside the haunch. */

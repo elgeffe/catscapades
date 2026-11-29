@@ -11,7 +11,7 @@ import type { Simulation } from "./simulation";
  * and ticks things off, so it runs the same in a test as in the game.
  */
 
-export type TaskId = "fridge" | "mug" | "five" | "sofa" | "sock" | "fed" | "laptop" | "bin" | "vase" | "alarm" | "fish" | "trip" | "mouse" | "fly" | "dot" | "dare" | "nap";
+export type TaskId = "fridge" | "mug" | "five" | "sofa" | "sock" | "fed" | "laptop" | "bin" | "vase" | "alarm" | "fish" | "trip" | "mouse" | "fly" | "dot" | "fuss" | "nip" | "dare" | "nap";
 
 export interface Task {
   readonly id: TaskId;
@@ -40,6 +40,8 @@ const LIST: readonly (readonly [TaskId, string, number])[] = [
   ["vase", "Break the vase on the bookcase", 1],
   ["trip", "Get under the human's feet", 1],
   ["dot", "Chase the red dot", 3],
+  ["fuss", "Be stroked from ears to tail", 3],
+  ["nip", "Bite the hand that strokes you", 1],
   ["mouse", "Leave the toy mouse on the human's pillow", 1],
   ["nap", "Have a nap in the sun", 1],
 ];
@@ -90,6 +92,9 @@ export class Tasks {
         if (moment === "alarm") this.advance("alarm");
         else if (moment === "trip") this.advance("trip");
         else if (moment === "defy") this.advance("dare");
+        // A stroke counts once the hand has got all the way down to the tail.
+        else if (moment === "stroke") this.advance("fuss");
+        else if (moment === "nip") this.advance("nip");
       },
     });
   }

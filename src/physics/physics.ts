@@ -25,6 +25,8 @@ export const LAYER = {
   HUMAN: 0x0010,
   /** Shards and crumbs: collide with the house and each other, ignored by characters. */
   DEBRIS: 0x0020,
+  /** Somewhere to stand that is no part of the house: a lap. It holds up paws and whatever is put down on it, stops nobody, and hides nothing. */
+  PERCH: 0x0040,
 } as const;
 
 export function interaction(membership: number, filter: number): number {
@@ -35,21 +37,22 @@ const SOLID = LAYER.GROUND | LAYER.OBSTACLE;
 const GROUPS = {
   ground: interaction(LAYER.GROUND, LAYER.PROP | LAYER.DEBRIS | LAYER.CAT | LAYER.HUMAN),
   obstacle: interaction(LAYER.OBSTACLE, LAYER.PROP | LAYER.DEBRIS | LAYER.CAT | LAYER.HUMAN),
-  prop: interaction(LAYER.PROP, SOLID | LAYER.PROP | LAYER.CAT | LAYER.HUMAN | LAYER.DEBRIS),
-  debris: interaction(LAYER.DEBRIS, SOLID | LAYER.PROP | LAYER.DEBRIS),
+  perch: interaction(LAYER.PERCH, LAYER.PROP | LAYER.DEBRIS),
+  prop: interaction(LAYER.PROP, SOLID | LAYER.PERCH | LAYER.PROP | LAYER.CAT | LAYER.HUMAN | LAYER.DEBRIS),
+  debris: interaction(LAYER.DEBRIS, SOLID | LAYER.PERCH | LAYER.PROP | LAYER.DEBRIS),
   /** A prop the cat has just let go of: it must fall clear of the cat before the cat can touch it again. */
-  loose: interaction(LAYER.PROP, SOLID | LAYER.PROP | LAYER.HUMAN | LAYER.DEBRIS),
+  loose: interaction(LAYER.PROP, SOLID | LAYER.PERCH | LAYER.PROP | LAYER.HUMAN | LAYER.DEBRIS),
   cat: interaction(LAYER.CAT, LAYER.PROP),
   human: interaction(LAYER.HUMAN, LAYER.PROP),
   /** Queries: what holds a paw up. */
-  queryGround: interaction(0xffff, LAYER.GROUND),
+  queryGround: interaction(0xffff, LAYER.GROUND | LAYER.PERCH),
   /** Queries: what stops a cat's body. */
   queryBody: interaction(0xffff, SOLID | LAYER.HUMAN),
   /** Queries: what stops a camera or a line of sight. */
   querySolid: interaction(0xffff, SOLID),
 } as const;
 
-export type BodyLayer = "ground" | "obstacle" | "prop" | "debris" | "loose" | "cat" | "human";
+export type BodyLayer = "ground" | "obstacle" | "perch" | "prop" | "debris" | "loose" | "cat" | "human";
 
 export interface DynamicOptions {
   readonly position: THREE.Vector3;
@@ -174,11 +177,28 @@ export class Physics {
     return body;
   }
 
-  /** A body moved by the game that pushes props out of its way. */
-  addKinematic(spec: ShapeSpec, layer: "cat" | "human"): RAPIER.RigidBody {
+  /**
+   * A body moved by the game that pushes props out of its way. One shape or
+   * several, each placed by its `offset` from the body's origin. A `perch`
+   * is something to stand on that can be moved or taken away: a lap.
+   */
+  addKinematic(spec: ShapeSpec | readonly ShapeSpec[], layer: "cat" | "human" | "perch"): RAPIER.RigidBody {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
-    this.world.createCollider(this.shape(spec).setCollisionGroups(GROUPS[layer]).setFriction(0.5), body);
+    const shapes: readonly ShapeSpec[] = "type" in spec ? [spec] : spec;
+    for (const shape of shapes) this.world.createCollider(this.shape(shape).setCollisionGroups(GROUPS[layer]).setFriction(0.5), body);
     return body;
+  }
+
+  /** Puts a kinematic body somewhere, turned about the vertical. `now` moves it at once; otherwise it gets there with the next step, shoving what is in the way. */
+  moveKinematic(body: RAPIER.RigidBody, position: THREE.Vector3, yaw = 0, now = false): void {
+    const rotation = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+    if (now) {
+      body.setTranslation(position, true);
+      body.setRotation(rotation, true);
+    } else {
+      body.setNextKinematicTranslation(position);
+      body.setNextKinematicRotation(rotation);
+    }
   }
 
   remove(body: RAPIER.RigidBody): void {

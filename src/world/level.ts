@@ -38,6 +38,13 @@ export interface Station {
   readonly pose: "stand" | "sit" | "crouch";
   /** Height of the seat, for sitting. */
   readonly seat?: number;
+  /** How far behind where they stand the seat is, metres, if it is not a chair's worth. */
+  readonly depth?: number;
+  /** How far they lean back into it, radians; and how far out in front of their hips their feet end up, metres. */
+  readonly recline?: number;
+  readonly legs?: number;
+  /** True if, sat here, they have a lap with room on it for a cat. */
+  readonly lap?: boolean;
   /** Nearest point of the walking network. */
   readonly node: string;
   /** Where they walk to before settling in, if that is not `position` itself. */
@@ -381,7 +388,19 @@ export function buildLevel(physics: Physics, visual = true): Level {
       coffee: { position: new THREE.Vector3(-0.1, 0, 3.42), yaw: 0, pose: "stand", node: "kitchen", focus: new THREE.Vector3(-0.08, 1.0, 3.95) },
       fridge: { position: new THREE.Vector3(1.0, 0, 3.35), yaw: 0, pose: "stand", node: "kitchen", focus: new THREE.Vector3(0.8, 1.15, 3.66) },
       bowl: { position: new THREE.Vector3(1.72, 0, 3.2), yaw: -HALF + Math.PI, pose: "crouch", node: "kitchenEast", focus: new THREE.Vector3(2.14, 0.12, 3.32) },
-      sofa: { position: new THREE.Vector3(-2.86, 0, -1.2), yaw: HALF, pose: "sit", seat: 0.45, node: "sofaSide", entry: new THREE.Vector3(-2.72, 0, -1.2) },
+      // Sat well back in it, with their legs out in front of them: there is a lap, and a cat can walk onto it off the cushion.
+      sofa: {
+        position: new THREE.Vector3(-2.86, 0, -1.2),
+        yaw: HALF,
+        pose: "sit",
+        seat: 0.45,
+        depth: 0.5,
+        recline: 0.14,
+        legs: 0.5,
+        lap: true,
+        node: "sofaSide",
+        entry: new THREE.Vector3(-2.72, 0, -1.2),
+      },
       bookcase: { position: new THREE.Vector3(1.7, 0, -2.75), yaw: Math.PI, pose: "stand", node: "living", focus: new THREE.Vector3(1.62, 1.3, -3.2) },
       window: { position: new THREE.Vector3(-1.2, 0, -2.2), yaw: Math.PI, pose: "stand", node: "living" },
       wardrobe: { position: new THREE.Vector3(3.4, 0, -0.55), yaw: 0, pose: "stand", node: "bedroom", focus: new THREE.Vector3(3.3, 1.2, -0.1) },

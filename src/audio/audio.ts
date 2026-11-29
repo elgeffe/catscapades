@@ -223,6 +223,7 @@ export class GameAudio {
         else if (act === "stretch") this.trill(where.cat());
       },
       eat: () => this.crunch(where.cat()),
+      nip: () => this.snap(where.cat()),
       chatter: () => this.chatter(where.cat()),
       catch: (how) => this.caught(where.cat(), how === "pounce"),
       says: (text, mood) => {
@@ -440,6 +441,30 @@ export class GameAudio {
    * Teeth chattering at something out of reach: a string of small tight
    * "ek"s, one for each time the jaw is seen to open.
    */
+  /** Teeth shutting on a hand: one click of them, firmer than a chatter, and the soft thing they shut on. */
+  private snap(position: THREE.Vector3): void {
+    const context = this.context;
+    const voice = this.at(position, 0.5);
+    if (!context || !voice) return;
+    const now = context.currentTime;
+    const source = context.createOscillator();
+    source.type = "sawtooth";
+    source.frequency.setValueAtTime(760, now);
+    source.frequency.exponentialRampToValueAtTime(430, now + 0.06);
+    const envelope = context.createGain();
+    envelope.gain.setValueAtTime(0, now);
+    envelope.gain.linearRampToValueAtTime(0.6, now + 0.005);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+    const mouth = context.createBiquadFilter();
+    mouth.type = "bandpass";
+    mouth.Q.value = 3;
+    mouth.frequency.value = 1700;
+    source.connect(envelope).connect(mouth).connect(voice.input);
+    source.start(now);
+    source.stop(now + 0.1);
+    this.noise(voice.input, now, 0.06, "bandpass", 320, 1.1, 0.7);
+  }
+
   private chatter(position: THREE.Vector3): void {
     const context = this.context;
     const voice = this.at(position, 0.42);
