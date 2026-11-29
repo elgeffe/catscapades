@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBody, type BodyMesh, type BodyPart, type CoatFunction } from "./body-builder";
+import { buildBody, skinBinding, type BodyMesh, type BodyPart, type CoatFunction } from "./body-builder";
 import { Limb } from "./sdf";
 
 /**
@@ -14,19 +14,21 @@ const plain: CoatFunction = (_sample, out) => {
   out.furScale = 1;
 };
 
+const mass = (name: string, from: number, to: number, bone: number, relax: number): BodyPart => ({
+  name,
+  shape: new Limb([0, 0, from], [0, 0, to], 0.03, 0.03),
+  k: 0.01,
+  bind: bone,
+  falloff: 0.01,
+  region: 0,
+  fur: 0.01,
+  relax,
+});
+const PARTS: readonly BodyPart[] = [mass("loose a", -0.2, -0.06, 0, 1), mass("loose b", -0.06, 0.08, 1, 1), mass("hard", 0.08, 0.2, 2, 0)];
+
 function sausage(relaxReach: number): BodyMesh {
-  const mass = (name: string, from: number, to: number, bone: number, relax: number): BodyPart => ({
-    name,
-    shape: new Limb([0, 0, from], [0, 0, to], 0.03, 0.03),
-    k: 0.01,
-    bind: bone,
-    falloff: 0.01,
-    region: 0,
-    fur: 0.01,
-    relax,
-  });
   return buildBody({
-    parts: [mass("loose a", -0.2, -0.06, 0, 1), mass("loose b", -0.06, 0.08, 1, 1), mass("hard", 0.08, 0.2, 2, 0)],
+    parts: PARTS,
     boneCount: 3,
     regionCount: 1,
     cell: 0.005,
@@ -90,6 +92,32 @@ describe("skin weights", () => {
     const blur = 0.02 * 2.56;
     expect(far).toBeGreaterThan(blur * 0.75);
     expect(far).toBeLessThan(Math.hypot(blur, hard) * 1.3);
+  });
+
+  it("can be asked for at any point of the skin, and are what the vertex there starts with", () => {
+    // Something that is to ride on the skin without being part of it asks this; it has to get the skin's answer.
+    const body = sausage(0);
+    let shared = 0;
+    for (let v = 0; v < body.vertexCount; v += 5) {
+      const binding = skinBinding(PARTS, 3, body.positions[v * 3] as number, body.positions[v * 3 + 1] as number, body.positions[v * 3 + 2] as number);
+      const asked: [number, number, number] = [0, 0, 0];
+      let total = 0;
+      let previous = Infinity;
+      for (const entry of binding) {
+        asked[entry.bone]! += entry.weight;
+        expect(entry.weight).toBeLessThanOrEqual(previous);
+        previous = entry.weight;
+        total += entry.weight;
+      }
+      expect(total).toBeCloseTo(1, 9);
+      const given = shares(body, v);
+      for (let bone = 0; bone < 3; bone += 1) expect(asked[bone]).toBeCloseTo(given[bone] as number, 5);
+      if (binding.length > 1) shared += 1;
+    }
+    // And some of those were at a border, where the answer is not simply one bone.
+    expect(shared).toBeGreaterThan(20);
+    // Well off the body nothing carries anything.
+    expect(skinBinding(PARTS, 3, 0.2, 0.2, 0)).toEqual([]);
   });
 
   it("leave skin that is not loose exactly as it was", () => {

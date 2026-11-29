@@ -32,6 +32,16 @@ export interface FurUniforms {
   /** Darkening at the root of the coat, 0..1. */
   furRootShade: { value: number };
   furLengthScale: { value: number };
+  /**
+   * Something lying on the coat, a hand say: where the middle of it is in the
+   * world and, in w, how far round that the coat is laid flat, metres. A w
+   * of 0 is nothing there.
+   */
+  furPress: { value: THREE.Vector4 };
+  /** Where it was a moment ago. The coat stays down for a little way behind it. */
+  furPressWake: { value: THREE.Vector3 };
+  /** Which way the strands under it are laid over, world space, in strand lengths. */
+  furPressLag: { value: THREE.Vector3 };
 }
 
 /**
@@ -133,6 +143,9 @@ export function createFurUniforms(boneCount: number, shells: number): FurUniform
     furGravity: { value: new THREE.Vector3(0, -0.1, 0) },
     furRootShade: { value: 0.5 },
     furLengthScale: { value: 1 },
+    furPress: { value: new THREE.Vector4(0, 0, 0, 0) },
+    furPressWake: { value: new THREE.Vector3() },
+    furPressLag: { value: new THREE.Vector3() },
   };
 }
 
@@ -161,6 +174,9 @@ uniform float furShells;
 uniform float furDensity;
 uniform float furLengthScale;
 uniform vec3 furGravity;
+uniform vec4 furPress;
+uniform vec3 furPressWake;
+uniform vec3 furPressLag;
 uniform highp sampler2D furLagTexture;
 varying float vFurHeight;
 varying float vFurLength;
@@ -204,11 +220,20 @@ const SKIN_POSITION = /* glsl */`
 			furLag += skinWeight.z * texelFetch( furLagTexture, ivec2( int( skinIndex.z ), 0 ), 0 ).xyz;
 			furLag += skinWeight.w * texelFetch( furLagTexture, ivec2( int( skinIndex.w ), 0 ), 0 ).xyz;
 		#endif
+		// Under a hand, and for a little way behind where it has been, the coat lies down.
+		float furPressed = 0.0;
+		if ( furPress.w > 0.0 ) {
+			vec3 furWake = furPressWake - furPress.xyz;
+			float furBehind = clamp( dot( transformed - furPress.xyz, furWake ) / max( dot( furWake, furWake ), 1e-8 ), 0.0, 1.0 );
+			float furAway = distance( transformed, furPress.xyz + furWake * furBehind );
+			furPressed = ( 1.0 - smoothstep( 0.55, 1.0, furAway / furPress.w ) ) * ( 1.0 - 0.7 * furBehind );
+			furLag += furPressLag * furPressed;
+		}
 		// A strand is a cantilever: the root follows the skin, the tip trails.
 		vec3 furOffset = furStrand * furShell + furLag * ( furShell * furShell );
 		// Never let a strand dive back under the skin it grows from.
 		float furLift = dot( furOffset, objectNormal );
-		furOffset += objectNormal * max( 0.0, furShell * 0.25 - furLift );
+		furOffset += objectNormal * max( 0.0, furShell * mix( 0.25, 0.07, furPressed ) - furLift );
 		transformed += normalize( furOffset ) * ( furShell * vFurLength );
 	#endif
 `;

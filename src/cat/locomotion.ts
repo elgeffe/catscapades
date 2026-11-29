@@ -101,6 +101,9 @@ const COIL_CHEST = 0.14;
 const COIL_PELVIS = 0.168;
 /** How far forward under the hips the hind paws are drawn in a coil. */
 export const COIL_GATHER = 0.045;
+/** A back arched as far as it goes: how far each end of the spine is tipped, radians, and how much shorter the cat is for it. */
+const ARCH_BEND = 0.27;
+const ARCH_GATHER = 0.035;
 /** Gravity, for scaling gaits to the animal. */
 const GRAVITY = 9.81;
 /**
@@ -180,6 +183,17 @@ export class CatLocomotion {
    * left up in the air. The stretch a cat has when it gets up.
    */
   bow = 0;
+  /**
+   * -1 .. 1: the back hollowed, rump tipped up and ribs laid flat, or arched
+   * up like a bridge. A cat being stroked does one after the other.
+   */
+  arch = 0;
+  /**
+   * Extra height at the shoulders and at the hips, metres: each end of the
+   * cat pushing up under a hand, or giving a little as one comes down on it.
+   * The legs do it, so it can go no higher than they are long.
+   */
+  readonly heave = { front: 0, rear: 0 };
 
   readonly feet: Record<LegId, Foot>;
   /** Heading of the body, radians about +Y; 0 faces +Z. */
@@ -831,8 +845,8 @@ export class CatLocomotion {
     // Height of each girdle joint above its paws for the posture asked for.
     const stance = (girdle: Girdle): number => {
       const standing = lerp(girdle.rest * carriage, girdle === this.front ? COIL_CHEST : COIL_PELVIS, coil);
-      if (girdle === this.front) return lerp(lerp(lerp(standing, BOW_CHEST, bowed), girdle.rest * 0.985, sit), SPHINX_CHEST, lie) + rearing * 0.075;
-      return lerp(lerp(standing + bowed * 0.012, SIT_PELVIS, sit), LIE_PELVIS, lie) - rearing * 0.02;
+      if (girdle === this.front) return lerp(lerp(lerp(standing, BOW_CHEST, bowed), girdle.rest * 0.985, sit), SPHINX_CHEST, lie) + rearing * 0.075 + this.heave.front;
+      return lerp(lerp(standing + bowed * 0.012, SIT_PELVIS, sit), LIE_PELVIS, lie) - rearing * 0.02 + this.heave.rear;
     };
 
     const solve = (girdle: Girdle, left: Foot, right: Foot, yawGain: number): void => {
@@ -888,7 +902,8 @@ export class CatLocomotion {
     // The spine shortens as the hind paws come under the body and lengthens as they drive.
     const reachSpan = this.front.feetForward - this.rear.feetForward;
     const lengthTarget = this.restLength
-      * (1 + clamp((0.55 * reachSpan) / this.restLength, -0.16, 0.05) * (1 - bowed) - 0.05 * clamp01(this.crouch) - 0.25 * sit - 0.05 * lie - 0.1 * rearing - 0.07 * bowed);
+      * (1 + clamp((0.55 * reachSpan) / this.restLength, -0.16, 0.05) * (1 - bowed) - 0.05 * clamp01(this.crouch) - 0.25 * sit - 0.05 * lie - 0.1 * rearing - 0.07 * bowed
+        - ARCH_GATHER * clamp01(this.arch));
     this.length.step(lengthTarget, 7, 0.9, dt);
 
     const rise = (this.front.height.value - this.front.rest) - (this.rear.height.value - this.rear.rest);
@@ -912,7 +927,8 @@ export class CatLocomotion {
     // Sitting, the pelvis rocks back onto the haunches further than the spine alone would take it.
     const haunch = clamp01(this.sit) * 0.42 - clamp01(this.lie) * 0.05;
     // In a bow the back hollows: the rump tips up further than the slope of the spine, and the ribs lie flatter.
-    const hollow = this.bowed() * 0.14;
+    // An arch is the same thing the other way up.
+    const hollow = this.bowed() * 0.14 - clamp(this.arch, -1, 1) * ARCH_BEND;
     pose.pelvisRotation.setFromEuler(euler.set(-(this.pitch + tuck + haunch - hollow), this.yaw + rear.yawOffset - this.hipSway * 9, rear.roll));
     pose.chestRotation.setFromEuler(euler.set(-(this.pitch + dip + hollow), this.yaw + front.yawOffset, front.roll));
 

@@ -66,6 +66,8 @@ export class CatLeisure {
   time = 0;
   /** True once the cat has shut its eyes for a sleep. */
   asleep = false;
+  /** Set while somebody is making a fuss of it. It will sit and settle as ever, but it does not start washing under a hand. */
+  pampered = false;
   /** 0 .. 1 as sleep takes hold and the head sinks. */
   slumber = 0;
 
@@ -271,7 +273,7 @@ export class CatLeisure {
     }
     if (posture === "sit") {
       this.asleep = false;
-      if (!this.washed && clock > this.washAt && sat > 0.97) {
+      if (!this.washed && clock > this.washAt && sat > 0.97 && !this.pampered) {
         this.washed = true;
         this.begin("wash");
       } else if (!this.yawned && clock > this.yawnAt) {

@@ -51,16 +51,30 @@ npm run dev        # then open the address Vite prints
   the cat does not watch the mug at all. It watches them. "Leave it," they
   say, and then "I mean it," with a hand up; and then they get up, come
   round, and take the mug away. Unless it has gone over the edge first.
+- **A lap.** When the person sits down on the sofa they have one, and it is
+  somewhere a cat can be: jump up from the floor at their knees, or walk onto
+  it off the cushion beside them. Stop at their knees and they pat it and ask
+  you up. Settle, and a hand comes over. It is held out by the cat's head
+  first, and the cat pushes its head up into it; then it goes down the neck
+  and the back to the tail, and the cat goes with it all the way: eyes shut
+  and ears flat under the palm, back arched up to meet it, and at the end
+  rump and tail straight up in the air on straightened hind legs, with its
+  loose skin dragged along under the hand and its coat laid flat behind it.
+  It purrs, and once it is pleased enough its forepaws start to tread. A cat
+  that has sat down comes half-way up off its haunches for a scratch at the
+  root of its tail. And all of it can be ended with one button: the head
+  whips round, the teeth shut, the hand is snatched away and shaken, and it
+  is some time before it is offered again.
 - **A flat full of things that are not nailed down.** Four rooms and about 75
   loose objects with real physics: mugs smash, plants tip, the fish is there
   for the taking. The rugs are lying on the floor too: paws, yarn and
   whatever is knocked off the coffee table end up on top of them.
 - **A person with a routine.** They work, make coffee, read, doze off, come
   running at a crash, put things back, shoo cats off worktops, fill the bowl
-  when asked loudly enough, play with the cat, tell it not to, and
-  occasionally fall over it. They smile when they are pleased with it, frown
+  when asked loudly enough, play with the cat, make a fuss of it, tell it
+  not to, and occasionally fall over it. They smile when they are pleased with it, frown
   when they are not, and their mouth moves when they have something to say.
-- **A to-do list.** Seventeen small ambitions, from "Knock the mug off the
+- **A to-do list.** Nineteen small ambitions, from "Knock the mug off the
   desk" to "Be told not to. Do it anyway.", ending in a nap.
 
 ## Controls
@@ -74,7 +88,7 @@ npm run dev        # then open the address Vite prints
 | Creep | Ctrl or C | Left trigger |
 | Jump (hold to aim, let go to leap or pounce) | Space | A |
 | Swat (hold to lay a paw on a thing and push it slowly) | E or left click | X |
-| Pick up, put down, eat | F or right click | B |
+| Pick up, put down, eat, bite the hand that is stroking you | F or right click | B |
 | Meow | Q | Y |
 | Sit, then lie down | Z or X | D-pad down |
 | Scratch | R | Right bumper |
@@ -96,6 +110,11 @@ the button stays down; let go before the first push and it gets the blow
 after all, let go after one and the paw simply comes away. Only light things
 that stand on the same floor, table or shelf as the cat can be pushed, and
 the prompt says when one is in reach.
+
+Jump, tapped in front of somebody's knees, puts the cat on their lap, and the
+prompt says when it would. Nothing has to be pressed to be stroked: the cat
+does that by itself for as long as it is left there. The pick-up button
+becomes the bite for as long as a hand is on the cat or coming down to it.
 
 ## Commands
 
@@ -175,6 +194,25 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
    centimetres, slow to start and slow to stop, and the thing goes because
    it is in the way. A thing that will not go is given up. The head is free
    the whole time, and looks at whoever is watching.
+10. **Being stroked** (`src/human/fuss.ts`, `src/cat/controller.ts`,
+    `src/cat/cat.ts`). All the person is told about the cat is a line: the
+    top of it from between the ears to the root of the tail, as it is posed
+    at that moment, with which way the skin faces at each point. The line is
+    a dozen points found on the skin when the cat is made, each carried by
+    the same bones, in the same shares, as the skin under it, so it stays on
+    the fur that is drawn: behind the skull of a cat looking straight up,
+    over the shoulder blades of one that crouches, at the root of a tail held
+    high. The hand
+    goes down that line whatever shape the cat is in, laid square to the
+    skin, and tells the cat only how far along it has got and how firmly it
+    lies. What the cat does about it is posture, solved by the rig like
+    everything else: the spine bends up into an arch under the hand or
+    hollows in front of it, and the fore or the hind legs push their end of
+    the cat up as far as they are long, over paws that stay where they are.
+    The hand's own movement is handed to the soft tissue, which drags along
+    whatever loose masses lie under it (the scruff most, a muscle that is
+    working least), and to the fur, which is laid flat under the palm and
+    stays down for a moment in its wake.
 
 ## Where things are
 
@@ -190,9 +228,9 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 | `src/game/script.ts` | Scripted input for tests and screenshots |
 | `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth |
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
-| `src/human/` | The person: generated body, rig, way-finding and the brain |
+| `src/human/` | The person: generated body, rig, way-finding and the brain; `fuss.ts` is the hand that strokes the cat |
 | `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
-| `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic |
+| `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing |
 | `src/audio/audio.ts` | Every sound, synthesised |
 | `src/ui/` | The heads-up display, in plain DOM and CSS |
 | `src/lab/lab.ts`, `lab.html` | The creature lab: the cat or the human alone on a contact sheet |
@@ -231,6 +269,9 @@ npm run shot -- "index.html?shot=1&hud=play&at=0.6,0,-0.4,0&fly=0.6,0.004,0.6&dr
 npm run shot -- "index.html?shot=1&hud=play&skip=101.6&at=-1.2,0,-0.4,-90&drive=idle:1.6,jump:0.9,idle:0.55&t=0&cam=-0.35,0.36,0.8&look=-2.21,0.3,0.07&fov=40" dot.png
 # The same moment of the day, with the cat on the coffee table: three seconds into pushing their mug, and being told about it
 npm run shot -- "index.html?shot=1&hud=play&list=0&skip=101.6&at=-2.05,0.41,-1.72,180&drive=idle:0.5,push:3.19&t=0&cam=-1.5,0.78,-2.95&look=-2.42,0.66,-1.5&fov=42" push.png
+# A little later, with the cat on their lap: the hand at the root of its tail, and then what the cat can do about that
+npm run shot -- "index.html?shot=1&hud=play&list=0&skip=104&at=-3.08,0.56,-1.2,180&drive=idle:3.49&t=0&cam=-2.25,1.0,-0.75&look=-3.1,0.78,-1.2&fov=34" fuss.png
+npm run shot -- "index.html?shot=1&hud=play&list=0&skip=104&at=-3.08,0.56,-1.2,180&drive=idle:3.2,grab:0.39&t=0&cam=-2.25,1.0,-0.75&look=-3.1,0.78,-1.2&fov=34" nip.png
 
 # The person's face, pleased and saying something, as eight successive moments
 npm run shot -- "lab.html?scene=human&views=hface&expr=pleased&talk=1&t=0.3&strip=8&interval=0.06" talk.png
@@ -272,6 +313,17 @@ is shouted at when the mug goes over, the rugs hold up paws, a dropped pen
 and a rolled ball, the human makes coffee, comes running, shoos, tidies,
 puts back what they were carrying when something interrupts them, feeds,
 gets the dot out when looked at or meowed at and puts it away for a crash,
+has a lap for as long as they are on the sofa and none after, pats it at a
+cat that stops at their knees, lays a hand on one that jumps up and takes it
+from ears to tail without ever putting it through the cat, the line it
+follows stays within millimetres of the skin on a cat that looks straight
+up, crouches or holds its tail in the air, the cat lifts its
+head to the hand, shuts its eyes under it, arches under it and puts its rump
+and tail up at the end of it, sitting or standing, purrs itself up to
+treading and comes down off the boil slowly, a bite ends it with the hand
+snatched away and nothing offered for twenty seconds, somebody asleep is
+woken by a cat arriving and not by one that was there already, a cat is
+asked to get down before they get up and thrown off when something smashes,
 and a scripted cat gets through every item on the to-do list.
 
 ## Known limitations
@@ -294,6 +346,12 @@ and a scripted cat gets through every item on the to-do list.
   itself or steer it once it has begun, pushes with a forepaw only, and
   does not reach up or down to a thing on another level. Only the person's own things are any of their
   business: nobody minds what happens to the yarn.
+- Only the sofa leaves the person a lap. They stroke with one hand, whichever
+  can reach more of the cat, and only down its back: not under its chin,
+  along its cheeks or, wisely, on its belly. Their hands have no fingers to
+  speak of. The coat going flat under the palm is slight: it shows close to,
+  and not from where the camera usually is. A bite always finds the hand if
+  there is one on the cat or coming down to it.
 - The person's mouth opens and shuts for as long as a line takes to say. It
   does not shape the words.
 - One flat, one person, one day.

@@ -244,11 +244,12 @@ async function boot(): Promise<void> {
       hud.setPrompts(game.prompts(prompts), state.gamepad);
       const controller = simulation.controller;
       // Dozing off, the purr dies away to almost nothing; a yawn or a wash stops it.
-      const content = controller.leisure.act !== "none" ? 0
-        : controller.leisure.asleep ? 0.2
+      const settled = controller.leisure.asleep ? 0.2
         : controller.posture === "lie" ? 0.85
         : controller.eating > 0 ? 0.7
         : controller.posture === "sit" && controller.idle > 2 ? 0.45 : 0;
+      // A hand on it brings it on at once, asleep or not.
+      const content = controller.leisure.act !== "none" ? 0 : Math.max(settled, controller.bliss);
       audio.setPurr(controller.spooked > 0 ? 0 : content, simulation.cat.rig.pose.breath);
       const fly = simulation.fly;
       audio.setBuzz(fly && fly.state === "flying" ? fly.position : null, fly ? fly.velocity.length() : 0);

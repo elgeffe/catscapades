@@ -1,6 +1,6 @@
 import { Cut, Ellipsoid, evaluateOps, Feather, Fused, Limb, Loft, Moved, RadialFlow, spanBasis, type SdfOp, type SdfShape, type V3 } from "../creature/sdf";
 import { smoothstep } from "../core/math";
-import type { BindFunction, BodyPart, BoneWeight } from "../creature/body-builder";
+import { skinBinding, type BindFunction, type BodyPart, type BoneWeight } from "../creature/body-builder";
 import {
   SkeletonBuilder,
   type CreatureDefinition,
@@ -120,6 +120,15 @@ export interface CatLandmarks {
   /** Centre of the brain case and the head's scale, for head-local detail. */
   readonly skull: V3;
   readonly headScale: number;
+  /**
+   * The line a hand takes down the cat: points on the skin along the middle
+   * of its top, from between the ears, down the neck and the back, to the
+   * root of the tail. Each is given by where it is in the rest pose and by
+   * the bones that carry the skin there, with how much of it each carries
+   * (adding up to one): moved by those bones as skin is, it stays on the cat
+   * however the cat bends.
+   */
+  readonly backLine: readonly { readonly point: V3; readonly bones: readonly { readonly bone: string; readonly weight: number }[] }[];
 }
 
 export interface CatAnatomy extends CreatureDefinition {
@@ -1367,6 +1376,37 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   tooth(true, 0.68, 3.98, 0.26, [0.085, 0.17], 1.25);
   tooth(true, 0.7, 3.52, 0.32, [0.095, 0.22], 1.25);
 
+  // The top of the cat, found on the skin itself: straight up from each joint of the spine to where the flesh ends.
+  // The skin there does not belong to the bone under it. Over a joint it is shared by the bones that meet there,
+  // behind the skull it goes mostly with the head, and at the root of the tail mostly with the hips: so each point
+  // is given the bones the skin at it has, and is carried as the skin is.
+  const skin: SdfOp[] = parts.filter((part) => !part.ghost).map((part) => ({ shape: part.shape, subtract: part.subtract ?? false, k: part.k }));
+  const boneNames: string[] = [];
+  boneIndex.forEach((index, name) => {
+    boneNames[index] = name;
+  });
+  const boneCount = sk.bones.length + muscles.length + softMasses.length;
+  const topOver = (bone: string, z: number): CatLandmarks["backLine"][number] => {
+    const joint = sk.head(bone);
+    let inside = joint[1];
+    let outside = joint[1] + 0.2;
+    for (let step = 0; step < 24; step += 1) {
+      const middle = (inside + outside) / 2;
+      if (evaluateOps(skin, 0, middle, z) < 0) inside = middle;
+      else outside = middle;
+    }
+    const bones = skinBinding(parts, boneCount, 0, inside, z).map((entry) => ({ bone: boneNames[entry.bone] as string, weight: entry.weight }));
+    if (bones.length === 0) throw new Error(`Nothing carries the skin over "${bone}".`);
+    return { point: [0, inside, z], bones };
+  };
+  const backLine = [
+    topOver("head", SKULL[2] + 0.004),
+    topOver("head", HEAD[2]),
+    ...neckNames.slice(1, -1).reverse().map((bone) => topOver(bone, sk.head(bone)[2])),
+    ...spineNames.slice().reverse().map((bone) => topOver(bone, sk.head(bone)[2])),
+    topOver("tail0", sk.head("tail0")[2]),
+  ];
+
   const landmarks: CatLandmarks = {
     tailSegments: TAIL_SEGMENTS,
     tailSegmentLength: TAIL_SEGMENT_LENGTH,
@@ -1409,6 +1449,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     whiskerRoot: { L: H(1.45, -1.85, 5.05), R: H(-1.45, -1.85, 5.05) },
     skull: SKULL,
     headScale: HEAD_SCALE,
+    backLine,
   };
 
   return {
@@ -1416,7 +1457,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     muscles,
     softMasses,
     parts,
-    boneCount: sk.bones.length + muscles.length + softMasses.length,
+    boneCount,
     regionCount: REGION_COUNT,
     landmarks,
     build,

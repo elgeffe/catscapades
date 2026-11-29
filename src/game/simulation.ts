@@ -57,6 +57,8 @@ export interface SimulationEvents {
   catch?(how: "pounce" | "swat"): void;
   /** The cat's teeth are chattering at something it cannot get at. */
   chatter?(): void;
+  /** The cat has bitten the hand that was stroking it. */
+  nip?(): void;
   /** The cat has come down on the red dot, and the dot was not there. */
   dot?(): void;
   /** The cat has its head in a full bowl. */
@@ -113,6 +115,9 @@ const NUDGE_FORESIGHT = 0.5;
 const NUDGE_STEP = 0.05;
 /** How far off the cat will catch somebody's eye while it is about it, metres. */
 const AUDIENCE_RANGE = 9;
+/** How near a lap the cat has to be before it is worth asking whether it could jump up on it, metres; and how near the middle of it a jump has to land to count. */
+const LAP_NEAR = 1.3;
+const LAP_ON = 0.3;
 /** The cat's own things: small, light, and worth springing on. */
 const PLAYTHINGS: ReadonlySet<PropKind> = new Set<PropKind>(["toyMouse", "yarn", "paperBall"]);
 /** How near the fly the forepaws have to come down to have it, metres. */
@@ -173,6 +178,10 @@ export class Simulation implements HumanWorld {
   private meddled: Prop | null = null;
   private readonly nudgeWay = new THREE.Vector3();
   private readonly audiencePoint = new THREE.Vector3();
+  /** Where a hand is on the cat, and how firmly: as the human last said, and good for one step. */
+  private touchAlong = 0;
+  private touchWeight = 0;
+  private touchNear = 0;
 
   private constructor(readonly physics: Physics, options: SimulationOptions) {
     this.level = buildLevel(physics, options.visual ?? false);
@@ -224,6 +233,12 @@ export class Simulation implements HumanWorld {
       onLeisure: (act) => this.emit("leisure", act),
       onPounce: (paws) => this.pounced(paws),
       onChatter: () => this.emit("chatter"),
+      onNip: () => {
+        // Teeth on nothing make no sound, and nobody minds them.
+        if (!this.human?.nipped()) return false;
+        this.emit("nip");
+        return true;
+      },
     });
     this.body = new CatBody(physics, this.cat);
     this.props.listener = {
@@ -303,6 +318,17 @@ export class Simulation implements HumanWorld {
     return this.controller.nudging ? this.meddled : null;
   }
 
+  /** True if a tap of the jump button now would put the cat on somebody's lap. */
+  get lapAhead(): boolean {
+    const human = this.human;
+    if (!human || !human.lapPoint(va)) return false;
+    // The cheap question first: it has to be close by, and up from where the cat is.
+    const centre = this.cat.centre(vb);
+    if (Math.hypot(va.x - centre.x, va.z - centre.z) > LAP_NEAR || this.catGround > va.y - 0.2) return false;
+    const landing = this.controller.wouldLeapTo();
+    return landing !== null && Math.abs(landing.y - va.y) < 0.04 && Math.hypot(landing.x - va.x, landing.z - va.z) < LAP_ON;
+  }
+
   /** What a paw would be laid on and pushed along if the swat button were held down now: the thing in front of the cat, if a paw could shift it. */
   get pushable(): Prop | null {
     const focus = this.focus;
@@ -315,6 +341,24 @@ export class Simulation implements HumanWorld {
 
   startleCat(fromX: number, fromZ: number): void {
     this.controller.startle(fromX, fromZ);
+  }
+
+  shiftCat(yaw: number): void {
+    this.controller.shift(yaw);
+  }
+
+  catBack(along: number, out: THREE.Vector3, normal: THREE.Vector3): THREE.Vector3 {
+    return this.cat.backPoint(along, out, normal);
+  }
+
+  get catBackLength(): number {
+    return this.cat.backLength;
+  }
+
+  touchCat(along: number, weight: number, near: number): void {
+    this.touchAlong = along;
+    this.touchWeight = weight;
+    this.touchNear = near;
   }
 
   nudgeCat(x: number, z: number): void {
@@ -365,7 +409,12 @@ export class Simulation implements HumanWorld {
     controller.enthralled = dot.on;
     this.flyNear = this.reachFly();
     controller.toy = this.pickToy();
-    controller.audience = controller.nudging ? this.findAudience() : null;
+    controller.audience = controller.nudging || controller.gloating ? this.findAudience() : null;
+    controller.touch.along = this.touchAlong;
+    controller.touch.weight = this.touchWeight;
+    controller.touch.near = this.touchNear;
+    // Their head is over the rest of them whether they are standing or sat back in a sofa. Their feet are not.
+    controller.touch.side = this.human ? this.sideOf(this.human.body.eyes(va)) : 0;
     controller.update(dt, command);
     if (!controller.nudging) this.meddled = null;
     this.updateStrike(dt);
@@ -374,6 +423,9 @@ export class Simulation implements HumanWorld {
     this.body.update(laid === "FL" || laid === "FR" ? laid : null, controller.jump.airborne);
     this.updateCarry();
     if (controller.eating > 0 && !this.snacking) this.kibble = Math.max(0, this.kibble - dt / 3.4);
+    // A hand is on the cat for as long as somebody goes on saying so.
+    this.touchWeight = 0;
+    this.touchNear = 0;
     this.human?.update(dt);
     this.updateFly(dt);
     this.updateDot(dt);
@@ -682,6 +734,15 @@ export class Simulation implements HumanWorld {
       }
     }
     if (bend !== 0) direction.set(Math.sin(heading + bend), 0, Math.cos(heading + bend));
+  }
+
+  /** Which side of the cat a place is on: 1 its left, -1 its right, 0 if it is dead ahead or dead astern. */
+  private sideOf(place: THREE.Vector3): number {
+    const locomotion = this.cat.locomotion;
+    const centre = this.cat.centre(vb);
+    // Left of the heading is (cos yaw, -sin yaw).
+    const aside = (place.x - centre.x) * Math.cos(locomotion.yaw) - (place.z - centre.z) * Math.sin(locomotion.yaw);
+    return Math.abs(aside) < 0.03 ? 0 : aside > 0 ? 1 : -1;
   }
 
   /** Where the face of somebody the cat could look in the eye is, or null if there is nobody watching: the back of a head is no audience. */
