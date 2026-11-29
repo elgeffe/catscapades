@@ -1134,8 +1134,11 @@ export class Human {
       }
     }
     this.playLost = this.seesCat ? 0 : this.playLost + dt;
-    if (this.time < this.playUntil && this.playLost < PLAY_LOST) return;
-    this.say(this.playScore > 0 ? LINES.played : LINES.bored, "fond", true);
+    // A cat that has come and got on them has said what it wants, and it is not the light: that goes away
+    // without a word, and the next thing said is said to the cat.
+    const onThem = this.catOnLap;
+    if (this.time < this.playUntil && this.playLost < PLAY_LOST && !onThem) return;
+    if (!onThem) this.say(this.playScore > 0 ? LINES.played : LINES.bored, "fond", true);
     this.putDotAway();
     // One thing said at a time.
     this.beckonAfter = Math.max(this.beckonAfter, this.time + 2.4);

@@ -118,6 +118,8 @@ const AUDIENCE_RANGE = 9;
 /** How near a lap the cat has to be before it is worth asking whether it could jump up on it, metres; and how near the middle of it a jump has to land to count. */
 const LAP_NEAR = 1.3;
 const LAP_ON = 0.3;
+/** How far below the top of a lap the cat has to be standing for getting onto it to be a jump: a little more than the planner takes for a step. */
+const LAP_UP = 0.14;
 /** The cat's own things: small, light, and worth springing on. */
 const PLAYTHINGS: ReadonlySet<PropKind> = new Set<PropKind>(["toyMouse", "yarn", "paperBall"]);
 /** How near the fly the forepaws have to come down to have it, metres. */
@@ -165,6 +167,7 @@ export class Simulation implements HumanWorld {
   private readonly loose = new Map<Prop, number>();
   private readonly interestPoint = new THREE.Vector3();
   private readonly toyPoint = new THREE.Vector3();
+  private readonly lapTop = new THREE.Vector3();
   private toyProp: Prop | null = null;
   private readonly swatPoint = new THREE.Vector3();
   private readonly threat = { position: new THREE.Vector3(), yaw: 0, speed: 0, sprung: false as boolean } satisfies FlyThreat;
@@ -320,13 +323,25 @@ export class Simulation implements HumanWorld {
 
   /** True if a tap of the jump button now would put the cat on somebody's lap. */
   get lapAhead(): boolean {
-    const human = this.human;
-    if (!human || !human.lapPoint(va)) return false;
-    // The cheap question first: it has to be close by, and up from where the cat is.
-    const centre = this.cat.centre(vb);
-    if (Math.hypot(va.x - centre.x, va.z - centre.z) > LAP_NEAR || this.catGround > va.y - 0.2) return false;
+    // The cheap question first: there has to be one close by, and up from where the cat is.
+    const lap = this.controller.welcome;
+    if (!lap) return false;
     const landing = this.controller.wouldLeapTo();
-    return landing !== null && Math.abs(landing.y - va.y) < 0.04 && Math.hypot(landing.x - va.x, landing.z - va.z) < LAP_ON;
+    return landing !== null && Math.abs(landing.y - lap.y) < 0.04 && Math.hypot(landing.x - lap.x, landing.z - lap.z) < LAP_ON;
+  }
+
+  /**
+   * The top of a lap the cat could jump up onto from where it is: somebody
+   * is sitting with one, it is close by, and the cat is below it, on the
+   * floor or on the coffee table in front of them, and not already up on the
+   * sofa beside them, from where it is a step and not a jump.
+   */
+  private lapInReach(): THREE.Vector3 | null {
+    const human = this.human;
+    const lap = this.lapTop;
+    if (!human || !human.lapPoint(lap)) return null;
+    const centre = this.cat.centre(va);
+    return Math.hypot(lap.x - centre.x, lap.z - centre.z) <= LAP_NEAR && this.catGround <= lap.y - LAP_UP ? lap : null;
   }
 
   /** What a paw would be laid on and pushed along if the swat button were held down now: the thing in front of the cat, if a paw could shift it. */
@@ -409,6 +424,7 @@ export class Simulation implements HumanWorld {
     controller.enthralled = dot.on;
     this.flyNear = this.reachFly();
     controller.toy = this.pickToy();
+    controller.welcome = this.lapInReach();
     controller.audience = controller.nudging || controller.gloating ? this.findAudience() : null;
     controller.touch.along = this.touchAlong;
     controller.touch.weight = this.touchWeight;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { createCommand, type CatCommand } from "../cat/controller";
+import { Script } from "../game/script";
 import { Simulation } from "../game/simulation";
 import { Tasks } from "../game/tasks";
 import type { Human, HumanMoment } from "./human";
@@ -13,6 +14,7 @@ import type { Human, HumanMoment } from "./human";
 
 const STEP = 1 / 60;
 const HALF = Math.PI / 2;
+const DEGREES = Math.PI / 180;
 
 /** On the floor in front of the knees of whoever is on the sofa. */
 const KNEES = new THREE.Vector3(-2.62, 0, -1.2);
@@ -43,6 +45,16 @@ function press(sim: Simulation, button: "meow" | "grab" | "jump"): void {
   const command = createCommand();
   command[button] = true;
   sim.step(STEP, command);
+}
+
+/** Has the cat do what a script says, as a player would with the stick. */
+function walk(sim: Simulation, source: string): void {
+  const script = new Script(source);
+  const centre = new THREE.Vector3();
+  while (!script.finished) {
+    sim.cat.centre(centre);
+    sim.step(STEP, script.advance(STEP, { x: centre.x, z: centre.z, yaw: sim.cat.locomotion.yaw }));
+  }
 }
 
 /** Lets the day go by, cat out of sight in the kitchen, until they are on the sofa with their book. */
@@ -123,6 +135,86 @@ describe("a lap", () => {
     for (const foot of Object.values(sim.cat.locomotion.feet)) expect(Math.abs(foot.position.y - top.y)).toBeLessThan(0.03);
     // Up there it is not asked whether it would like to jump up there.
     expect(sim.lapAhead).toBe(false);
+  });
+});
+
+describe("a jump at their knees", () => {
+  it("is for their lap, from one side of them as well as from square on, and not from in front of the empty end of the sofa", async () => {
+    const today = await evening();
+    const { sim, human } = today;
+    stay(human, 60);
+    // Walked up from the room round the end of the coffee table, a cat ends up pointing a hand's breadth to one
+    // side of their knees: at the cushion beside them, which is what it used to land on.
+    sim.teleport(new THREE.Vector3(-2.2, 0, -0.7), -110 * DEGREES);
+    walk(sim, "to-2.5_-0.82:1.5");
+    expect(sim.controller.posture).toBe("stand");
+    const lap = new THREE.Vector3();
+    human.lapPoint(lap);
+    const centre = sim.cat.centre(new THREE.Vector3());
+    const off = Math.abs(Math.atan2(lap.x - centre.x, lap.z - centre.z) - sim.cat.locomotion.yaw);
+    expect(off).toBeGreaterThan(0.15);
+    expect(off).toBeLessThan(0.5);
+    expect(sim.lapAhead).toBe(true);
+    press(sim, "jump");
+    expect(until(sim, 3, () => human.catOnLap)).toBeGreaterThan(0);
+    // And it has landed on the middle of them, turned to face the way it came.
+    sim.cat.centre(centre);
+    expect(Math.hypot(centre.x - lap.x, centre.z - lap.z)).toBeLessThan(0.12);
+    expect(until(sim, 3, () => fussing(human))).toBeGreaterThan(0);
+
+    // In front of the far end of the sofa, facing it: that cushion is what is meant, and that is where it goes.
+    const other = await evening();
+    stay(other.human, 60);
+    other.sim.teleport(new THREE.Vector3(-2.62, 0, -2.0), -HALF);
+    walk(other.sim, "yaw-90+slow:0.15,idle:0.4");
+    expect(other.sim.controller.posture).toBe("stand");
+    expect(other.sim.lapAhead).toBe(false);
+    press(other.sim, "jump");
+    until(other.sim, 2.5, () => false);
+    expect(other.human.catOnLap).toBe(false);
+    expect(other.sim.catGround).toBeGreaterThan(0.4);
+    expect(other.sim.catGround).toBeLessThan(0.5);
+    expect(other.sim.cat.centre(centre).z).toBeLessThan(-1.7);
+
+    // Off the coffee table in front of them it is a hop across a gap, and for their lap all the same.
+    const third = await evening();
+    stay(third.human, 60);
+    third.sim.teleport(new THREE.Vector3(-2.2, 0.5, -1.35), -HALF);
+    walk(third.sim, "yaw-90+slow:0.15,idle:0.4");
+    expect(third.sim.controller.posture).toBe("stand");
+    expect(third.sim.catGround).toBeGreaterThan(0.35);
+    expect(third.sim.catGround).toBeLessThan(0.45);
+    expect(third.sim.lapAhead).toBe(true);
+    press(third.sim, "jump");
+    expect(until(third.sim, 3, () => third.human.catOnLap)).toBeGreaterThan(0);
+  });
+
+  it("is still for their lap when the cat is held back to aim, unless it is aimed somewhere else", async () => {
+    const today = await evening();
+    const { sim, human } = today;
+    stay(human, 60);
+    sim.teleport(new THREE.Vector3(-2.2, 0, -0.7), -110 * DEGREES);
+    walk(sim, "to-2.5_-0.82:1.5");
+    // Held, and let go without steering: the lap.
+    walk(sim, "jump:0.5");
+    expect(until(sim, 3, () => human.catOnLap)).toBeGreaterThan(0);
+
+    // Held and pointed at the end of the sofa beside them: the player has said where, and it is not their lap.
+    const other = await evening();
+    stay(other.human, 60);
+    other.sim.teleport(new THREE.Vector3(-2.2, 0, -0.7), -110 * DEGREES);
+    walk(other.sim, "to-2.5_-0.82:1.5");
+    expect(other.sim.lapAhead).toBe(true);
+    walk(other.sim, "jump+yaw-75:0.6");
+    let onThem = false;
+    until(other.sim, 2.5, () => {
+      onThem ||= other.human.catOnLap;
+      return false;
+    });
+    expect(onThem).toBe(false);
+    // Up on the sofa all the same: the cushion or the arm of it.
+    expect(other.sim.catGround).toBeGreaterThan(0.4);
+    expect(other.sim.catGround).toBeLessThan(0.7);
   });
 });
 
@@ -461,6 +553,32 @@ describe("a fuss", () => {
     expect(until(sim, 3, () => !sim.catAirborne && sim.controller.spooked <= 0)).toBeGreaterThan(0);
     expect(sim.catGround).toBeLessThan(0.7);
     expect(sim.cat.locomotion.chest.y - sim.catGround).toBeGreaterThan(0.12);
+  });
+});
+
+describe("a game with the red dot", () => {
+  it("is over without a word when the cat climbs onto them in the middle of it, and the hand comes instead", async () => {
+    const today = await evening();
+    const { sim, human, said, moments } = today;
+    stay(human, 60);
+    sim.teleport(new THREE.Vector3(-1.2, 0, -0.4), -HALF);
+    expect(until(sim, 4, () => sim.dot.on)).toBeGreaterThan(0);
+    until(sim, 1.5, () => false);
+    expect(sim.dot.on).toBe(true);
+    const words = said.length;
+    expect(ontoLap(today)).toBeGreaterThan(0);
+    // The light is gone almost as soon as the cat has landed.
+    const away = until(sim, 2, () => !sim.dot.on);
+    expect(away).toBeGreaterThanOrEqual(0);
+    expect(away).toBeLessThan(0.3);
+    // Nothing is said about the game. The next thing they say is hello.
+    const began = until(sim, 3, () => fussing(human));
+    expect(began).toBeGreaterThan(0.3);
+    expect(said.length).toBe(words + 1);
+    expect(FUSS_LINES).toContain(said.at(-1));
+    expect(moments.at(-1)).toBe("fuss");
+    // And the light stays away while the cat is being made a fuss of.
+    expect(until(sim, 6, () => sim.dot.on || !fussing(human))).toBe(-1);
   });
 });
 
