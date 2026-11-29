@@ -33,6 +33,7 @@ import { HumanModel, type Expression } from "../human/human-model";
  *
  *   lab.html?scene=human&views=hquarter&speed=1.15&t=1&strip=8&interval=0.1
  *   lab.html?scene=human&views=hfront,hside,hface&gesture=hips&expr=cross
+ *   lab.html?scene=human&views=hface&expr=pleased&talk=1&t=0.3&strip=8&interval=0.06   saying something
  *
  * `strip=N` renders N successive moments instead of N views.
  */
@@ -141,6 +142,7 @@ const human = humanModel ? new HumanBody(humanModel) : null;
 if (humanModel && human) {
   scene.add(humanModel.group);
   humanModel.setExpression((params.get("expr") ?? "neutral") as Expression);
+  humanModel.speaking = params.get("talk") === "1";
   human.gesture = (params.get("gesture") ?? "swing") as Gesture;
   human.crouch = number("crouch", 0);
   human.stumble = number("stumble", 0);

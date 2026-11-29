@@ -39,8 +39,12 @@ export const MAX_JUMP_DOWN = 2.4;
 export type JumpKind = "up" | "down" | "over" | "hop" | "pounce";
 /** The nearest and the furthest a cat will spring at something on the floor, measured from its chest, metres. */
 export const POUNCE_RANGE = [0.28, 1.3] as const;
-/** How far off the line it is facing a cat will still spring at something, radians. */
-const POUNCE_CONE = 0.62;
+/**
+ * How far off the line it means to go a cat will still spring at something,
+ * radians: when it is being steered that way, and when it has been left to
+ * choose for itself and need only turn its head to see what is there.
+ */
+export const POUNCE_CONE = { steered: 0.62, free: 0.95 } as const;
 /** How low a pounce finishes: crouched over the catch. */
 const POUNCE_CROUCH = 0.62;
 /** How close together the forepaws come down in a pounce, as a share of how far apart they stand. */
@@ -106,7 +110,6 @@ const SAME = 0.05;
 const BOOSTS = [0, 0.14, 0.3] as const;
 /** Sideways offsets of the lines `plan` looks along, metres; straight ahead first. */
 const SHIFTS = [0, 0.1, -0.1, 0.2, -0.2] as const;
-const NO_SHIFT = [0] as const;
 
 interface Candidate {
   x: number;
@@ -246,10 +249,17 @@ export class CatJump {
     const half = locomotion.restLength / 2;
     const speed = Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
     out.crouch = 0;
-    // The line the cat is looking along, and then lines a little to either side of it: a shelf
-    // that is nearly straight ahead is what was meant, and a cat would not miss it by a whisker.
-    for (const shift of fleeing ? NO_SHIFT : SHIFTS) {
-      if (this.scan(origin, yaw, shift, power, speed, fleeing, out)) return true;
+    if (fleeing) {
+      if (this.scan(origin, yaw, 0, power, speed, true, out, "any")) return true;
+    } else {
+      // Somewhere higher first: along the line the cat is looking, and then along lines a little
+      // to either side of it. A shelf that is nearly straight ahead is what was meant, and a cat
+      // would not miss it by a whisker; still less jump down past it. Failing that, whatever
+      // else lies dead ahead.
+      for (const shift of SHIFTS) {
+        if (this.scan(origin, yaw, shift, power, speed, false, out, "up")) return true;
+      }
+      if (this.scan(origin, yaw, 0, power, speed, false, out, "rest")) return true;
     }
 
     // ---- nothing to jump onto: a hop along the floor, as far as there is floor -------
@@ -268,10 +278,10 @@ export class CatJump {
   /**
    * Looks at something small on the floor ahead and plans a spring that puts
    * both forepaws on it. `yaw` is the way the cat means to go; the pounce is
-   * only on if `prey` is more or less that way, within reach, and on the same
+   * only on if `prey` is within `cone` of that, within reach, and on the same
    * floor as the cat with a clear arc to it.
    */
-  planPounce(prey: THREE.Vector3, yaw: number, out: JumpTarget): boolean {
+  planPounce(prey: THREE.Vector3, yaw: number, out: JumpTarget, cone: number = POUNCE_CONE.steered): boolean {
     if (this.active) return false;
     const locomotion = this.cat.locomotion;
     const environment = this.cat.environment;
@@ -282,7 +292,7 @@ export class CatJump {
     const distance = Math.hypot(dx, dz);
     if (distance - half < POUNCE_RANGE[0] || distance - half > POUNCE_RANGE[1]) return false;
     const towards = Math.atan2(dx, dz);
-    if (Math.abs(angleDelta(yaw, towards)) > POUNCE_CONE) return false;
+    if (Math.abs(angleDelta(yaw, towards)) > cone) return false;
     // It has to be on the floor the cat is on, give or take a rug, and not up in the air over it.
     if (!environment.sampleGround(prey.x, prey.z, prey.y + 0.05, prey.y - 0.3, sample)) return false;
     const floor = sample.y;
@@ -303,10 +313,11 @@ export class CatJump {
 
   /**
    * Reads the ground along one line and tries to land on what it finds.
-   * `shift` moves the line sideways (to the left, metres); off the centre
-   * line only somewhere higher is worth having.
+   * `shift` moves the line sideways (to the left, metres). `want` says what
+   * is worth having this time: only somewhere higher, anything but, or
+   * whatever there is.
    */
-  private scan(origin: THREE.Vector3, yaw: number, shift: number, power: number, speed: number, fleeing: boolean, out: JumpTarget): boolean {
+  private scan(origin: THREE.Vector3, yaw: number, shift: number, power: number, speed: number, fleeing: boolean, out: JumpTarget, want: "up" | "rest" | "any"): boolean {
     const locomotion = this.cat.locomotion;
     const environment = this.cat.environment;
     const base = origin.y;
@@ -351,7 +362,7 @@ export class CatJump {
       clear = Math.max(clear, h);
       const rise = h - base;
       const kind: JumpKind = rise > EDGE ? "up" : rise < -EDGE ? "down" : "over";
-      if (shift !== 0 && kind !== "up") continue;
+      if (want === "up" ? kind !== "up" : want === "rest" && kind === "up") continue;
       let reachable: boolean;
       if (kind === "up") reachable = rise <= MAX_JUMP_UP && distance <= lerp(1.5, 0.9, rise / MAX_JUMP_UP) + speed * 0.12;
       else if (kind === "down") reachable = distance <= 0.85 + speed * 0.2;

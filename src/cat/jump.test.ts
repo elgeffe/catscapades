@@ -137,6 +137,27 @@ describe("jumping", () => {
     }
   });
 
+  it("takes a shelf a little to one side of the way it is looking rather than the drop dead ahead", () => {
+    // Up on a table, with the floor beyond it and the end of a higher shelf just off the line.
+    const environment = new BoxEnvironment().addBox(-0.5, 0, -1, 0.5, 0.75, 0.25).addBox(0.08, 0, 0.5, 1.2, 1.25, 1.3);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0, 0.75, 0), 0);
+    const flight = leap(cat, 0);
+    expect(flight.found).toBe(true);
+    expect(flight.target.kind).toBe("up");
+    expect(flight.target.point.x).toBeGreaterThan(0.08);
+    expectStandingOn(cat, 1.25);
+
+    // Without the shelf it is the floor, as before.
+    const bare = new Cat(new BoxEnvironment().addBox(-0.5, 0, -1, 0.5, 0.75, 0.25));
+    bare.place(new THREE.Vector3(0, 0.75, 0), 0);
+    expect(leap(bare, 0).target.kind).toBe("down");
+    // And a shelf well off to the side is not what was meant.
+    const wide = new Cat(new BoxEnvironment().addBox(-0.5, 0, -1, 0.5, 0.75, 0.25).addBox(0.35, 0, 0.5, 1.2, 1.25, 1.3));
+    wide.place(new THREE.Vector3(0, 0.75, 0), 0);
+    expect(leap(wide, 0).target.kind).toBe("down");
+  });
+
   it("will not jump up through a table it is standing under", () => {
     const environment = new BoxEnvironment().addBox(-1, 0.4, -1, 1, 0.44, 1);
     const cat = new Cat(environment);

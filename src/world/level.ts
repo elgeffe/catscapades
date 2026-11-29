@@ -82,6 +82,18 @@ export interface Level {
   readonly bowl: THREE.Vector3;
   /** Where flies get in, and hang about when there is nobody to bother: by the big window. */
   readonly flyHaunt: THREE.Vector3;
+  /** The rugs, and how thick they are. */
+  readonly rugs: readonly Rug[];
+  readonly rugThickness: number;
+}
+
+/** A rug: where the middle of it is, how far it reaches along its own x and z, and how it is turned. */
+export interface Rug {
+  readonly x: number;
+  readonly z: number;
+  readonly width: number;
+  readonly depth: number;
+  readonly yaw: number;
 }
 
 export type ZoneName = "fridgeTop" | "catBed" | "laptop" | "pillow" | "kitchenTops" | "diningTable" | "desk" | "sofa" | "cupboardTop";
@@ -93,6 +105,26 @@ const WALLS = {
   study: 0xa3b5c1,
   bedroom: 0xe9d3c8,
 } as const;
+
+/**
+ * A rug is something lying on the floor, not a picture of one: paws stand on
+ * it, what is dropped on it lies on it, and light falls on it. This is how
+ * thick it is, and how far in from the edge it gets to be that thick: the edge
+ * slopes, so that what is rolled or pushed at it rides up onto it instead of
+ * being stopped dead by a step.
+ */
+const RUG = 0.012;
+const RUG_EDGE = 0.03;
+
+interface RugSpec extends Rug {
+  readonly colours: readonly [string, string, string, string];
+}
+
+const RUGS: readonly RugSpec[] = [
+  { x: -2.2, z: -1.6, width: 2.7, depth: 1.9, yaw: Math.PI / 2, colours: ["#b5563f", "#3f4f5c", "#e3b25c", "#efe3cc"] },
+  { x: 4.3, z: 2.45, width: 2.1, depth: 1.4, yaw: 0, colours: ["#4f6f7c", "#2f3e4a", "#d9a441", "#e8dfcc"] },
+  { x: 3.5, z: -1.7, width: 1.5, depth: 0.9, yaw: Math.PI / 2, colours: ["#c98f7f", "#7a4a4a", "#f1e3d3", "#f1e3d3"] },
+];
 
 const zone = (minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Zone => ({
   min: new THREE.Vector3(minX, minY, minZ),
@@ -182,7 +214,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("plant", -3.5, 0.152, 0.55, 0.4, { tag: "plant" });
   put("box", -2.75, 0.152, 0.9, 0.5);
   put("toyMouse", -0.3, 0.02, -1.3, 2.1, { tag: "toyMouse" });
-  put("yarn", -1.4, 0.057, -0.4, 0, { tint: 0xd9573f });
+  put("yarn", -1.4, RUG + 0.057, -0.4, 0, { tint: 0xd9573f });
   // Window seat.
   put("book", -2.3, 0.438, -3.42, 1.2, { tint: 0x33658a });
   put("succulent", 0.02, 0.462, -3.42, 0);
@@ -269,7 +301,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("paperBall", 3.3, 0.032, 3.9, 0);
   put("paperBall", 3.45, 0.032, 4.08, 0);
   put("paperBall", 3.12, 0.032, 4.14, 0);
-  put("yarn", 5.1, 0.057, 2.1, 0, { tint: 0x4f7b83 });
+  put("yarn", 5.1, RUG + 0.057, 2.1, 0, { tint: 0x4f7b83 });
   put("box", 3.0, 0.152, 1.05, 0.2);
   furniture.picture(b, 2.4 + 0.076, 1.55, 1.05, HALF, 0.36, 0.3, [0xd8a23f, 0xf0e7d8, 0x4f7b83]);
 
@@ -284,8 +316,8 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("sock", 3.25, 0.018, -2.95, 0.7, { tag: "sock" });
   put("sock", 3.05, 0.018, -2.72, 2.3, { tag: "sock", tint: 0x4f7b83 });
   put("sock", 4.6, 0.6, -1.2, 1.1, { tag: "sock", tint: 0xd8a23f });
-  put("slipper", 3.75, 0.032, -1.4, HALF + 0.2, { tag: "slipper" });
-  put("slipper", 3.7, 0.032, -1.66, HALF - 0.3, { tag: "slipper" });
+  put("slipper", 3.75, RUG + 0.032, -1.4, HALF + 0.2, { tag: "slipper" });
+  put("slipper", 3.7, RUG + 0.032, -1.66, HALF - 0.3, { tag: "slipper" });
   put("clock", 5.92, 0.532, -0.48, -HALF);
   put("glass", 5.8, 0.54, -0.68, 0);
   put("lamp", 5.92, 0.494, -2.85, 0, { tag: "bedLamp", tint: 0xdfb3a6 });
@@ -294,22 +326,33 @@ export function buildLevel(physics: Physics, visual = true): Level {
 
   // ---- rugs --------------------------------------------------------------------------------
   const group = b.finish();
-  physics.refresh();
-  if (visual && typeof document !== "undefined") {
-    const rug = (x: number, z: number, width: number, depth: number, yaw: number, colours: [string, string, string, string]): void => {
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(width, 0.012, depth),
-        new THREE.MeshStandardMaterial({ map: rugTexture(...colours), roughness: 1 }),
-      );
-      mesh.position.set(x, 0.006, z);
-      mesh.rotation.y = yaw;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    };
-    rug(-2.2, -1.6, 2.7, 1.9, HALF, ["#b5563f", "#3f4f5c", "#e3b25c", "#efe3cc"]);
-    rug(4.3, 2.45, 2.1, 1.4, 0, ["#4f6f7c", "#2f3e4a", "#d9a441", "#e8dfcc"]);
-    rug(3.5, -1.7, 1.5, 0.9, HALF, ["#c98f7f", "#7a4a4a", "#f1e3d3", "#f1e3d3"]);
+  for (const rug of RUGS) {
+    const w = rug.width / 2;
+    const d = rug.depth / 2;
+    const corners: [number, number, number][] = [];
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) corners.push([sx * w, 0, sz * d], [sx * (w - RUG_EDGE), RUG, sz * (d - RUG_EDGE)]);
+    }
+    physics.addStatic({ type: "hull", points: corners }, new THREE.Vector3(rug.x, 0, rug.z), rug.yaw, "ground");
+    if (!visual || typeof document === "undefined") continue;
+    // The same shape to look at: a box with its top drawn in by the slope of the edge. The pattern
+    // is on the top of it; the edge is bound in the colour of its border.
+    const geometry = new THREE.BoxGeometry(rug.width, RUG, rug.depth);
+    const at = geometry.getAttribute("position");
+    const facing = geometry.getAttribute("normal");
+    const uv = geometry.getAttribute("uv");
+    for (let i = 0; i < at.count; i += 1) {
+      if (facing.getY(i) < 0.5) uv.setXY(i, 0.01, 0.01);
+      if (at.getY(i) > 0) at.setXYZ(i, at.getX(i) - Math.sign(at.getX(i)) * RUG_EDGE, at.getY(i), at.getZ(i) - Math.sign(at.getZ(i)) * RUG_EDGE);
+    }
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: rugTexture(...rug.colours), roughness: 1 }));
+    mesh.position.set(rug.x, RUG / 2, rug.z);
+    mesh.rotation.y = rug.yaw;
+    mesh.receiveShadow = true;
+    group.add(mesh);
   }
+  physics.refresh();
 
   return {
     group,
@@ -391,5 +434,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
     scratchPosts: [post, new THREE.Vector3(-2.98, 0.3, -2.45)],
     bowl: bowlPlace.food,
     flyHaunt: new THREE.Vector3(-1.5, 1.25, -2.85),
+    rugs: RUGS,
+    rugThickness: RUG,
   };
 }

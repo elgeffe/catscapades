@@ -32,6 +32,61 @@ describe("the flat", () => {
     expect(props.all.length).toBeGreaterThan(60);
   });
 
+  it("has rugs that are lying on the floor: there is something to stand on, and what is dropped on one or rolled at one ends up on top of it", async () => {
+    const physics = await Physics.create();
+    const level = buildLevel(physics, false);
+    const thick = level.rugThickness;
+    const sample: GroundSample = { y: 0, normal: new THREE.Vector3() };
+    expect(level.rugs.length).toBe(3);
+    /** A point of a rug in the world: `u` and `v` run from -1 at one edge to 1 at the other. */
+    const on = (rug: (typeof level.rugs)[number], u: number, v: number, out: THREE.Vector3): THREE.Vector3 => {
+      const x = (u * rug.width) / 2;
+      const z = (v * rug.depth) / 2;
+      return out.set(rug.x + x * Math.cos(rug.yaw) + z * Math.sin(rug.yaw), 0, rug.z - x * Math.sin(rug.yaw) + z * Math.cos(rug.yaw));
+    };
+    const point = new THREE.Vector3();
+    for (const rug of level.rugs) {
+      // Under furniture or not, the floor anywhere well inside it is the top of the rug; a hand's breadth outside, it is bare floor.
+      let top = 0;
+      let bare = 0;
+      for (let u = -0.9; u <= 0.91; u += 0.15) {
+        for (let v = -0.9; v <= 0.91; v += 0.15) {
+          on(rug, u, v, point);
+          if (!physics.groundBelow(point.x, point.z, 0.05, -0.05, sample)) continue;
+          expect(sample.y).toBeCloseTo(thick, 3);
+          expect(sample.normal.y).toBeGreaterThan(0.999);
+          top += 1;
+        }
+      }
+      for (const [u, v] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        on(rug, u * (1 + 0.2 / rug.width), v * (1 + 0.2 / rug.depth), point);
+        if (!physics.groundBelow(point.x, point.z, 0.05, -0.05, sample)) continue;
+        expect(sample.y).toBeCloseTo(0, 3);
+        bare += 1;
+      }
+      expect(top).toBeGreaterThan(100);
+      expect(bare).toBeGreaterThan(1);
+    }
+
+    // The one in front of the sofa. A pen let go a hand's breadth above it lies on it, not in it.
+    const rug = level.rugs[0]!;
+    on(rug, 0.75, -0.8, point);
+    const pen = physics.addDynamic([{ type: "box", half: [0.06, 0.004, 0.004] }], { position: new THREE.Vector3(point.x, 0.1, point.z), mass: 0.01, asleep: false });
+    // And a ball rolled at it across the floor rides up over the edge of it.
+    on(rug, 0.6, 1, point);
+    const across = new THREE.Vector3(Math.sin(rug.yaw), 0, Math.cos(rug.yaw));
+    const start = new THREE.Vector3(point.x, 0.03, point.z).addScaledVector(across, 0.35);
+    const ball = physics.addDynamic([{ type: "ball", radius: 0.03 }], { position: start, mass: 0.05, asleep: false });
+    ball.setLinvel({ x: -across.x * 1.2, y: 0, z: -across.z * 1.2 }, true);
+    for (let step = 0; step < 150; step += 1) physics.step(1 / 60);
+    expect(pen.translation().y).toBeCloseTo(thick + 0.004, 2);
+    expect(Math.abs(pen.linvel().y)).toBeLessThan(0.01);
+    const rolled = ball.translation();
+    const inside = rug.depth / 2 - ((rolled.x - rug.x) * across.x + (rolled.z - rug.z) * across.z);
+    expect(inside).toBeGreaterThan(0.15);
+    expect(rolled.y).toBeCloseTo(thick + 0.03, 2);
+  });
+
   it("has clear floor along every path the human walks", async () => {
     const physics = await Physics.create();
     const level = buildLevel(physics, false);

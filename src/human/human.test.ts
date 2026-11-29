@@ -42,6 +42,44 @@ function press(sim: Simulation, button: "meow" | "grab" | "swipe" | "sit"): void
   sim.step(STEP, command);
 }
 
+/** Lets the day go by, cat out of sight in the kitchen, until they are on the sofa and have got as far as `stage`. */
+function untilOnSofa(sim: Simulation, stage: "use" | "doze"): number {
+  sim.teleport(new THREE.Vector3(0.4, 0, 3.4), 0);
+  const human = sim.human!;
+  return until(sim, 200, () => human.activity.kind === "station" && human.activity.name === "sofa" && human.activity.stage === stage);
+}
+
+/**
+ * A cat that springs at the red dot whenever it could, for `seconds` or
+ * until `done`. Calls `each` after every step.
+ */
+function chase(sim: Simulation, seconds: number, done: () => boolean, each?: () => void): number {
+  const command = createCommand();
+  const start = sim.time;
+  let held = 0;
+  let rest = 0;
+  while (sim.time - start < seconds) {
+    if (held <= 0 && rest <= 0 && !sim.controller.jump.active && sim.pounceTarget() === "dot") held = 0.9;
+    command.jump = held > 0;
+    if (held > 0) {
+      held -= STEP;
+      if (held <= 0) rest = 1.5;
+    }
+    rest -= STEP;
+    sim.step(STEP, command);
+    each?.();
+    if (done()) return sim.time - start;
+  }
+  return -1;
+}
+
+const PLAY_LINES = ["What's this, then?", "Look! What's that?", "Ooh. What is it?"];
+const POUNCE_LINES = ["So close!", "Nearly!", "Get it!", "Ha! Missed."];
+const PLAYED_LINES = ["That's enough for now.", "All gone.", "Good hunting."];
+const BORED_LINES = ["Suit yourself.", "No? All right."];
+/** In front of the sofa, on the edge of the rug, looking at whoever is sitting on it. */
+const BEFORE_SOFA = new THREE.Vector3(-1.2, 0, -0.4);
+
 describe("the walking network", () => {
   it("has clear lines between its points and from each to the places it serves", async () => {
     const sim = await Simulation.create({ human: false });
@@ -152,5 +190,127 @@ describe("the human", () => {
     const took = until(sim, 12, () => diary.moments.includes("trip"));
     expect(took).toBeGreaterThan(0);
     expect(human.body.stumble).toBeGreaterThan(0);
+  });
+
+  it("gets the red dot out for a cat sitting in front of the sofa, and puts it away when the cat takes no notice", async () => {
+    const sim = await Simulation.create();
+    const human = sim.human!;
+    const diary = watch(sim);
+    expect(untilOnSofa(sim, "use")).toBeGreaterThan(0);
+    expect(sim.dot.on).toBe(false);
+    sim.teleport(BEFORE_SOFA, -HALF);
+    // A moment to notice it there.
+    const noticed = until(sim, 4, () => sim.dot.on);
+    expect(noticed).toBeGreaterThan(0.8);
+    expect(diary.moments).toContain("play");
+    expect(PLAY_LINES).toContain(diary.said.at(-1));
+    expect(human.mood).toBe("fond");
+    until(sim, 1.5, () => false);
+    // Still sat where they were, with the hand up that it comes from; and it is out on the floor in front of them.
+    expect(human.body.sitting).toBeGreaterThan(0.9);
+    expect(human.body.gesture).toBe("point");
+    const palm = human.body.palm("R", new THREE.Vector3());
+    expect(sim.dot.hand.distanceTo(palm)).toBeLessThan(0.05);
+    expect(palm.y).toBeGreaterThan(0.7);
+    expect(sim.dot.position.x - human.position.x).toBeGreaterThan(0.6);
+    expect(sim.dot.position.y).toBeLessThan(0.03);
+    // They are watching the cat.
+    expect(human.seesCat).toBe(true);
+
+    // The cat sits and looks at it. So much for that.
+    const lasted = until(sim, 30, () => !sim.dot.on);
+    expect(lasted).toBeGreaterThan(12);
+    expect(lasted).toBeLessThan(16);
+    expect(BORED_LINES).toContain(diary.said.at(-1));
+    expect(sim.dot.pounced).toBe(0);
+    expect(human.activity.kind).toBe("station");
+    until(sim, 0.5, () => false);
+    expect(human.body.gesture).toBe("read");
+    // And it stays away for a while, however the cat looks at them.
+    expect(until(sim, 6, () => sim.dot.on)).toBe(-1);
+  });
+
+  it("keeps the game going for a cat that plays, and has something to say about it", async () => {
+    const sim = await Simulation.create();
+    const human = sim.human!;
+    const diary = watch(sim);
+    expect(untilOnSofa(sim, "use")).toBeGreaterThan(0);
+    sim.teleport(BEFORE_SOFA, -HALF);
+    expect(until(sim, 4, () => sim.dot.on)).toBeGreaterThan(0);
+    const said = diary.said.length;
+    let cross = false;
+    let stoodUp = false;
+    const lasted = chase(sim, 80, () => !sim.dot.on, () => {
+      cross ||= human.mood === "cross" || human.mood === "alarmed";
+      stoodUp ||= human.body.sitting < 0.9;
+    });
+    // Well past where it would have ended for a cat that only sat there, and not for ever.
+    expect(lasted).toBeGreaterThan(40);
+    expect(lasted).toBeLessThan(52);
+    expect(sim.dot.pounced).toBeGreaterThanOrEqual(10);
+    expect(cross).toBe(false);
+    expect(stoodUp).toBe(false);
+    const remarks = diary.said.slice(said);
+    expect(PLAYED_LINES).toContain(remarks.at(-1));
+    const called = remarks.slice(0, -1);
+    // Not a word for every spring, and never the same one twice running.
+    expect(called.length).toBeGreaterThanOrEqual(4);
+    expect(called.length).toBeLessThan(sim.dot.pounced);
+    for (const line of called) expect(POUNCE_LINES).toContain(line);
+    for (let index = 1; index < called.length; index += 1) expect(called[index]).not.toBe(called[index - 1]);
+    for (const moment of ["scold", "shoo", "alarm"] as const) expect(diary.moments).not.toContain(moment);
+  });
+
+  it("can be asked for it: a meow in front of the sofa wakes them, and out it comes", async () => {
+    const sim = await Simulation.create();
+    const human = sim.human!;
+    const diary = watch(sim);
+    expect(untilOnSofa(sim, "doze")).toBeGreaterThan(0);
+    expect(human.dozing).toBe(true);
+    // Sitting looking at somebody who is asleep gets a cat nowhere.
+    sim.teleport(BEFORE_SOFA, -HALF);
+    expect(until(sim, 3, () => sim.dot.on)).toBe(-1);
+    press(sim, "meow");
+    expect(until(sim, 1, () => sim.dot.on)).toBeGreaterThan(0);
+    expect(human.dozing).toBe(false);
+    expect(diary.moments.slice(-2)).toEqual(["wake", "play"]);
+  });
+
+  it("moves their mouth for as long as it takes to say a thing, and snores with it shut", async () => {
+    const sim = await Simulation.create();
+    const human = sim.human!;
+    expect(untilOnSofa(sim, "use")).toBeGreaterThan(0);
+    sim.teleport(BEFORE_SOFA, -HALF);
+    expect(until(sim, 4, () => sim.dot.on)).toBeGreaterThan(0);
+    expect(PLAY_LINES).toContain(human.speech?.text);
+    expect(human.speaking).toBe(true);
+    const said = until(sim, 5, () => !human.speaking);
+    expect(said).toBeGreaterThan(0.8);
+    expect(said).toBeLessThan(2.2);
+    // What they said stays up to be read for a moment after the mouth has stopped.
+    expect(human.speech).not.toBeNull();
+    const read = until(sim, 5, () => human.speech === null);
+    expect(read).toBeGreaterThan(0.9);
+    expect(read).toBeLessThan(1.3);
+    // Asleep, the snore goes up over their head and nobody is saying it.
+    sim.teleport(new THREE.Vector3(0.4, 0, 3.4), 0);
+    expect(until(sim, 90, () => human.dozing && human.speech !== null)).toBeGreaterThan(0);
+    expect(human.speech?.text).toBe("z z z");
+    expect(human.speaking).toBe(false);
+  });
+
+  it("puts the red dot away to go and see what a crash was", async () => {
+    const sim = await Simulation.create();
+    const human = sim.human!;
+    expect(untilOnSofa(sim, "use")).toBeGreaterThan(0);
+    sim.teleport(BEFORE_SOFA, -HALF);
+    expect(until(sim, 4, () => sim.dot.on)).toBeGreaterThan(0);
+    until(sim, 2, () => false);
+    sim.noise(new THREE.Vector3(4.6, 0.8, 3.4), 1, "crash");
+    until(sim, 0.1, () => false);
+    expect(sim.dot.on).toBe(false);
+    expect(human.activity.kind).toBe("investigate");
+    expect(human.body.gesture).not.toBe("point");
+    expect(sim.controller.enthralled).toBe(false);
   });
 });

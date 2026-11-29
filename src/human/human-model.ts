@@ -30,6 +30,11 @@ export class HumanModel {
   private readonly brows: Record<Side, THREE.Mesh>;
   private readonly lids: Record<Side, THREE.Mesh>;
   private readonly mouth: THREE.Mesh;
+  private readonly lips: THREE.Mesh;
+  private readonly lipsRest: number;
+  /** Set while they are saying something: the mouth goes. */
+  speaking = false;
+  private talk = 0;
   private expression: Expression = "neutral";
   private blink = 0;
   private blinkTimer = 2.4;
@@ -143,7 +148,12 @@ export class HumanModel {
     bridge.rotation.z = Math.PI / 2;
     this.brows = brows;
     this.lids = lids;
+    // The mouth: a line that turns up at the corners or down at them, and behind it the dark of it open.
     this.mouth = attach(new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 10), dark), marks.mouth[0], marks.mouth[1], marks.mouth[2]);
+    this.mouth.scale.set(0.01, 0.01, 0.5);
+    this.lips = attach(new THREE.Mesh(lipLine(), dark), marks.mouth[0], marks.mouth[1], marks.mouth[2] + 0.0035);
+    this.lips.morphTargetInfluences = [0];
+    this.lipsRest = this.lips.position.y;
     this.setExpression("neutral");
   }
 
@@ -174,10 +184,20 @@ export class HumanModel {
       const angle = -1.25 + closed * 1.5;
       lid.rotation.x += (angle - lid.rotation.x) * (1 - Math.exp(-40 * dt));
     }
+    // Talking, the jaw goes a few times a second and never quite evenly.
+    this.talk = this.speaking ? this.talk + dt : 0;
+    const flap = this.speaking ? 0.5 + 0.5 * Math.sin(this.talk * 19) * Math.sin(this.talk * 5.3 + 1.1) : 0;
+    const open = Math.max(face.mouthOpen, flap * TALK_OPEN);
     const mouth = this.mouth;
-    mouth.scale.x += (face.mouthWide - mouth.scale.x) * rate;
-    mouth.scale.y += (face.mouthOpen - mouth.scale.y) * rate;
+    mouth.scale.x += ((open > 0.05 ? (face.mouthOpen > flap * TALK_OPEN ? face.mouthWide : TALK_WIDE * face.lipsWide) : 0.01) - mouth.scale.x) * rate;
+    mouth.scale.y += (Math.max(open, 0.01) - mouth.scale.y) * (1 - Math.exp(-30 * dt));
     mouth.scale.z = 0.5;
+    // The line of the lips rides on top of whatever is open under it, and gives way to a mouth that is wide open.
+    const lips = this.lips;
+    const influences = lips.morphTargetInfluences as number[];
+    influences[0] = (influences[0] as number) + (face.smile - (influences[0] as number)) * rate;
+    lips.scale.x += (face.lipsWide * (open > 0.8 ? 0.55 : 1) - lips.scale.x) * rate;
+    lips.position.y += (this.lipsRest + mouth.scale.y * 0.0105 - lips.position.y) * (1 - Math.exp(-30 * dt));
   }
 
   private browRest(side: Side): number {
@@ -190,10 +210,74 @@ export class HumanModel {
   }
 }
 
-const FACES: Record<Expression, { browTilt: number; browRaise: number; lids: number; mouthWide: number; mouthOpen: number }> = {
-  neutral: { browTilt: 0.06, browRaise: 0, lids: 0.12, mouthWide: 1.25, mouthOpen: 0.22 },
-  cross: { browTilt: -0.38, browRaise: -0.006, lids: 0.3, mouthWide: 1.05, mouthOpen: 0.2 },
-  surprised: { browTilt: 0.16, browRaise: 0.012, lids: 0, mouthWide: 0.85, mouthOpen: 1.05 },
-  pleased: { browTilt: 0.14, browRaise: 0.004, lids: 0.35, mouthWide: 1.7, mouthOpen: 0.3 },
-  sleepy: { browTilt: 0.1, browRaise: -0.002, lids: 0.7, mouthWide: 1.0, mouthOpen: 0.2 },
+/**
+ * What each expression does to the face. `smile` is how far the corners of
+ * the mouth are turned up (down, if negative); `lipsWide` how wide the line
+ * of it is; `mouthOpen` and `mouthWide` the dark of it when it is open.
+ */
+interface Face {
+  browTilt: number;
+  browRaise: number;
+  lids: number;
+  smile: number;
+  lipsWide: number;
+  mouthWide: number;
+  mouthOpen: number;
+}
+
+const FACES: Record<Expression, Face> = {
+  neutral: { browTilt: 0.06, browRaise: 0, lids: 0.12, smile: 0.12, lipsWide: 0.9, mouthWide: 1, mouthOpen: 0 },
+  cross: { browTilt: -0.38, browRaise: -0.006, lids: 0.3, smile: -0.7, lipsWide: 0.8, mouthWide: 1, mouthOpen: 0 },
+  surprised: { browTilt: 0.16, browRaise: 0.012, lids: 0, smile: 0, lipsWide: 0.6, mouthWide: 0.85, mouthOpen: 1.05 },
+  pleased: { browTilt: 0.05, browRaise: 0.005, lids: 0.22, smile: 1, lipsWide: 1.15, mouthWide: 1, mouthOpen: 0 },
+  sleepy: { browTilt: 0.1, browRaise: -0.002, lids: 0.7, smile: 0.05, lipsWide: 0.75, mouthWide: 1, mouthOpen: 0 },
 };
+/** How far the mouth opens on the loudest syllable, as a share of wide open, and how wide: most of the way to the corners of the lips. */
+const TALK_OPEN = 0.6;
+const TALK_WIDE = 1.15;
+
+/**
+ * The line of a closed mouth: a thin tube from corner to corner that follows
+ * the curve of the face, with a second shape to blend towards in which the
+ * corners are turned up into a smile. Blending the other way turns them down.
+ */
+function lipLine(): THREE.BufferGeometry {
+  const halfWidth = 0.0165;
+  const thickness = 0.0021;
+  const rise = 0.0085;
+  const segments = 16;
+  const sides = 6;
+  const positions: number[] = [];
+  const smiling: number[] = [];
+  const indices: number[] = [];
+  for (let along = 0; along <= segments; along += 1) {
+    const u = (along / segments) * 2 - 1;
+    // Thinner towards the corners, which sit a little further back round the face.
+    const taper = Math.sqrt(Math.max(0.08, 1 - u * u * 0.9));
+    const back = -u * u * 0.0045;
+    for (let round = 0; round < sides; round += 1) {
+      const angle = (round / sides) * Math.PI * 2;
+      const x = u * halfWidth;
+      const y = Math.cos(angle) * thickness * taper;
+      const z = back + Math.sin(angle) * thickness * 0.6 * taper;
+      positions.push(x, y, z);
+      // Corners up, and the middle down by less: the mouth as a whole does not climb the face.
+      smiling.push(x * 1.06, y + rise * (u * u - 0.3), z);
+    }
+  }
+  for (let along = 0; along < segments; along += 1) {
+    for (let round = 0; round < sides; round += 1) {
+      const a = along * sides + round;
+      const b = along * sides + ((round + 1) % sides);
+      const c = a + sides;
+      const d = b + sides;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.morphAttributes.position = [new THREE.Float32BufferAttribute(smiling, 3)];
+  return geometry;
+}
