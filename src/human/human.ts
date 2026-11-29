@@ -14,7 +14,8 @@ import { Nav } from "./nav";
  *
  * They have a day of their own: work at the desk, coffee, a sit down with a
  * book, a look out of the window. They hear things, come to look, tidy up
- * what they find out of place, and take a dim view of cats on worktops.
+ * what they find out of place, and take a dim view of cats on worktops. Sat
+ * on the sofa with the cat about, they will get the red dot out for it.
  * Everything they know about the world comes through `HumanWorld`, and
  * everything they do to it goes back the same way, so they can be run and
  * tested without a renderer.
@@ -22,7 +23,7 @@ import { Nav } from "./nav";
 
 export type HumanMood = "calm" | "curious" | "cross" | "alarmed" | "fond";
 /** Things that happen to them which the rest of the game may care about. */
-export type HumanMoment = "alarm" | "trip" | "shoo" | "scold" | "feed" | "tidy" | "dismay" | "doze" | "wake";
+export type HumanMoment = "alarm" | "trip" | "shoo" | "scold" | "feed" | "tidy" | "dismay" | "doze" | "wake" | "play";
 export type Offence = "counter" | "table" | "desk" | "laptop" | "thief" | "sofa";
 
 export interface HumanWorld {
@@ -42,10 +43,16 @@ export interface HumanWorld {
   nudgeCat(x: number, z: number): void;
   humanSays(text: string, mood: HumanMood): void;
   humanMoment(moment: HumanMoment): void;
+  /** Shines the red dot from where their hand is, facing the way they are; or puts it away with null. */
+  shineDot(from: THREE.Vector3 | null, facing?: number): void;
+  /** Where the dot's light falls, or null while it is put away. */
+  readonly dotPoint: THREE.Vector3 | null;
+  /** How many times the cat has come down on it. */
+  readonly dotPounces: number;
 }
 
 type Activity =
-  | { kind: "station"; name: StationName; stage: "go" | "settle" | "use" | "doze"; timer: number }
+  | { kind: "station"; name: StationName; stage: "go" | "settle" | "use" | "doze" | "play"; timer: number }
   | { kind: "investigate"; point: THREE.Vector3; hurry: boolean; stage: "go" | "look"; timer: number }
   | { kind: "shoo"; reason: Offence; stage: "chase" | "shoo" | "glare"; timer: number; replan: number; lost: number; done: boolean }
   | { kind: "tidy"; prop: Prop; stage: "go" | "pick" | "carry" | "place"; timer: number }
@@ -56,6 +63,25 @@ const WALK = 1.15;
 const HURRY = 2.3;
 /** The cat's own things: nobody minds where those end up. */
 const TOYS = new Set<string>(["toyMouse", "yarn", "paperBall"]);
+/**
+ * The red dot. How near the cat has to be for it to come out, metres, and how
+ * long it has to have been in view first, seconds. Then how long the game
+ * goes on for a cat that takes no notice; how much longer it gets each time
+ * the cat springs; the longest it ever lasts; how long the cat can be out of
+ * sight before they give up; and how long before they can be got to play
+ * again. All seconds.
+ */
+const PLAY_RANGE = 4.6;
+const PLAY_NOTICE = 1.2;
+const PLAY_FIRST = 16;
+const PLAY_ON = 12;
+const PLAY_LONGEST = 50;
+const PLAY_LOST = 6;
+const PLAY_REST = 60;
+/** They do not call out every time the cat springs: no oftener than this, seconds. */
+const PLAY_REMARK = 4.5;
+/** How long what they said stays up after they have finished saying it, seconds. */
+const SPEECH_LINGER = 1.1;
 const ROUTINE: readonly StationName[] = ["desk", "coffee", "desk", "window", "sofa", "bookcase", "desk", "fridge", "wardrobe", "sofa"];
 const DURATION: Record<StationName, readonly [number, number]> = {
   desk: [24, 38],
@@ -100,6 +126,10 @@ const LINES = {
   doze: ["z z z"],
   wake: ["Hm? What?", "I wasn't asleep."],
   caught: ["I saw that.", "Really?", "You little..."],
+  play: ["What's this, then?", "Look! What's that?", "Ooh. What is it?"],
+  pounced: ["So close!", "Nearly!", "Get it!", "Ha! Missed."],
+  played: ["That's enough for now.", "All gone.", "Good hunting."],
+  bored: ["Suit yourself.", "No? All right."],
 } as const;
 
 const va = new THREE.Vector3();
@@ -149,6 +179,17 @@ export class Human {
   private glanceTimer = 0;
   private moodTimer = 0;
   private placed = false;
+  /** The red dot: whether it is out, how the game is going, and when it can next be got out. */
+  private playing = false;
+  private playNotice = 0;
+  private playUntil = 0;
+  private playEnds = 0;
+  private playSeen = 0;
+  private playScore = 0;
+  private playLost = 0;
+  private playAfter = 0;
+  private playRemark = 0;
+  private playLine = -1;
 
   constructor(private readonly world: HumanWorld, readonly model: HumanModel | null = null) {
     this.body = new HumanBody(model ?? undefined);
@@ -258,6 +299,12 @@ export class Human {
       this.begin({ kind: "feed", stage: "go", timer: 0 }, 3);
       return;
     }
+    // Asked nicely, from the sofa, they will play.
+    const activity = this.activity;
+    if (activity.kind === "station" && activity.name === "sofa" && activity.stage === "use" && distance < PLAY_RANGE && this.mayPlay()) {
+      this.beginPlay(activity);
+      return;
+    }
     if (distance < 3.2 && this.time > this.helloAfter && this.activity.kind === "station") {
       this.helloAfter = this.time + 12;
       this.say(LINES.hello, "fond");
@@ -285,6 +332,7 @@ export class Human {
     this.body.update(dt);
     if (this.model) {
       this.model.setExpression(this.expression());
+      this.model.speaking = this.speaking;
       this.model.update(dt);
     }
     this.carry();
@@ -309,6 +357,11 @@ export class Human {
   private setMood(mood: HumanMood, seconds: number): void {
     this.mood = mood;
     this.moodTimer = seconds;
+  }
+
+  /** Whether their mouth is going: for as long as it takes to say a thing, which is less time than the words stay up to be read. A snore is not said. */
+  get speaking(): boolean {
+    return this.speech !== null && this.time < this.speech.until - SPEECH_LINGER && this.speech.text !== LINES.doze[0];
   }
 
   private say(lines: readonly string[], mood: HumanMood, force = false): void {
@@ -422,6 +475,7 @@ export class Human {
 
   private start(next: Activity): void {
     // Whatever they were doing, they stop: up out of the chair, hands free.
+    this.putDotAway();
     this.body.seat = null;
     this.body.crouch = 0;
     this.body.gesture = this.held ? "hold" : "swing";
@@ -488,6 +542,68 @@ export class Human {
     this.start({ kind: "station", name: ROUTINE[this.routineIndex % ROUTINE.length] as StationName, stage: "go", timer: 0 });
   }
 
+  // ---- the red dot ----------------------------------------------------------------------------
+
+  private mayPlay(): boolean {
+    return !this.playing && this.time > this.playAfter && this.mood !== "cross" && this.mood !== "alarmed";
+  }
+
+  private beginPlay(activity: Extract<Activity, { kind: "station" }>): void {
+    activity.stage = "play";
+    this.playing = true;
+    this.playNotice = 0;
+    this.playUntil = this.time + PLAY_FIRST;
+    this.playEnds = this.time + PLAY_LONGEST;
+    this.playSeen = this.world.dotPounces;
+    this.playScore = 0;
+    this.playLost = 0;
+    this.say(LINES.play, "fond");
+    this.setMood("fond", 2);
+    this.world.humanMoment("play");
+  }
+
+  /** Sat where they are, pointing it about the floor for as long as the cat will chase it. */
+  private play(activity: Extract<Activity, { kind: "station" }>, dt: number): void {
+    const body = this.body;
+    const world = this.world;
+    body.gesture = "point";
+    world.shineDot(body.palm("R", va), body.yaw);
+    const dot = world.dotPoint;
+    body.reach.copy(dot ?? this.catPoint);
+    // They watch the cat, not the dot; unless the cat has gone, when the dot is all there is to watch.
+    this.setMood("fond", 1);
+    if (!this.seesCat && dot) this.glanceAt(dot, 0.3);
+    const pounces = world.dotPounces;
+    if (pounces > this.playSeen) {
+      this.playScore += pounces - this.playSeen;
+      this.playSeen = pounces;
+      this.playUntil = Math.min(this.playEnds, Math.max(this.playUntil, this.time + PLAY_ON));
+      if (this.time > this.playRemark) {
+        this.playRemark = this.time + PLAY_REMARK;
+        // Never the same thing twice running.
+        const lines = LINES.pounced;
+        let line = Math.min(lines.length - 1, Math.floor(this.random.range(0, lines.length)));
+        if (line === this.playLine) line = (line + 1) % lines.length;
+        this.playLine = line;
+        this.say([lines[line] as string], "fond", true);
+      }
+    }
+    this.playLost = this.seesCat ? 0 : this.playLost + dt;
+    if (this.time < this.playUntil && this.playLost < PLAY_LOST) return;
+    this.say(this.playScore > 0 ? LINES.played : LINES.bored, "fond", true);
+    this.putDotAway();
+    // A page or two more before the book wins.
+    activity.stage = "use";
+    activity.timer = Math.max(activity.timer, 16);
+  }
+
+  private putDotAway(): void {
+    if (!this.playing) return;
+    this.playing = false;
+    this.playAfter = this.time + PLAY_REST;
+    this.world.shineDot(null);
+  }
+
   private seatOf(station: Station): { position: THREE.Vector3; yaw: number } {
     return {
       position: new THREE.Vector3(station.position.x - Math.sin(station.yaw) * 0.24, station.seat ?? 0.45, station.position.z - Math.cos(station.yaw) * 0.24),
@@ -516,11 +632,21 @@ export class Human {
           }
         } else if (activity.stage === "settle") {
           if (body.sitting > 0.94) activity.stage = "use";
+        } else if (activity.stage === "play") {
+          this.play(activity, dt);
         } else {
           const dozing = activity.stage === "doze";
           body.gesture = dozing ? "lap" : USE[activity.name];
           if (station.focus) body.reach.copy(station.focus);
           activity.timer -= dt;
+          // With the cat sitting there looking at them, the book can wait.
+          const watched = activity.name === "sofa" && !dozing && this.seesCat && this.mayPlay()
+            && Math.hypot(this.catPoint.x - body.position.x, this.catPoint.z - body.position.z) < PLAY_RANGE;
+          this.playNotice = watched ? this.playNotice + dt : 0;
+          if (this.playNotice > PLAY_NOTICE) {
+            this.beginPlay(activity);
+            break;
+          }
           if (activity.name === "sofa" && !dozing && activity.timer < 14) {
             // A page or two and the book wins.
             activity.stage = "doze";

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { angleDelta } from "../core/math";
 import { LEG_IDS, type LegId } from "./anatomy";
 import { Cat } from "./cat";
 import { CatController, createCommand, type CatCommand, type CatSenses } from "./controller";
@@ -8,7 +9,8 @@ import { BoxEnvironment } from "./environment";
 /**
  * The hunt, as far as the cat alone is concerned: how it gathers itself
  * before a spring and wiggles, how it comes down on what it sprang at, what
- * it does with it then, and what it does about prey it cannot reach.
+ * it does with it then, what it does about prey it cannot reach, and what it
+ * does about prey it cannot take its eyes off.
  */
 
 const STEP = 1 / 60;
@@ -400,9 +402,12 @@ describe("what to spring at", () => {
     expect(hunter.controller.quarry).toBe(hunter.controller.prey);
   });
 
-  it("is somewhere to get up on rather than prey off to one side, but prey that sits in the way comes first", () => {
+  it("is prey before anything when the cat is left to choose, and where it is steered when it is not", () => {
     // A box to get up on, a little over a metre ahead.
     const room = (): BoxEnvironment => new BoxEnvironment().addBox(-0.7, 0, 1.2, 0.7, 0.34, 2.2);
+    const aside = new THREE.Vector3(0.4, 0.005, 0.7);
+    const between = new THREE.Vector3(0.04, 0.005, 0.78);
+
     const plain = new Hunter(room());
     plain.run(0.3);
     expect(plain.controller.wouldPounce()).toBeNull();
@@ -410,40 +415,159 @@ describe("what to spring at", () => {
     expect(plain.controller.aimValid).toBe(true);
     expect(plain.controller.aim.kind).toBe("up");
 
-    const aside = new Hunter(room());
-    aside.controller.prey = new THREE.Vector3(0.4, 0.005, 0.7);
-    aside.run(0.3);
-    expect(aside.controller.wouldPounce()).toBeNull();
-    aside.aim(0.6);
-    expect(aside.controller.aim.kind).toBe("up");
-    expect(aside.controller.quarry).toBeNull();
-    // The same prey with no box there is sprung at.
-    const open = new Hunter();
-    open.controller.prey = new THREE.Vector3(0.4, 0.005, 0.7);
-    open.run(0.3);
-    expect(open.controller.wouldPounce()).toBe("prey");
-    open.aim(0.6);
-    expect(open.controller.aim.kind).toBe("pounce");
+    // Nobody steering: the prey, wherever it is within a turn of the head.
+    const free = new Hunter(room());
+    free.controller.prey = aside;
+    free.run(0.3);
+    expect(free.controller.wouldPounce()).toBe("prey");
+    free.aim(0.6);
+    expect(free.controller.aim.kind).toBe("pounce");
+    expect(free.controller.quarry).toBe(aside);
+    const wide = new Hunter();
+    wide.controller.prey = new THREE.Vector3(0.75, 0.005, 0.62);
+    wide.run(0.3);
+    wide.aim(0.6);
+    expect(wide.controller.aim.kind).toBe("pounce");
 
-    const between = new Hunter(room());
-    between.controller.prey = new THREE.Vector3(0.04, 0.005, 0.78);
-    between.run(0.3);
-    expect(between.controller.wouldPounce()).toBe("prey");
-    between.aim(0.6);
-    expect(between.controller.aim.kind).toBe("pounce");
-    expect(between.controller.quarry).toBe(between.controller.prey);
+    // Steered at the box: the box, unless the prey is sitting right in the way.
+    const steered = new Hunter(room());
+    steered.controller.prey = aside;
+    steered.run(0.3);
+    steered.command.moveZ = 1;
+    steered.aim(0.6);
+    expect(steered.controller.aim.kind).toBe("up");
+    expect(steered.controller.quarry).toBeNull();
+    expect(steered.controller.wouldPounce()).toBeNull();
+    const blocked = new Hunter(room());
+    blocked.controller.prey = between;
+    blocked.run(0.3);
+    blocked.command.moveZ = 1;
+    blocked.aim(0.6);
+    expect(blocked.controller.aim.kind).toBe("pounce");
+    expect(blocked.controller.quarry).toBe(between);
+    // Steered across open floor it will not turn as far for it as it would by itself.
+    const narrow = new Hunter();
+    narrow.controller.prey = new THREE.Vector3(0.75, 0.005, 0.62);
+    narrow.run(0.3);
+    narrow.command.moveZ = 1;
+    narrow.aim(0.6);
+    expect(narrow.controller.aim.kind).toBe("hop");
 
     // A toy is only ever for open floor.
     const playful = new Hunter(room());
-    playful.controller.toy = new THREE.Vector3(0.04, 0.03, 0.78);
+    playful.controller.toy = between;
     playful.run(0.3);
     expect(playful.controller.wouldPounce()).toBeNull();
     playful.aim(0.6);
     expect(playful.controller.aim.kind).toBe("up");
     const idle = new Hunter();
-    idle.controller.toy = new THREE.Vector3(0.04, 0.03, 0.78);
+    idle.controller.toy = between;
     idle.run(0.3);
     expect(idle.controller.wouldPounce()).toBe("toy");
+  });
+
+  it("is turned to face on the spot, and is no nearer when the cat has come round", () => {
+    const hunter = new Hunter();
+    // A good way round to the left, and well within a spring.
+    const prey = new THREE.Vector3(0.62, 0.005, 0.58);
+    const towards = Math.atan2(prey.x, prey.z);
+    hunter.controller.prey = prey;
+    hunter.run(0.3);
+    const centre = new THREE.Vector3();
+    let strayed = 0;
+    let gatheredAskew = false;
+    hunter.aim(1.3, () => {
+      hunter.cat.locomotion.centre(centre);
+      strayed = Math.max(strayed, Math.hypot(centre.x, centre.z));
+      if (Math.abs(angleDelta(hunter.cat.locomotion.yaw, towards)) > 0.3 && hunter.cat.locomotion.coil > 0.5) gatheredAskew = true;
+    });
+    expect(hunter.controller.aim.kind).toBe("pounce");
+    expect(Math.abs(angleDelta(hunter.cat.locomotion.yaw, towards))).toBeLessThan(0.05);
+    // Where it stood, all the way round; and it did not wind itself up until it was facing the thing.
+    expect(strayed).toBeLessThan(0.015);
+    expect(gatheredAskew).toBe(false);
+    expect(hunter.cat.locomotion.coil).toBeGreaterThan(0.9);
+    hunter.release(0.2);
+    expect(hunter.pounces).toHaveLength(1);
+    const paws = hunter.pounces[0] as THREE.Vector3;
+    expect(Math.hypot(paws.x - prey.x, paws.z - prey.z)).toBeLessThan(0.01);
+  });
+
+  it("is that and nothing else: if it gets away, the cat does not spring at the floor instead", () => {
+    const start = new THREE.Vector3(0.12, 0.005, 0.95);
+    const stalk = (): Hunter => {
+      const hunter = new Hunter();
+      hunter.controller.prey = start.clone();
+      hunter.run(0.3);
+      hunter.aim(0.7);
+      expect(hunter.controller.quarry).toBe(hunter.controller.prey);
+      expect(hunter.controller.quarryLost).toBe(false);
+      expect(hunter.cat.locomotion.coil).toBeGreaterThan(0.9);
+      // Off it goes, up and away to one side.
+      hunter.controller.preySitting = false;
+      hunter.controller.prey?.set(0.7, 0.3, 0.6);
+      return hunter;
+    };
+    const centre = new THREE.Vector3();
+
+    const hunter = stalk();
+    hunter.aim(0.8);
+    expect(hunter.controller.aimValid).toBe(false);
+    expect(hunter.controller.quarry).toBeNull();
+    expect(hunter.controller.quarryLost).toBe(true);
+    // For most of that time, which is how long it has to be gone before anybody is told so.
+    expect(hunter.controller.quarryLostFor).toBeGreaterThan(0.7);
+    expect(hunter.controller.quarryLostFor).toBeLessThan(0.81);
+    // It unwinds, and keeps its nose to wherever the thing has gone.
+    expect(hunter.cat.locomotion.coil).toBeLessThan(0.1);
+    expect(Math.abs(angleDelta(hunter.cat.locomotion.yaw, Math.atan2(0.7, 0.6)))).toBeLessThan(0.1);
+    hunter.release(0.4);
+    expect(hunter.pounces).toHaveLength(0);
+    hunter.cat.locomotion.centre(centre);
+    expect(Math.hypot(centre.x, centre.z)).toBeLessThan(0.03);
+    expect(hunter.controller.quarryLost).toBe(false);
+    expect(hunter.controller.quarryLostFor).toBe(0);
+
+    // Nor at a toy that happens to be lying there, though it would have done for a cat with nothing better in mind.
+    const spoilt = stalk();
+    spoilt.controller.toy = new THREE.Vector3(-0.1, 0.005, 0.8);
+    spoilt.aim(0.5);
+    expect(spoilt.controller.aimValid).toBe(false);
+    expect(spoilt.controller.quarry).toBeNull();
+    expect(spoilt.controller.quarryLost).toBe(true);
+    spoilt.release(0.4);
+    expect(spoilt.pounces).toHaveLength(0);
+    spoilt.run(0.3);
+    spoilt.aim(0.6);
+    expect(spoilt.controller.quarry).toBe(spoilt.controller.toy);
+
+    // If it comes down again within reach while the button is still held, the spring is on again.
+    const patient = stalk();
+    patient.aim(0.5);
+    expect(patient.controller.quarryLost).toBe(true);
+    patient.controller.prey?.set(0.5, 0.005, 0.75);
+    patient.controller.preySitting = true;
+    patient.aim(0.8);
+    expect(patient.controller.quarryLost).toBe(false);
+    expect(patient.controller.aim.kind).toBe("pounce");
+    expect(patient.cat.locomotion.coil).toBeGreaterThan(0.9);
+    patient.release(0.2);
+    expect(patient.pounces).toHaveLength(1);
+    expect(Math.hypot((patient.pounces[0] as THREE.Vector3).x - 0.5, (patient.pounces[0] as THREE.Vector3).z - 0.75)).toBeLessThan(0.01);
+
+    // Being steered somewhere else is the player changing their mind, and is taken at its word.
+    const fickle = stalk();
+    fickle.aim(0.3);
+    expect(fickle.controller.aimValid).toBe(false);
+    fickle.command.moveX = -1;
+    fickle.aim(0.8);
+    expect(fickle.controller.quarryLost).toBe(false);
+    expect(fickle.controller.aimValid).toBe(true);
+    expect(fickle.controller.aim.kind).toBe("hop");
+    fickle.command.moveX = 0;
+    fickle.release(0.3);
+    expect(fickle.pounces).toHaveLength(0);
+    expect(fickle.cat.locomotion.centre(centre).x).toBeLessThan(-0.3);
   });
 
   it("can be held down by a cat with its mouth full, but not eaten", () => {
@@ -534,5 +658,74 @@ describe("prey out of reach", () => {
     stalker.controller.prey = new THREE.Vector3(0.3, 0.005, 1.1);
     stalker.run(4);
     expect(stalker.chatters).toBe(0);
+  });
+});
+
+describe("prey it cannot take its eyes off", () => {
+  it("is turned to face by a cat that nobody is steering, where a fly would only be watched", () => {
+    const hunter = new Hunter();
+    // Round behind its right shoulder.
+    const prey = new THREE.Vector3(-0.6, 0.005, -0.7);
+    const towards = Math.atan2(prey.x, prey.z);
+    hunter.controller.prey = prey;
+    hunter.run(1.5);
+    expect(Math.abs(hunter.cat.locomotion.yaw)).toBeLessThan(0.02);
+
+    hunter.controller.enthralled = true;
+    const centre = new THREE.Vector3();
+    let strayed = 0;
+    hunter.run(1.8, () => {
+      hunter.cat.locomotion.centre(centre);
+      strayed = Math.max(strayed, Math.hypot(centre.x, centre.z));
+    });
+    expect(Math.abs(angleDelta(hunter.cat.locomotion.yaw, towards))).toBeLessThan(0.42);
+    expect(strayed).toBeLessThan(0.015);
+    // Now that it is in front of its nose it can be sprung on without anybody steering.
+    expect(hunter.controller.wouldPounce()).toBe("prey");
+
+    // A little way round is left to the head: the body stays as it is.
+    const settled = hunter.cat.locomotion.yaw;
+    prey.set(prey.x * Math.cos(0.5) + prey.z * Math.sin(0.5), 0.005, prey.z * Math.cos(0.5) - prey.x * Math.sin(0.5));
+    hunter.run(1.2);
+    expect(Math.abs(angleDelta(hunter.cat.locomotion.yaw, settled))).toBeLessThan(0.02);
+
+    // And a cat that is being steered goes where it is steered.
+    prey.set(0.6, 0.005, -0.7);
+    hunter.command.moveZ = 1;
+    hunter.run(1);
+    expect(Math.abs(angleDelta(hunter.cat.locomotion.yaw, 0))).toBeLessThan(0.3);
+  });
+
+  it("gets a cat up that had sat down by itself, and keeps it from its wash", () => {
+    const hunter = new Hunter();
+    hunter.controller.autoRest = true;
+    hunter.run(11);
+    expect(hunter.controller.posture).toBe("sit");
+    const prey = new THREE.Vector3(0.2, 0.005, 0.9);
+    hunter.controller.prey = prey;
+    hunter.controller.enthralled = true;
+    hunter.run(1);
+    expect(hunter.controller.posture).toBe("stand");
+    // For as long as it is about there is no sitting down again, and nothing else comes into its head.
+    let idled = false;
+    hunter.run(45, () => {
+      idled ||= hunter.controller.posture !== "stand" || hunter.controller.leisure.act !== "none";
+    });
+    expect(idled).toBe(false);
+    // Once it has gone the cat is its own again.
+    hunter.controller.prey = null;
+    hunter.controller.enthralled = false;
+    hunter.run(11);
+    expect(hunter.controller.posture).toBe("sit");
+
+    // A cat that was told to sit stays sat, and watches from there.
+    const told = new Hunter();
+    told.command.sit = true;
+    told.run(STEP);
+    told.command.sit = false;
+    told.controller.prey = prey;
+    told.controller.enthralled = true;
+    told.run(2);
+    expect(told.controller.posture).toBe("sit");
   });
 });

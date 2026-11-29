@@ -13,6 +13,7 @@ import { buildLevel, type Level } from "../world/level";
 import type { PropKind } from "../world/prop-catalogue";
 import { Props, type Prop } from "../world/props";
 import { CatBody } from "./cat-body";
+import { Dot, type DotCat } from "./dot";
 import { Fly, type FlyThreat } from "./fly";
 
 /**
@@ -54,6 +55,8 @@ export interface SimulationEvents {
   catch?(how: "pounce" | "swat"): void;
   /** The cat's teeth are chattering at something it cannot get at. */
   chatter?(): void;
+  /** The cat has come down on the red dot, and the dot was not there. */
+  dot?(): void;
   /** The cat has its head in a full bowl. */
   eat?(): void;
   /** The person said something. */
@@ -123,6 +126,8 @@ export class Simulation implements HumanWorld {
   readonly fly: Fly | null;
   /** True while the fly is in the air close enough in front of the cat to be worth a paw. */
   flyNear = false;
+  /** The spot of light the person plays with the cat with. Off until somebody shines it. */
+  readonly dot: Dot;
   /** How much is left in the food bowl, 0..1. */
   kibble = 0;
   time = 0;
@@ -137,6 +142,9 @@ export class Simulation implements HumanWorld {
   private toyProp: Prop | null = null;
   private readonly swatPoint = new THREE.Vector3();
   private readonly threat = { position: new THREE.Vector3(), yaw: 0, speed: 0, sprung: false as boolean } satisfies FlyThreat;
+  private readonly dotCat = { position: new THREE.Vector3(), floor: 0, yaw: 0, committed: false as boolean, sprung: false as boolean } satisfies DotCat;
+  /** Which of the things it could be after the cat has its eye on. */
+  private preyKind: "fly" | "dot" | null = null;
   private readonly pawBones: Record<"FL" | "FR", THREE.Bone>;
 
   private constructor(readonly physics: Physics, options: SimulationOptions) {
@@ -202,6 +210,7 @@ export class Simulation implements HumanWorld {
     };
     this.human = options.human === false ? null : new Human(this, options.humanModel ?? null);
     this.fly = options.fly === false ? null : new Fly(physics, this.level.flyHaunt);
+    this.dot = new Dot(physics);
   }
 
   /** Adds someone to tell about what happens. */
@@ -274,6 +283,19 @@ export class Simulation implements HumanWorld {
     this.emit("moment", moment);
   }
 
+  shineDot(from: THREE.Vector3 | null, facing = 0): void {
+    if (from) this.dot.shine(from, facing);
+    else this.dot.switchOff();
+  }
+
+  get dotPoint(): THREE.Vector3 | null {
+    return this.dot.on ? this.dot.position : null;
+  }
+
+  get dotPounces(): number {
+    return this.dot.pounced;
+  }
+
   /** Puts the cat somewhere else, at rest. */
   teleport(position: THREE.Vector3, yaw: number): void {
     this.cat.place(position, yaw);
@@ -287,8 +309,14 @@ export class Simulation implements HumanWorld {
     this.updateFocus();
     controller.interest = this.pickInterest();
     controller.reachFor = this.canEat ? this.level.bowl : this.pickable ? this.pickable.position : null;
-    controller.prey = this.fly?.about ? this.fly.position : null;
-    controller.preySitting = this.fly?.state === "perched";
+    // A light being waved about under its nose comes before a fly somewhere in the room.
+    const dot = this.dot;
+    const fly = this.fly;
+    this.preyKind = dot.on ? "dot" : fly?.about ? "fly" : null;
+    controller.prey = dot.on ? dot.position : fly?.about ? fly.position : null;
+    controller.preySitting = dot.on ? dot.still : fly?.state === "perched";
+    // A fly is watched when there is nothing better to do. The dot is another matter.
+    controller.enthralled = dot.on;
     this.flyNear = this.reachFly();
     controller.toy = this.pickToy();
     controller.update(dt, command);
@@ -298,6 +326,7 @@ export class Simulation implements HumanWorld {
     if (controller.eating > 0 && !this.snacking) this.kibble = Math.max(0, this.kibble - dt / 3.4);
     this.human?.update(dt);
     this.updateFly(dt);
+    this.updateDot(dt);
     this.physics.step(dt);
     this.props.update(dt);
     for (const [prop, left] of this.loose) {
@@ -408,10 +437,10 @@ export class Simulation implements HumanWorld {
     return best ? this.toyPoint.copy(best.position) : null;
   }
 
-  /** What the cat would spring on if the jump button were held now: the fly, one of its toys, or nothing. */
-  pounceTarget(): Prop | "fly" | null {
+  /** What the cat would spring on if the jump button were held now: the fly, the red dot, one of its toys, or nothing. */
+  pounceTarget(): Prop | "fly" | "dot" | null {
     const kind = this.controller.wouldPounce();
-    return kind === "prey" ? "fly" : kind === "toy" ? this.toyProp : null;
+    return kind === "prey" ? this.preyKind : kind === "toy" ? this.toyProp : null;
   }
 
   // ---- the fly ---------------------------------------------------------------------------------
@@ -462,10 +491,30 @@ export class Simulation implements HumanWorld {
     }
   }
 
+  private updateDot(dt: number): void {
+    const dot = this.dot;
+    if (!dot.on) return;
+    const controller = this.controller;
+    const locomotion = this.cat.locomotion;
+    const cat = this.dotCat;
+    cat.position.copy(locomotion.chest);
+    cat.floor = locomotion.frontPoint.y;
+    cat.yaw = locomotion.yaw;
+    cat.committed = controller.aiming && controller.quarry !== null && controller.quarry === controller.prey;
+    cat.sprung = controller.jump.active;
+    dot.update(dt, cat);
+  }
+
   /** The cat has come down with both forepaws at `paws`. Returns true if the fly was under them. */
   private pounced(paws: THREE.Vector3): boolean {
     this.emit("pounce", paws);
     const locomotion = this.cat.locomotion;
+    // The red dot is never there by the time the paws are.
+    const dot = this.dot;
+    if (dot.on && Math.hypot(dot.position.x - paws.x, dot.position.z - paws.z) < CATCH_REACH && Math.abs(dot.position.y - paws.y) < 0.2) {
+      dot.flee(paws, this.dotCat);
+      this.emit("dot");
+    }
     // Anything small and loose there shoots out from under them.
     for (const prop of this.props.all) {
       if (prop.broken || prop.held || !PLAYTHINGS.has(prop.kind)) continue;

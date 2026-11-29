@@ -9,6 +9,7 @@ import type { DayStats, Prompt } from "../ui/hud";
 import { propName } from "../world/names";
 import type { Prop } from "../world/props";
 import { FollowCamera } from "./camera";
+import { DotView } from "./dot-view";
 import { FlyView } from "./fly-view";
 import { Graphics, type Quality } from "./graphics";
 import type { InputState } from "./input";
@@ -33,6 +34,8 @@ export interface GameOptions {
 const SHELLS: Record<Quality, number> = { low: 8, medium: 16, high: 24 };
 /** The longest step the simulation is asked to take in one go. */
 const MAX_STEP = 1 / 50;
+/** How long what was being stalked has to have been gone before the player is told it got away, seconds. */
+const LOST_AFTER = 0.4;
 
 const centre = new THREE.Vector3();
 const projected = new THREE.Vector3();
@@ -72,6 +75,7 @@ export class Game {
   private readonly flyView: FlyView | null;
   /** True once the cat has got its mouth to the fly it caught. */
   private flyEaten = false;
+  private readonly dotView = new DotView();
 
   private constructor(canvas: HTMLCanvasElement, readonly simulation: Simulation, readonly model: CatModel, readonly humanModel: HumanModel, quality: Quality) {
     const graphics = new Graphics(canvas, quality);
@@ -109,6 +113,7 @@ export class Game {
 
     this.flyView = simulation.fly ? new FlyView() : null;
     if (this.flyView) scene.add(this.flyView.group, this.flyView.haze);
+    scene.add(this.dotView.group);
 
     this.aimMarker = createAimMarker();
     this.aimMarker.visible = false;
@@ -213,6 +218,7 @@ export class Game {
       else if (controller.eating > 0 && controller.eating < 0.6) this.flyEaten = true;
       this.flyView.update(fly, this.flyEaten, dt, this.graphics.camera.quaternion);
     }
+    this.dotView.update(simulation.dot, dt);
 
     const kibble = simulation.kibble;
     this.kibble.visible = kibble > 0.02;
@@ -245,7 +251,11 @@ export class Game {
     const controller = simulation.controller;
     if (controller.jump.active || controller.spooked > 0) return out;
     if (controller.aiming) {
-      out.push({ action: "jump", text: !controller.aimValid ? "Nowhere to land" : controller.quarry ? "Let go to pounce" : "Let go to leap" });
+      // Prey that has hopped a little way off is as often as not sat still again before the words could be read.
+      const text = controller.quarryLost
+        ? controller.quarryLostFor > LOST_AFTER ? "It got away" : "Let go to pounce"
+        : !controller.aimValid ? "Nowhere to land" : controller.quarry ? "Let go to pounce" : "Let go to leap";
+      out.push({ action: "jump", text });
       return out;
     }
     if (controller.eating > 0 || controller.pinning > 0) return out;
@@ -255,7 +265,7 @@ export class Game {
     if (simulation.flyNear) out.push({ action: "swipe", text: "Swat the fly" });
     else if (simulation.focus) out.push({ action: "swipe", text: `Swat the ${propName(simulation.focus.kind)}` });
     const quarry = simulation.pounceTarget();
-    if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? "fly" : propName(quarry.kind)}` });
+    if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? "fly" : quarry === "dot" ? "red dot" : propName(quarry.kind)}` });
     return out;
   }
 

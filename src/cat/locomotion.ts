@@ -108,6 +108,14 @@ const GRAVITY = 9.81;
  * Set by leg length; it is what forces the duty factor down as speed rises.
  */
 const STANCE_TRAVEL = 0.2;
+/**
+ * Turning on the spot: the fastest it goes round, rad/s; how hard it eases
+ * into the last of a turn, 1/s; and how quickly it gets going and stops,
+ * rad/s². A cat comes about in a couple of steps of each pair of paws.
+ */
+const SPIN_RATE = 3.1;
+const SPIN_EASE = 6;
+const SPIN_SURGE = 24;
 
 const sample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const va = new THREE.Vector3();
@@ -134,6 +142,12 @@ export function dutyFactor(speed: number, stride = strideLength(speed)): number 
 export class CatLocomotion {
   /** Where the cat is being asked to go: world velocity on the ground plane, m/s. */
   readonly desiredVelocity = new THREE.Vector3();
+  /**
+   * A way to face, radians, or null. A cat that is not being asked to go
+   * anywhere turns to it on the spot: the shoulders step one way round the
+   * middle of it and the hips the other, so it ends up standing where it was.
+   */
+  faceTo: number | null = null;
   /** 0 standing tall .. 1 belly to the floor. */
   crouch = 0;
   /** Extra height at the withers/hips (a proud trot, or stretching up to look). */
@@ -204,6 +218,8 @@ export class CatLocomotion {
   private readonly hipHeight: number;
   private readonly length = new Spring();
   private moveYaw = 0;
+  /** How fast it is turning on the spot, rad/s. */
+  private spin = 0;
   private frequency = 0;
   private duty = 0.7;
   private stride = 0.3;
@@ -289,6 +305,7 @@ export class CatLocomotion {
     this.yaw = yaw;
     this.moveYaw = yaw;
     this.speed = 0;
+    this.spin = 0;
     this.strideSpeed = 0;
     this.turnRate = 0;
     this.gallop = 0;
@@ -348,6 +365,7 @@ export class CatLocomotion {
     this.yaw = Math.atan2(dx, dz);
     this.moveYaw = this.yaw;
     this.speed = speed;
+    this.spin = 0;
     this.length.reset(Math.hypot(dx, dz));
     for (const girdle of [this.front, this.rear]) {
       const jointY = girdle === this.front ? pose.chestPosition.y : pose.pelvisPosition.y;
@@ -429,6 +447,15 @@ export class CatLocomotion {
     }
     const rate = target > this.speed ? lerp(6, 3.4, clamp01(this.speed / 3.5)) : 8.5;
     this.speed = moveToward(this.speed, target, rate * dt);
+
+    // Turning on the spot is for a cat that is standing on it.
+    let spin = 0;
+    if (this.faceTo !== null && wantSpeed <= 0.03 && this.speed < 0.2) {
+      const off = angleDelta(this.yaw, this.faceTo);
+      // Quick while there is a way to go, and easing into the last of it.
+      if (Math.abs(off) > 0.015) spin = clamp(off * SPIN_EASE, -SPIN_RATE, SPIN_RATE);
+    }
+    this.spin = moveToward(this.spin, spin, SPIN_SURGE * dt);
   }
 
   private moveBody(dt: number): void {
@@ -439,6 +466,21 @@ export class CatLocomotion {
     this.atLedge = false;
 
     const move = va.set(Math.sin(this.moveYaw) * this.speed * dt, 0, Math.cos(this.moveYaw) * this.speed * dt);
+    // A turn on the spot: each end goes round the middle of the cat, and they go opposite ways.
+    let swingX = 0;
+    let swingZ = 0;
+    if (this.spin !== 0) {
+      const turn = this.spin * dt;
+      const sin = Math.sin(turn);
+      const cos = Math.cos(turn);
+      const halfX = (front.point.x - rear.point.x) / 2;
+      const halfZ = (front.point.z - rear.point.z) / 2;
+      swingX = halfX * cos + halfZ * sin - halfX;
+      swingZ = halfZ * cos - halfX * sin - halfZ;
+      move.x += swingX;
+      move.z += swingZ;
+      this.moveYaw += turn;
+    }
     const allowed = environment.slide(front.point, BODY_RADIUS, move, vb);
     this.holdToFloor(front, allowed);
     front.point.x += allowed.x;
@@ -447,6 +489,18 @@ export class CatLocomotion {
     // Pushing against a wall bleeds off the intended speed.
     this.speed = Math.min(this.speed, actual + 0.5);
     front.velocity.set(damp(front.velocity.x, allowed.x / dt, 30, dt), 0, damp(front.velocity.z, allowed.z / dt, 30, dt));
+
+    // The hips' half of a turn on the spot.
+    let swungX = 0;
+    let swungZ = 0;
+    if (swingX !== 0 || swingZ !== 0) {
+      const swung = environment.slide(rear.point, BODY_RADIUS, va.set(-swingX, 0, -swingZ), vb);
+      this.holdToFloor(rear, swung);
+      rear.point.x += swung.x;
+      rear.point.z += swung.z;
+      swungX = swung.x;
+      swungZ = swung.z;
+    }
 
     // The hips are towed.
     const length = this.length.value;
@@ -463,7 +517,7 @@ export class CatLocomotion {
     this.holdToFloor(rear, towed);
     rear.point.x += towed.x;
     rear.point.z += towed.z;
-    rear.velocity.set(damp(rear.velocity.x, towed.x / dt, 14, dt), 0, damp(rear.velocity.z, towed.z / dt, 14, dt));
+    rear.velocity.set(damp(rear.velocity.x, (towed.x + swungX) / dt, 14, dt), 0, damp(rear.velocity.z, (towed.z + swungZ) / dt, 14, dt));
 
     dx = front.point.x - rear.point.x;
     dz = front.point.z - rear.point.z;

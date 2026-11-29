@@ -23,6 +23,7 @@ export type Gesture =
   | "work" // busy at a worktop
   | "type" // both hands at `reach`
   | "reach" // right hand to `reach`
+  | "point" // right hand held out in front, turned towards `reach`
   | "hold" // right hand carrying something
   | "lap" // resting on the knees
   | "flail"; // windmilling
@@ -58,7 +59,7 @@ export class HumanBody {
   /** 0 standing .. 1 squatting on the heels. */
   crouch = 0;
   gesture: Gesture = "swing";
-  /** The point `type` and `reach` go for, in the world. */
+  /** The point `type` and `reach` go for and `point` points at, in the world. */
   readonly reach = new THREE.Vector3();
   /** Something to look at, or null to look where they are going. */
   lookAt: THREE.Vector3 | null = null;
@@ -323,6 +324,17 @@ export class HumanBody {
           if (s === "R") {
             want.copy(this.reach);
             world = true;
+          } else if (this.sitting > 0.5) want.set(0.11, -0.43, 0.3);
+          else want.set(0.22, -0.45, 0.08);
+          break;
+        case "point":
+          if (s === "R") {
+            // Held up in front of the chest, and following whatever it is pointed at with the wrist more than the arm.
+            want.copy(this.reach).sub(shoulders);
+            const x = want.dot(left);
+            const z = Math.max(0.25, want.dot(forward));
+            const follow = 0.1 / Math.max(0.3, Math.hypot(x, want.y, z));
+            want.set(-0.16 + x * follow, -0.13 + want.y * follow, 0.31 + z * follow);
           } else if (this.sitting > 0.5) want.set(0.11, -0.43, 0.3);
           else want.set(0.22, -0.45, 0.08);
           break;

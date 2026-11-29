@@ -69,7 +69,9 @@ export type ShapeSpec =
   | { readonly type: "box"; readonly half: readonly [number, number, number]; readonly offset?: readonly [number, number, number] }
   | { readonly type: "cylinder"; readonly halfHeight: number; readonly radius: number; readonly offset?: readonly [number, number, number] }
   | { readonly type: "ball"; readonly radius: number; readonly offset?: readonly [number, number, number] }
-  | { readonly type: "capsule"; readonly halfHeight: number; readonly radius: number; readonly offset?: readonly [number, number, number] };
+  | { readonly type: "capsule"; readonly halfHeight: number; readonly radius: number; readonly offset?: readonly [number, number, number] }
+  /** The smallest solid with no dents in it that holds all of these points: for anything with a sloping side. */
+  | { readonly type: "hull"; readonly points: readonly (readonly [number, number, number])[]; readonly offset?: readonly [number, number, number] };
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -123,6 +125,12 @@ export class Physics {
       case "ball":
         desc = RAPIER.ColliderDesc.ball(spec.radius);
         break;
+      case "hull": {
+        const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(spec.points.flat()));
+        if (!hull) throw new Error("These points do not enclose anything.");
+        desc = hull;
+        break;
+      }
       default:
         desc = RAPIER.ColliderDesc.capsule(spec.halfHeight, spec.radius);
         break;
@@ -186,8 +194,10 @@ export class Physics {
   /**
    * Casts a ray and returns the distance to the first solid thing, or
    * `maxDistance` if there is nothing in the way. `what` picks the layers.
+   * If something is hit and `normalOut` is given, it is set to which way the
+   * surface faces there; otherwise it is left as it was.
    */
-  raycast(origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number, what: "ground" | "solid" | "body" = "solid"): number {
+  raycast(origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number, what: "ground" | "solid" | "body" = "solid", normalOut?: THREE.Vector3): number {
     const ray = this.ray;
     ray.origin.x = origin.x;
     ray.origin.y = origin.y;
@@ -196,6 +206,12 @@ export class Physics {
     ray.dir.y = direction.y;
     ray.dir.z = direction.z;
     const groups = what === "ground" ? GROUPS.queryGround : what === "body" ? GROUPS.queryBody : GROUPS.querySolid;
+    if (normalOut) {
+      const struck = this.world.castRayAndGetNormal(ray, maxDistance, true, undefined, groups);
+      if (!struck) return maxDistance;
+      normalOut.set(struck.normal.x, struck.normal.y, struck.normal.z);
+      return struck.timeOfImpact;
+    }
     const hit = this.world.castRay(ray, maxDistance, true, undefined, groups);
     return hit ? hit.timeOfImpact : maxDistance;
   }

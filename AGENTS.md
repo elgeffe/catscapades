@@ -12,13 +12,14 @@ be added. The README has the map of the source tree.
 - `src/game/simulation.ts` is the game without the picture. It must keep
   running under vitest with no renderer and no DOM. Anything that decides what
   happens belongs here or below it.
-- `src/game/game.ts`, `src/game/fly-view.ts`, `src/ui/`, `src/audio/` and
-  `src/game/graphics.ts` only present what the simulation reports. They
-  listen to its events; they do not reach into Rapier and they do not change
-  the rules.
+- `src/game/game.ts`, `src/game/fly-view.ts`, `src/game/dot-view.ts`,
+  `src/ui/`, `src/audio/` and `src/game/graphics.ts` only present what the
+  simulation reports. They listen to its events; they do not reach into
+  Rapier and they do not change the rules.
 - `src/world/level.ts` is the only file that knows where things are. Furniture
   makes its collider in the same call that makes its mesh, so the two cannot
-  drift apart.
+  drift apart. That goes for what lies on the floor as well: a rug is a thing
+  with a top, not a picture of one, or everything put on it sinks into it.
 - `src/cat/anatomy.ts` is the cat. Its silhouette, skin weights, fur and
   wobble are all derived from the masses described there. Fix a shape by
   changing the anatomy, not by patching vertices afterwards.

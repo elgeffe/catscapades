@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from "../core/math";
 import type { LegId } from "./anatomy";
 import type { Cat } from "./cat";
-import { CatJump, copyJumpTarget, createJumpTarget, type JumpTarget } from "./jump";
+import { CatJump, copyJumpTarget, createJumpTarget, POUNCE_CONE, type JumpTarget } from "./jump";
 import { CatLeisure, type LeisureAct } from "./leisure";
 import type { Foot } from "./locomotion";
 
@@ -111,10 +111,23 @@ export class CatController {
   prey: THREE.Vector3 | null = null;
   /** False while the prey is in the air, where it can be watched but not sprung on. */
   preySitting = true;
+  /**
+   * Set while the prey is of the kind no cat can take its eyes off. Left to
+   * itself the cat gets up for it, turns to keep it in front of its nose, and
+   * does not wash or doze off while it is about.
+   */
+  enthralled = false;
   /** Something to spring on for the fun of it, when there is no prey to be had. Set by the game, or left null. */
   toy: THREE.Vector3 | null = null;
   /** What the leap being aimed is at, when it is at something: the prey or the toy. */
   quarry: THREE.Vector3 | null = null;
+  private quarryKind: "prey" | "toy" | null = null;
+  /**
+   * How long the jump button has been held for something that is no longer
+   * there to be sprung on (see `quarryLost`), seconds. Something that has only
+   * hopped a little way off is back within reach before this has got far.
+   */
+  quarryLostFor = 0;
   /** Seconds left of holding down whatever has just been sprung on. */
   pinning = 0;
   /** True while the teeth are chattering. */
@@ -140,7 +153,16 @@ export class CatController {
 
   private holdTime = 0;
   private jumpWasHeld = false;
+  /** True while the player is pushing the cat some way or other. */
+  private steering = false;
   private aimYaw = 0;
+  /** What this hold of the button has had to spring on, if anything, and how it was being aimed when it last did. */
+  private stalking: "prey" | "toy" | null = null;
+  private stalkedYaw = 0;
+  private stalkedSteered = false;
+  /** Seconds the prey has been round behind a cat that nobody is steering, and whether it is turning to find it again. */
+  private behindTime = 0;
+  private turningToPrey = false;
   /** 0..1 as the cat gathers itself to spring. */
   private coilValue = 0;
   /** Seconds the hips have been wiggling, and where in the wiggle they are. */
@@ -305,12 +327,15 @@ export class CatController {
     cat.mood.annoyed = damp(cat.mood.annoyed, this.spooked > 0 ? 1 : 0, this.spooked > 0 ? 25 : 1.1, dt);
     const moveLength = Math.min(1, Math.hypot(command.moveX, command.moveZ));
     const wantsMove = moveLength > 0.12;
+    this.steering = wantsMove;
     const acting = wantsMove || command.jump || command.swipe || command.grab || command.meow || command.sit || command.scratch;
     this.idle = acting || jump.active || this.eating > 0 ? 0 : this.idle + dt;
 
     // ---- left to itself, the cat finds things to do -----------------------------------
     const leisure = this.leisure;
-    const free = this.autoRest && !acting && !jump.active && this.spooked <= 0 && this.eating <= 0 && !this.carrying
+    // With that about there is no question of a wash or a nap.
+    const rapt = this.enthralled && this.prey !== null && this.prey.distanceToSquared(locomotion.chest) < WATCH_RANGE * WATCH_RANGE;
+    const free = this.autoRest && !rapt && !acting && !jump.active && this.spooked <= 0 && this.eating <= 0 && !this.carrying
       && this.swipePhase === "none" && this.dipTime < 0 && this.approach <= 0 && !this.scratching && this.meowTime < 0
       && this.push.lengthSq() < 1e-4 && this.pinning <= 0;
     const restIn = leisure.update(dt, free, this.posture, this.autoPosture, this.sitValue, this.lieValue);
@@ -358,6 +383,9 @@ export class CatController {
       // Left alone, a cat sits; left alone for longer, it settles down for a nap, and gets up from it when it likes.
       this.setPosture(restIn);
       this.autoPosture = true;
+    } else if (rapt && this.autoPosture && this.posture !== "stand") {
+      // It sat down of its own accord, and it gets up of its own accord for this.
+      this.setPosture("stand");
     }
     this.sitValue = damp(this.sitValue, this.posture === "sit" ? 1 : 0, this.posture === "sit" ? 3.2 : 7, dt);
     this.lieValue = damp(this.lieValue, this.posture === "lie" ? 1 : 0, this.posture === "lie" ? 2.6 : 6, dt);
@@ -389,15 +417,16 @@ export class CatController {
       if (!this.aiming) {
         this.aiming = true;
         this.holdTime = 0;
+        this.stalking = null;
       }
       this.holdTime += dt;
       this.aimYaw = moveYaw;
       this.power = smoothstep(0.25, 1.1, this.holdTime);
-      this.aimValid = this.planLeap(this.aimYaw, this.power);
+      this.aimValid = this.keepToQuarry(this.planLeap(this.aimYaw, this.power));
     } else if (released && this.aiming) {
       this.aiming = false;
       // A tap aims and leaps in one.
-      if (this.holdTime < 0.1) this.aimValid = this.planLeap(this.aimYaw, 0);
+      if (this.holdTime < 0.1) this.aimValid = this.keepToQuarry(this.planLeap(this.aimYaw, 0));
       const turned = Math.abs(angleDelta(locomotion.yaw, this.aimValid && this.aim.kind === "pounce" ? this.aim.yaw : this.aimYaw));
       if (this.aimValid && turned < 1.0) {
         jump.begin(this.aim, this.power);
@@ -422,18 +451,47 @@ export class CatController {
     const pace = command.sprint ? SPEED.run : command.sneak ? SPEED.sneak : moveLength > 0.62 ? SPEED.trot : SPEED.walk;
     let wantSpeed = wantsMove ? pace * (moveLength > 0.62 ? 1 : moveLength / 0.62) : 0;
     let wantYaw = moveYaw;
+    let faceTo: number | null = null;
     let crouch = command.sneak ? 0.75 : 0;
     let hunting = command.sneak ? 0.7 : 0;
     let coil = 0;
     if (this.aiming) {
-      // Turn to face it, gather, and look where it is going. With something to spring on, that is where it is.
-      const facing = this.aimValid && this.aim.kind === "pounce" ? this.aim.yaw : this.aimYaw;
-      const misaligned = angleDelta(locomotion.yaw, facing);
-      wantSpeed = Math.abs(misaligned) > 0.3 ? 0.5 : 0;
+      // Turn to face it, gather, and look where it is going. With something to spring on, that is
+      // where it is; and when that has just got away, the cat keeps its nose to wherever it has gone.
+      const lost = this.quarryLost;
+      let facing = this.aimYaw;
+      if (this.aimValid && this.aim.kind === "pounce") facing = this.aim.yaw;
+      else if (lost && this.stalking === "prey" && this.prey) facing = Math.atan2(this.prey.x - locomotion.chest.x, this.prey.z - locomotion.chest.z);
+      // On the spot, so that it ends up no nearer what it is aiming at and no further from it:
+      // whatever was in reach when it began to turn still is when it has done.
+      wantSpeed = 0;
       wantYaw = facing;
+      faceTo = facing;
       crouch = Math.max(crouch, lerp(0.35, 0.85, smoothstep(0, 0.35, this.holdTime)));
       hunting = 1;
-      if (wantSpeed === 0) coil = smoothstep(0.12, 0.45, this.holdTime);
+      // It gathers itself once it has come round, and not at all for something that is not there.
+      if (Math.abs(angleDelta(locomotion.yaw, facing)) < SQUARE_ON && !lost) coil = smoothstep(0.12, 0.45, this.holdTime);
+      this.behindTime = 0;
+      this.turningToPrey = false;
+    } else if (
+      rapt && this.prey && !wantsMove && this.posture === "stand" && this.swipePhase === "none" && this.dipTime < 0 && this.approach <= 0
+      && this.pinning <= 0 && this.eating <= 0 && !this.scratching && leisure.act === "none"
+    ) {
+      // Nobody is steering, and the thing has got round behind it: the cat comes round by itself to keep it in view.
+      const px = this.prey.x - locomotion.chest.x;
+      const pz = this.prey.z - locomotion.chest.z;
+      const misaligned = Math.hypot(px, pz) > 0.25 ? angleDelta(locomotion.yaw, Math.atan2(px, pz)) : 0;
+      const off = Math.abs(misaligned);
+      this.behindTime = off > KEEP_IN_VIEW[1] ? this.behindTime + dt : 0;
+      if (this.behindTime > KEEP_IN_VIEW_AFTER) this.turningToPrey = true;
+      else if (off < KEEP_IN_VIEW[0]) this.turningToPrey = false;
+      if (this.turningToPrey) {
+        faceTo = locomotion.yaw + misaligned;
+        hunting = Math.max(hunting, 0.6);
+      }
+    } else {
+      this.behindTime = 0;
+      this.turningToPrey = false;
     }
     this.coilValue = damp(this.coilValue, coil, coil > this.coilValue ? 8 : 12, dt);
     locomotion.coil = this.coilValue;
@@ -495,6 +553,8 @@ export class CatController {
     wantSpeed *= upright;
     if (this.swipePhase !== "none" || this.dipTime >= 0 || leisure.paw) wantSpeed = Math.min(wantSpeed, 0.3);
     locomotion.desiredVelocity.set(Math.sin(wantYaw) * wantSpeed, 0, Math.cos(wantYaw) * wantSpeed);
+    locomotion.faceTo = wantSpeed === 0 && upright > 0.9 ? faceTo : null;
+    this.quarryLostFor = this.quarryLost ? this.quarryLostFor + dt : 0;
     if (this.push.lengthSq() > 1e-4) {
       if (this.posture !== "stand") this.setPosture("stand");
       locomotion.desiredVelocity.x += this.push.x * upright;
@@ -635,14 +695,45 @@ export class CatController {
   }
 
   /**
-   * Finds somewhere to leap to. Across open floor, prey comes first whichever
-   * way it lies, and failing that a toy. With somewhere to get up on ahead,
-   * the cat goes there unless the prey is sitting right in the way.
+   * Finds somewhere to leap to. Left to choose for itself, the cat goes for
+   * prey before anything, and will turn a good way round for it. Steered at
+   * somewhere it could get up on, it goes there unless the prey is sitting
+   * right in the way. A toy is only ever for open floor.
    */
   private planLeap(yaw: number, power: number): boolean {
     const kind = this.chooseLeap(yaw, power, this.aim);
     this.quarry = kind === "prey" ? this.prey : kind === "toy" ? this.toy : null;
+    this.quarryKind = kind === "prey" || kind === "toy" ? kind : null;
     return kind !== null;
+  }
+
+  /**
+   * A spring that has been wound up for something is for that and nothing
+   * else: if it gets away the cat does not make do with whatever patch of
+   * floor or shelf it happens to be pointing at. Being steered somewhere new
+   * is the player changing their mind, and is taken at its word.
+   */
+  private keepToQuarry(found: boolean): boolean {
+    // Having been after a toy it may find prey to be after instead, but never the other way about.
+    if (this.quarryKind && (this.quarryKind === "prey" || this.stalking !== "prey")) {
+      this.stalking = this.quarryKind;
+      this.stalkedYaw = this.aimYaw;
+      this.stalkedSteered = this.steering;
+      return found;
+    }
+    if (!this.stalking) return found;
+    if (this.steering && (!this.stalkedSteered || Math.abs(angleDelta(this.stalkedYaw, this.aimYaw)) > CHANGE_OF_MIND)) {
+      this.stalking = this.quarryKind;
+      return found;
+    }
+    this.quarry = null;
+    this.quarryKind = null;
+    return false;
+  }
+
+  /** True while the jump button is still held for something that is no longer there to be sprung on. */
+  get quarryLost(): boolean {
+    return this.aiming && this.stalking !== null && this.quarry === null;
   }
 
   private chooseLeap(yaw: number, power: number, out: JumpTarget): "prey" | "toy" | "plain" | null {
@@ -650,11 +741,13 @@ export class CatController {
     const found = jump.plan(yaw, power, out);
     const open = !found || out.kind === "hop";
     const spare = this.spareAim;
-    if (this.prey && this.preySitting && jump.planPounce(this.prey, yaw, spare) && (open || this.inTheWay(spare, out, yaw))) {
+    const steered = this.steering;
+    const cone = steered ? POUNCE_CONE.steered : POUNCE_CONE.free;
+    if (this.prey && this.preySitting && jump.planPounce(this.prey, yaw, spare, cone) && (open || !steered || this.inTheWay(spare, out, yaw))) {
       copyJumpTarget(spare, out);
       return "prey";
     }
-    if (this.toy && open && jump.planPounce(this.toy, yaw, spare)) {
+    if (this.toy && open && jump.planPounce(this.toy, yaw, spare, cone)) {
       copyJumpTarget(spare, out);
       return "toy";
     }
@@ -678,8 +771,9 @@ export class CatController {
     if (jump.active || this.pinning > 0 || this.eating > 0 || this.posture === "lie") return null;
     const yaw = this.cat.locomotion.yaw;
     // The cheap question first: most of the time there is nothing near enough to spring on.
-    const prey = this.prey !== null && this.preySitting && jump.planPounce(this.prey, yaw, this.spareAim);
-    if (!prey && !(this.toy && jump.planPounce(this.toy, yaw, this.spareAim))) return null;
+    const cone = this.steering ? POUNCE_CONE.steered : POUNCE_CONE.free;
+    const prey = this.prey !== null && this.preySitting && jump.planPounce(this.prey, yaw, this.spareAim, cone);
+    if (!prey && !(this.toy && jump.planPounce(this.toy, yaw, this.spareAim, cone))) return null;
     const kind = this.chooseLeap(yaw, 0, this.promptAim);
     return kind === "plain" ? null : kind;
   }
@@ -991,6 +1085,17 @@ const WIGGLE_RATE = [3.1, 4.4] as const;
 const WIGGLE_SWAY = 0.016;
 /** How far off the line of a leap prey can sit and still be taken as being in the way of it, radians. */
 const IN_THE_WAY = 0.3;
+/** How far round the stick has to go, radians, before a cat that was after something is taken to be after something else. */
+const CHANGE_OF_MIND = 0.45;
+/** How nearly it has to be facing what it is aiming at before it gathers itself to spring, radians. */
+const SQUARE_ON = 0.2;
+/**
+ * How far round prey that enthralls it may get before a cat left to itself
+ * turns to find it again, radians: where it stops turning, and where it
+ * starts. And how long the thing has to stay round there first, seconds.
+ */
+const KEEP_IN_VIEW = [0.4, 1.0] as const;
+const KEEP_IN_VIEW_AFTER = 0.25;
 /** How long the paws stay down on whatever was sprung on, seconds. */
 const PIN_TIME = 0.4;
 /** How long something caught takes to eat, seconds. */

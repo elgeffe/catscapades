@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GameAudio } from "./audio/audio";
 import { COATS } from "./cat/coat";
+import { createCommand } from "./cat/controller";
 import { Game } from "./game/game";
 import type { Quality } from "./game/graphics";
 import { createInputState, Input } from "./game/input";
@@ -13,6 +14,7 @@ import { Hud, type Prompt } from "./ui/hud";
  *
  *   index.html                     the game
  *   index.html?shot=1&...          one frame, for automated screenshots:
+ *     skip=<seconds>               let this much of the day go by first, cat asleep where it lay
  *     at=x,y,z,yaw°                where the cat starts
  *     fly=x,y,z                    where the fly is sitting, and stays
  *     drive=<script>               what it does first (see game/script.ts)
@@ -270,6 +272,9 @@ async function boot(): Promise<void> {
 function runCapture(game: Game): void {
   const simulation = game.simulation;
   const cat = simulation.cat;
+  // The human's day goes by at its own pace: this is how to get a picture of the middle of it.
+  const idle = createCommand();
+  for (let skip = number("skip", 0); skip > 0; skip -= 1 / 60) simulation.step(1 / 60, idle);
   const at = numbers("at");
   if (at && at.length >= 3) simulation.teleport(new THREE.Vector3(at[0], at[1], at[2]), ((at[3] ?? 0) * Math.PI) / 180);
   const sat = numbers("fly");
@@ -345,6 +350,7 @@ function runCapture(game: Game): void {
     focus: simulation.focus?.kind ?? null,
     human: human ? { at: [round(human.position.x), round(human.position.z)], doing: human.activity.kind, mood: human.mood } : null,
     fly: simulation.fly ? { at: simulation.fly.position.toArray().map(round), state: simulation.fly.state } : null,
+    dot: simulation.dot.on ? { at: simulation.dot.position.toArray().map(round), pounced: simulation.dot.pounced } : null,
     tasks: game.tasks.list.filter((task) => task.done).map((task) => task.id),
     time: round(simulation.time),
     drawCalls: game.graphics.renderer.info.render.calls,

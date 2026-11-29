@@ -36,13 +36,24 @@ npm run dev        # then open the address Vite prints
   the fly, holds it there and eats it. A quick paw can knock one out of the
   air. One it cannot get at, it sits and chatters its teeth at. Its own toys
   get sprung on too, and shoot out from under its paws.
+- **A red dot.** Sit in front of the sofa while the person is on it, or meow
+  at them there, and out comes the pointer. The dot is swept across the floor
+  to rest a spring away from the cat's nose; the cat, which cannot take its
+  eyes off it, turns on the spot to keep it there. Hold jump and it waits for
+  the wiggle; let go and it is gone the instant the paws come down, with a
+  word from the sofa about how close that was. Take too long over it and it
+  moves on without you. There is nothing to catch, and it goes on for as long
+  as the cat does.
 - **A flat full of things that are not nailed down.** Four rooms and about 75
   loose objects with real physics: mugs smash, plants tip, the fish is there
-  for the taking.
+  for the taking. The rugs are lying on the floor too: paws, yarn and
+  whatever is knocked off the coffee table end up on top of them.
 - **A person with a routine.** They work, make coffee, read, doze off, come
   running at a crash, put things back, shoo cats off worktops, fill the bowl
-  when asked loudly enough, and occasionally fall over the cat.
-- **A to-do list.** Fifteen small ambitions, from "Knock the mug off the
+  when asked loudly enough, play with the cat, and occasionally fall over
+  it. They smile when they are pleased with it, frown when they are not, and
+  their mouth moves when they have something to say.
+- **A to-do list.** Sixteen small ambitions, from "Knock the mug off the
   desk" to "Leave the toy mouse on the human's pillow", ending in a nap.
 
 ## Controls
@@ -66,6 +77,11 @@ npm run dev        # then open the address Vite prints
 Prompts on screen follow whichever of the two you touched last. Coat, build,
 picture quality, sound level and look speed are on the title and pause screens
 and are remembered.
+
+Holding jump with something to hunt in front of the cat turns it to face
+that; the prompt says what letting go would do. If what it was stalking gets
+away while the button is down, letting go does nothing: a cat that wanted a
+fly does not spring at the floor instead.
 
 ## Commands
 
@@ -111,9 +127,13 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
    driving haunch does not.
 6. **Locomotion and jumping** (`src/cat/locomotion.ts`, `src/cat/jump.ts`).
    A stride clock decides when a paw may lift; a lifted paw is aimed at real
-   ground under where its hip will be. Jumps are planned arcs to a landing
-   found by reading the scene, with crouch, thrust, flight and landing all
-   solved by the same rig.
+   ground under where its hip will be. A cat asked to face another way
+   without going anywhere turns about its own middle: the shoulders step
+   round one way and the hips the other, and it ends up standing where it
+   was. Jumps are planned arcs to a landing found by reading the scene, with
+   crouch, thrust, flight and landing all solved by the same rig; a shelf a
+   little to one side of where the cat is looking is preferred to a drop dead
+   ahead.
 7. **Leisure** (`src/cat/leisure.ts`). What the cat does when nothing is asked
    of it, as goals for the same rig: a paw held up in front of a head that
    leans into it, forepaws walked out ahead of a chest that goes down to the
@@ -128,7 +148,8 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
    rump, the thighs and the belly do about it is left to the soft tissue,
    which is why the rump of the roundest cat swings nearly twice as far as
    the leanest one's. A pounce is a jump whose landing is worked backwards
-   from where the forepaws must come down.
+   from where the forepaws must come down. A cat that has been winding up
+   for one thing will not make do with another, and unwinds if it loses it.
 
 ## Where things are
 
@@ -139,6 +160,7 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 | `src/game/game.ts` | The simulation plus renderer, camera, prompts and day's statistics |
 | `src/game/tasks.ts` | The to-do list. It only watches the simulation |
 | `src/game/fly.ts`, `fly-view.ts` | The fly: where it goes and what frightens it, and separately how it is drawn |
+| `src/game/dot.ts`, `dot-view.ts` | The red dot: where it is put down and when it is whisked away, and separately the light, the glare and the pointer |
 | `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard and gamepad, saved settings |
 | `src/game/script.ts` | Scripted input for tests and screenshots |
 | `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth |
@@ -180,6 +202,11 @@ npm run shot -- "lab.html?scene=play&prey=0,0.005,0.95&drive=idle:0.5,jump:1.6,i
 npm run shot -- "index.html?shot=1&hud=play&at=-2.62,0,-1.6,-90&drive=idle:0.4,scratch:5&t=0.3&orbit=20,18,1.5" sofa.png
 # The fly sat down a metre in front of the cat, and the cat about to spring on it
 npm run shot -- "index.html?shot=1&hud=play&at=0.6,0,-0.4,0&fly=0.6,0.004,0.6&drive=idle:0.3,jump:0.75&t=0&orbit=35,14,1.25" stalk.png
+# A hundred seconds into the person's day, when they have sat down on the sofa: the red dot out, and the cat in the air after it
+npm run shot -- "index.html?shot=1&hud=play&skip=101.6&at=-1.2,0,-0.4,-90&drive=idle:1.6,jump:0.9,idle:0.55&t=0&cam=-0.35,0.36,0.8&look=-2.21,0.3,0.07&fov=40" dot.png
+
+# The person's face, pleased and saying something, as eight successive moments
+npm run shot -- "lab.html?scene=human&views=hface&expr=pleased&talk=1&t=0.3&strip=8&interval=0.06" talk.png
 ```
 
 The parameters are listed at the top of `src/main.ts` and `src/lab/lab.ts`,
@@ -200,11 +227,17 @@ at all, a cat left alone sits, washes, yawns, sleeps, wakes and stretches and
 drops any of it when asked, the jump planner reaches the worktop but not the
 top of the wardrobe, a cat about to spring swings its hips over paws that
 tread without sliding while its head stays where it is, both forepaws come
-down on what it sprang at, the fly sits for a cat that creeps and is gone
+down on what it sprang at, a cat turns on the spot without its middle
+straying a centimetre or a planted paw sliding, one that loses what it was
+stalking does not spring, the fly sits for a cat that creeps and is gone
 before one that walks, can be knocked out of the air and never sits inside
-the furniture,
-the human makes coffee, comes running, shoos, tidies and feeds, and a scripted
-cat gets through every item on the to-do list.
+the furniture, the red dot waits for a cat that is winding up and is gone
+when its paws come down, will not be walked onto, and is kept to clear floor
+in front of whoever holds it for a minute and a half of play, the rugs hold
+up paws, a dropped pen and a rolled ball, the human makes coffee, comes
+running, shoos, tidies, feeds, gets the dot out when looked at or meowed at
+and puts it away for a crash, and a scripted cat gets through every item on
+the to-do list.
 
 ## Known limitations
 
@@ -218,6 +251,11 @@ cat gets through every item on the to-do list.
   across the room it is still a speck: the buzz and the cat's own head, which
   follows it, are the better guides. A sitting fly is the only one that can
   be sprung on.
+- The red dot comes out only on the sofa, and is kept to the floor: the
+  person does not run it up the walls or over the furniture. It is drawn a
+  good deal bigger than a real one, and makes no sound.
+- The person's mouth opens and shuts for as long as a line takes to say. It
+  does not shape the words.
 - One flat, one person, one day.
 
 ## Licence
