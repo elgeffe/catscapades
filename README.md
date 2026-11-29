@@ -52,9 +52,11 @@ npm run dev        # then open the address Vite prints
   say, and then "I mean it," with a hand up; and then they get up, come
   round, and take the mug away. Unless it has gone over the edge first.
 - **A lap.** When the person sits down on the sofa they have one, and it is
-  somewhere a cat can be: jump up from the floor at their knees, or walk onto
-  it off the cushion beside them. Stop at their knees and they pat it and ask
-  you up. Settle, and a hand comes over. It is held out by the cat's head
+  somewhere a cat can be: jump up from the floor at their knees or across
+  from the coffee table, or walk onto it off the cushion beside them. Stop at
+  their knees and they pat it and ask you up; get on them in the middle of a
+  game with the red dot and the light is put away. Settle, and a hand comes
+  over. It is held out by the cat's head
   first, and the cat pushes its head up into it; then it goes down the neck
   and the back to the tail, and the cat goes with it all the way: eyes shut
   and ears flat under the palm, back arched up to meet it, and at the end
@@ -112,7 +114,10 @@ that stand on the same floor, table or shelf as the cat can be pushed, and
 the prompt says when one is in reach.
 
 Jump, tapped in front of somebody's knees, puts the cat on their lap, and the
-prompt says when it would. Nothing has to be pressed to be stroked: the cat
+prompt says when it would. The cat does not have to be square on to them: a
+jump made roughly their way from the floor or off the coffee table is taken
+to be meant for the lap and not for the cushion beside it, unless jump is
+held and steered somewhere else. Nothing has to be pressed to be stroked: the cat
 does that by itself for as long as it is left there. The pick-up button
 becomes the bite for as long as a hand is on the cat or coming down to it.
 
@@ -314,7 +319,10 @@ and a rolled ball, the human makes coffee, comes running, shoos, tidies,
 puts back what they were carrying when something interrupts them, feeds,
 gets the dot out when looked at or meowed at and puts it away for a crash,
 has a lap for as long as they are on the sofa and none after, pats it at a
-cat that stops at their knees, lays a hand on one that jumps up and takes it
+cat that stops at their knees, a jump made a hand's breadth to one side of
+their knees or off the coffee table lands on it and one made at the far end
+of the sofa does not, the red dot is put away without a word for a cat that
+climbs onto them, they lay a hand on one that jumps up and take it
 from ears to tail without ever putting it through the cat, the line it
 follows stays within millimetres of the skin on a cat that looks straight
 up, crouches or holds its tail in the air, the cat lifts its

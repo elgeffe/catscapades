@@ -165,6 +165,12 @@ export class CatController {
   enthralled = false;
   /** Something to spring on for the fun of it, when there is no prey to be had. Set by the game, or left null. */
   toy: THREE.Vector3 | null = null;
+  /**
+   * Somewhere above it that the cat would be welcome: the middle of the top
+   * of a lap. A jump made roughly towards it is taken to be meant for it,
+   * whatever else lies dead ahead. Set by the game, or left null.
+   */
+  welcome: THREE.Vector3 | null = null;
   /** What the leap being aimed is at, when it is at something: the prey or the toy. */
   quarry: THREE.Vector3 | null = null;
   private quarryKind: "prey" | "toy" | null = null;
@@ -1111,10 +1117,16 @@ export class CatController {
 
   private chooseLeap(yaw: number, power: number, out: JumpTarget): "prey" | "toy" | "plain" | null {
     const jump = this.jump;
-    const found = jump.plan(yaw, power, out);
-    const open = !found || out.kind === "hop";
+    let found = jump.plan(yaw, power, out);
     const spare = this.spareAim;
     const steered = this.steering;
+    // A cat that jumps at somebody's knees means their lap, and not the cushion beside them that it happens
+    // to be pointing at.
+    if (this.welcome && this.planOnto(this.welcome, yaw, power, steered ? WELCOME_CONE.steered : WELCOME_CONE.free, spare)) {
+      copyJumpTarget(spare, out);
+      found = true;
+    }
+    const open = !found || out.kind === "hop";
     const cone = steered ? POUNCE_CONE.steered : POUNCE_CONE.free;
     if (this.prey && this.preySitting && jump.planPounce(this.prey, yaw, spare, cone) && (open || !steered || this.inTheWay(spare, out, yaw))) {
       copyJumpTarget(spare, out);
@@ -1125,6 +1137,21 @@ export class CatController {
       return "toy";
     }
     return found ? "plain" : null;
+  }
+
+  /**
+   * Plans a jump up onto the thing whose top has its middle at `spot`, if
+   * that lies within `cone` of the way the cat means to go and a jump made
+   * straight at it comes down on it.
+   */
+  private planOnto(spot: THREE.Vector3, yaw: number, power: number, cone: number, out: JumpTarget): boolean {
+    const from = this.cat.locomotion.centre(leapFrom);
+    const dx = spot.x - from.x;
+    const dz = spot.z - from.z;
+    const towards = Math.atan2(dx, dz);
+    if (Math.hypot(dx, dz) < ONTO_NEAREST || Math.abs(angleDelta(yaw, towards)) > cone) return false;
+    if (!this.jump.plan(towards, power, out) || out.kind !== "up") return false;
+    return Math.abs(out.point.y - spot.y) < 0.04 && Math.hypot(out.point.x - spot.x, out.point.z - spot.z) < ONTO_WITHIN;
   }
 
   /** True if springing to `nearer` is as good as on the way to `further`: dead ahead, and not so far. */
@@ -1887,6 +1914,16 @@ const WIGGLE_RATE = [3.1, 4.4] as const;
 const WIGGLE_SWAY = 0.016;
 /** How far off the line of a leap prey can sit and still be taken as being in the way of it, radians. */
 const IN_THE_WAY = 0.3;
+/**
+ * How far to either side of the way it is going somewhere it is welcome may
+ * lie and still be what a jump is for, radians: left to itself, and with the
+ * player pointing it somewhere, which is them saying where they do mean.
+ */
+const WELCOME_CONE = { steered: 0.3, free: 0.6 } as const;
+/** Nearer than this to the middle of it, metres, the cat is as good as on it already. */
+const ONTO_NEAREST = 0.3;
+/** How far from the middle of it a landing may be and still be on it, metres. */
+const ONTO_WITHIN = 0.3;
 /** How far round the stick has to go, radians, before a cat that was after something is taken to be after something else. */
 const CHANGE_OF_MIND = 0.45;
 /** How nearly it has to be facing what it is aiming at before it gathers itself to spring, radians. */
