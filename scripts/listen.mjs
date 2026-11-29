@@ -8,14 +8,17 @@
  *   node scripts/listen.mjs leisure:yawn 3
  *   node scripts/listen.mjs purr 5
  *   node scripts/listen.mjs buzz:3 4
+ *   node scripts/listen.mjs nudge:ceramic
+ *   node scripts/listen.mjs impact:glass,4
  *
  * A sound is the name of one of the simulation's events (see `listener` in
  * src/audio/audio.ts) and what it is called with, after a colon. `purr` and
  * `buzz` are the odd ones out: they are held on. The purr is breathed
  * through as a resting cat breathes; the buzz is a fly hanging in the air
  * as many metres off as it is given (one, if it is given none). Events that
- * are handed a prop (impact, shatter) are not catered for. The source of
- * everything else is a metre in front of the listener.
+ * are handed a prop (impact, shatter, bat, nudge) are given a stand-in made
+ * of whatever is named first: ceramic, glass, wood, soft, metal, plastic or
+ * paper. The source of everything is a metre in front of the listener.
  *
  * This says whether a sound is there, how long it lasts, how it compares
  * with the others and roughly what pitch it is. It does not say whether it
@@ -85,8 +88,13 @@ const heard = await page.evaluate(async ({ name, args, seconds }) => {
     return t * t * (3 - 2 * t);
   };
   const rows = [];
+  // A knock in the first instant of the clock is taken for one of a tumble and left out: let the clock get going.
+  await new Promise((resolve) => setTimeout(resolve, 80));
   const started = context.currentTime;
-  if (!held) events[name](...args);
+  // Something to stand in for a prop, for the events that are handed one.
+  const things = ["impact", "shatter", "bat", "nudge"];
+  const given = things.includes(name) ? [{ spec: { sound: args[0] ?? "ceramic", loudness: 0.5 }, position: here }, ...args.slice(1)] : args;
+  if (!held) events[name](...given);
   await new Promise((resolve) => {
     const timer = setInterval(() => {
       const time = context.currentTime - started;

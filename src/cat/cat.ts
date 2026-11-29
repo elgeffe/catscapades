@@ -169,7 +169,8 @@ export class Cat {
       this.flesh.furLag(this.headIndex, scratch);
       model.whiskers.sway.copy(scratch).multiplyScalar(0.012);
       model.whiskers.setFan(lerp(0.25, 1, clamp01(this.mood.alert * 0.6 + this.mood.hunting * 0.6 + this.taut * 0.7)) - this.mood.annoyed * 0.3);
-      const closed = clamp01(Math.max(this.blink, this.eyesClosed));
+      // Pleased with itself, its upper lids come part of the way down: the look of a cat that knows what it is doing.
+      const closed = clamp01(Math.max(this.blink, this.eyesClosed, this.mood.smug * SMUG_LIDS));
       model.eyes.setLids(closed, clamp01(this.mood.smug * 0.55 + this.mood.annoyed * 0.35 + (1 - this.mood.alert) * 0.25));
       model.eyes.setDilation(clamp01(0.32 + this.mood.hunting * 0.6 + this.mood.alert * 0.18 + locomotion.gallop * 0.2));
       const lookYaw = clamp(drift(this.time * 0.6, 3) * 0.12, -0.2, 0.2);
@@ -289,6 +290,8 @@ export class Cat {
 
 /** The share of a breath spent breathing in. */
 const BREATH_IN = 0.36;
+/** How far a cat that is thoroughly pleased with itself lets its upper lids down: 1 would be shut. */
+const SMUG_LIDS = 0.32;
 const scratch = new THREE.Vector3();
 const tailFrame = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);

@@ -44,17 +44,24 @@ npm run dev        # then open the address Vite prints
   word from the sofa about how close that was. Take too long over it and it
   moves on without you. There is nothing to catch, and it goes on for as long
   as the cat does.
+- **A paw on something that is not yours.** Tap swat and a thing is batted
+  across the room. Hold it, and the cat lays a paw against the thing instead
+  and pushes it away towards the edge, a few centimetres at a time, with a
+  pause after each push to see how that went down. If the person can see it,
+  the cat does not watch the mug at all. It watches them. "Leave it," they
+  say, and then "I mean it," with a hand up; and then they get up, come
+  round, and take the mug away. Unless it has gone over the edge first.
 - **A flat full of things that are not nailed down.** Four rooms and about 75
   loose objects with real physics: mugs smash, plants tip, the fish is there
   for the taking. The rugs are lying on the floor too: paws, yarn and
   whatever is knocked off the coffee table end up on top of them.
 - **A person with a routine.** They work, make coffee, read, doze off, come
   running at a crash, put things back, shoo cats off worktops, fill the bowl
-  when asked loudly enough, play with the cat, and occasionally fall over
-  it. They smile when they are pleased with it, frown when they are not, and
-  their mouth moves when they have something to say.
-- **A to-do list.** Sixteen small ambitions, from "Knock the mug off the
-  desk" to "Leave the toy mouse on the human's pillow", ending in a nap.
+  when asked loudly enough, play with the cat, tell it not to, and
+  occasionally fall over it. They smile when they are pleased with it, frown
+  when they are not, and their mouth moves when they have something to say.
+- **A to-do list.** Seventeen small ambitions, from "Knock the mug off the
+  desk" to "Be told not to. Do it anyway.", ending in a nap.
 
 ## Controls
 
@@ -66,7 +73,7 @@ npm run dev        # then open the address Vite prints
 | Run | Shift | Right trigger |
 | Creep | Ctrl or C | Left trigger |
 | Jump (hold to aim, let go to leap or pounce) | Space | A |
-| Swat | E or left click | X |
+| Swat (hold to lay a paw on a thing and push it slowly) | E or left click | X |
 | Pick up, put down, eat | F or right click | B |
 | Meow | Q | Y |
 | Sit, then lie down | Z or X | D-pad down |
@@ -82,6 +89,13 @@ Holding jump with something to hunt in front of the cat turns it to face
 that; the prompt says what letting go would do. If what it was stalking gets
 away while the button is down, letting go does nothing: a cat that wanted a
 fly does not spring at the floor instead.
+
+Swat works the other way about. A tap is a blow. Keep the button down and
+the paw goes out and lies against the thing, and it is pushed for as long as
+the button stays down; let go before the first push and it gets the blow
+after all, let go after one and the paw simply comes away. Only light things
+that stand on the same floor, table or shelf as the cat can be pushed, and
+the prompt says when one is in reach.
 
 ## Commands
 
@@ -150,6 +164,17 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
    the leanest one's. A pounce is a jump whose landing is worked backwards
    from where the forepaws must come down. A cat that has been winding up
    for one thing will not make do with another, and unwinds if it loses it.
+9. **The slow push** (`src/cat/controller.ts`, `src/game/cat-body.ts`). The
+   one place where the cat moves a thing by leaning on it. The simulation
+   says which way the thing is to go (away from the cat, bent a little
+   towards an edge if there is one that way) and where its near side lies,
+   found by sweeping a ball the size of a paw at it; the cat shuffles round
+   until it stands behind that, and its paw is given a goal there like any
+   other paw's. While the paw lies against the thing it is a solid ball
+   in the physics scene, so the push is the paw itself going forward four
+   centimetres, slow to start and slow to stop, and the thing goes because
+   it is in the way. A thing that will not go is given up. The head is free
+   the whole time, and looks at whoever is watching.
 
 ## Where things are
 
@@ -204,6 +229,8 @@ npm run shot -- "index.html?shot=1&hud=play&at=-2.62,0,-1.6,-90&drive=idle:0.4,s
 npm run shot -- "index.html?shot=1&hud=play&at=0.6,0,-0.4,0&fly=0.6,0.004,0.6&drive=idle:0.3,jump:0.75&t=0&orbit=35,14,1.25" stalk.png
 # A hundred seconds into the person's day, when they have sat down on the sofa: the red dot out, and the cat in the air after it
 npm run shot -- "index.html?shot=1&hud=play&skip=101.6&at=-1.2,0,-0.4,-90&drive=idle:1.6,jump:0.9,idle:0.55&t=0&cam=-0.35,0.36,0.8&look=-2.21,0.3,0.07&fov=40" dot.png
+# The same moment of the day, with the cat on the coffee table: three seconds into pushing their mug, and being told about it
+npm run shot -- "index.html?shot=1&hud=play&list=0&skip=101.6&at=-2.05,0.41,-1.72,180&drive=idle:0.5,push:3.19&t=0&cam=-1.5,0.78,-2.95&look=-2.42,0.66,-1.5&fov=42" push.png
 
 # The person's face, pleased and saying something, as eight successive moments
 npm run shot -- "lab.html?scene=human&views=hface&expr=pleased&talk=1&t=0.3&strip=8&interval=0.06" talk.png
@@ -215,7 +242,9 @@ and the little language `drive=` speaks is described in `src/game/script.ts`.
 Sound has a meter in place of a picture. `npm run listen -- meow:1` plays one
 of the simulation's events in a headless browser and prints its level and
 where its energy sits, twenty times a second; `purr` is held on and breathed
-through, and `buzz:3` is the fly hanging in the air three metres off.
+through, and `buzz:3` is the fly hanging in the air three metres off. The
+sounds a thing makes are asked for by what it is made of: `nudge:ceramic` is
+a mug being pushed along a table, `impact:glass,4` a glass coming down hard.
 
 ## Tests
 
@@ -233,11 +262,17 @@ stalking does not spring, the fly sits for a cat that creeps and is gone
 before one that walks, can be knocked out of the air and never sits inside
 the furniture, the red dot waits for a cat that is winding up and is gone
 when its paws come down, will not be walked onto, and is kept to clear floor
-in front of whoever holds it for a minute and a half of play, the rugs hold
-up paws, a dropped pen and a rolled ball, the human makes coffee, comes
-running, shoos, tidies, feeds, gets the dot out when looked at or meowed at
-and puts it away for a crash, and a scripted cat gets through every item on
-the to-do list.
+in front of whoever holds it for a minute and a half of play, a held paw
+pushes a mug off the coffee table in three pushes or more, never at more
+than a creep and without the paws it stands on sliding, leaves it alone
+between pushes, gives up a thing that has a wall behind it and will not try
+at all with a plant pot, the cat looks the person in the eye while it does
+it and is told not to, thanked for stopping, or has the mug taken away, and
+is shouted at when the mug goes over, the rugs hold up paws, a dropped pen
+and a rolled ball, the human makes coffee, comes running, shoos, tidies,
+puts back what they were carrying when something interrupts them, feeds,
+gets the dot out when looked at or meowed at and puts it away for a crash,
+and a scripted cat gets through every item on the to-do list.
 
 ## Known limitations
 
@@ -254,6 +289,11 @@ the to-do list.
 - The red dot comes out only on the sofa, and is kept to the floor: the
   person does not run it up the walls or over the furniture. It is drawn a
   good deal bigger than a real one, and makes no sound.
+- A slow push goes one way: away from the cat, bent by no more than
+  twenty-five degrees towards an edge. The cat cannot pull a thing towards
+  itself or steer it once it has begun, pushes with a forepaw only, and
+  does not reach up or down to a thing on another level. Only the person's own things are any of their
+  business: nobody minds what happens to the yarn.
 - The person's mouth opens and shuts for as long as a line takes to say. It
   does not shape the words.
 - One flat, one person, one day.

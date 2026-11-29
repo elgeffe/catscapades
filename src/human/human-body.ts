@@ -24,6 +24,7 @@ export type Gesture =
   | "type" // both hands at `reach`
   | "reach" // right hand to `reach`
   | "point" // right hand held out in front, turned towards `reach`
+  | "warn" // right hand up with a finger going from side to side
   | "hold" // right hand carrying something
   | "lap" // resting on the knees
   | "flail"; // windmilling
@@ -35,6 +36,8 @@ export interface Seat {
 }
 
 const TAU = Math.PI * 2;
+/** How fast a warning finger goes from side to side, radians a second. */
+const WAG_RATE = 8.5;
 /** How the ankle moves as the foot rocks over the heel at the start of a step and the toes at the end, metres. */
 const HEEL_BACK = 0.024;
 const HEEL_UP = 0.019;
@@ -82,6 +85,7 @@ export class HumanBody {
   /** Where each wrist is being held, relative to the shoulders. */
   private readonly hand: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(0.235, -0.5, 0), R: new THREE.Vector3(-0.235, -0.5, 0) };
   private elbowOut = 0.3;
+  private elbowDown = 0;
   private headYaw = 0;
   private headPitch = 0;
   private readonly shoulderDrop: number;
@@ -272,6 +276,7 @@ export class HumanBody {
     const gesture = this.stumble > 0.15 ? "flail" : this.gesture;
     const time = this.time;
     let elbowOut = 0.3;
+    let elbowDown = 0;
     for (const s of SIDES) {
       const sign = s === "L" ? 1 : -1;
       const want = vb;
@@ -338,6 +343,16 @@ export class HumanBody {
           } else if (this.sitting > 0.5) want.set(0.11, -0.43, 0.3);
           else want.set(0.22, -0.45, 0.08);
           break;
+        case "warn":
+          if (s === "R") {
+            // Up in front of the shoulder, forearm standing, and going from side to side: not fast, because they mean it.
+            want.set(-0.26 + Math.sin(time * WAG_RATE) * 0.06, 0.06, 0.26);
+          } else if (this.sitting > 0.5) want.set(0.11, -0.43, 0.3);
+          else want.set(0.205, -0.4, 0.03);
+          // The elbow hangs under the hand, or the arm reads as wiping a nose on a sleeve.
+          elbowOut = 0.1;
+          elbowDown = 1;
+          break;
         default: {
           // Opposite arm to leg.
           const swing = Math.sin(TAU * (phase - 0.25)) * sign * (0.42 + hurry * 0.35) * moving;
@@ -361,6 +376,8 @@ export class HumanBody {
     }
     this.elbowOut = damp(this.elbowOut, elbowOut, 8, dt);
     pose.elbowOut = this.elbowOut;
+    this.elbowDown = damp(this.elbowDown, elbowDown, 8, dt);
+    pose.elbowDown = this.elbowDown;
 
     // ---- head -----------------------------------------------------------------------------
     // `wantPitch` is where the eyes point in the world; the neck makes up for whatever the back is doing.

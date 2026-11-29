@@ -158,6 +158,7 @@ export class Game {
     command.jump = input.jump;
     command.scratch = input.scratch;
     command.swipe = input.swipe;
+    command.paw = input.paw;
     command.grab = input.grab;
     command.meow = input.meow;
     command.sit = input.sit;
@@ -259,11 +260,17 @@ export class Game {
       return out;
     }
     if (controller.eating > 0 || controller.pinning > 0) return out;
+    if (controller.nudging) {
+      // One thing at a time, and this one takes as long as it takes.
+      out.push({ action: "swipe", text: "Keep holding to push" });
+      return out;
+    }
     if (simulation.carried) out.push({ action: "grab", text: `Drop the ${propName(simulation.carried.kind)}` });
     else if (simulation.canEat) out.push({ action: "grab", text: "Eat" });
     else if (simulation.pickable) out.push({ action: "grab", text: `Pick up the ${propName(simulation.pickable.kind)}` });
     if (simulation.flyNear) out.push({ action: "swipe", text: "Swat the fly" });
     else if (simulation.focus) out.push({ action: "swipe", text: `Swat the ${propName(simulation.focus.kind)}` });
+    if (simulation.pushable) out.push({ action: "swipe", text: "Hold to push it slowly" });
     const quarry = simulation.pounceTarget();
     if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? "fly" : quarry === "dot" ? "red dot" : propName(quarry.kind)}` });
     return out;

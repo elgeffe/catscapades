@@ -40,6 +40,8 @@ export class HumanPose {
   readonly hands: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(), R: new THREE.Vector3() };
   /** How far the elbows are carried away from the ribs, 0..1. */
   elbowOut = 0.3;
+  /** How far the elbows hang under the hands instead of trailing behind them, 0..1: a forearm held upright. */
+  elbowDown = 0;
 
   copy(other: HumanPose): this {
     this.pelvis.copy(other.pelvis);
@@ -53,6 +55,7 @@ export class HumanPose {
     this.headPitch = other.headPitch;
     this.headRoll = other.headRoll;
     this.elbowOut = other.elbowOut;
+    this.elbowDown = other.elbowDown;
     for (const s of SIDES) {
       this.feet[s].position.copy(other.feet[s].position);
       this.feet[s].pitch = other.feet[s].pitch;
@@ -81,6 +84,7 @@ export class HumanPose {
     this.headPitch = mix(this.headPitch, other.headPitch);
     this.headRoll = mix(this.headRoll, other.headRoll);
     this.elbowOut = mix(this.elbowOut, other.elbowOut);
+    this.elbowDown = mix(this.elbowDown, other.elbowDown);
     for (const s of SIDES) {
       this.feet[s].position.lerp(other.feet[s].position, t);
       this.feet[s].pitch = mix(this.feet[s].pitch, other.feet[s].pitch);
@@ -235,8 +239,8 @@ export class HumanRig {
 
       // ---- arm ---------------------------------------------------------------------
       jointA.copy(this.offset(`upperArm.${s}`)).applyQuaternion(chest).add(chestPosition);
-      // Elbows point back and out.
-      pole.set(sign * (0.25 + pose.elbowOut * 1.6), -0.35, -1).applyQuaternion(chest);
+      // Elbows point back and out, or straight down when a forearm is held up in front.
+      pole.set(sign * (0.25 + pose.elbowOut * 1.6), -0.35 - pose.elbowDown * 3, -1).applyQuaternion(chest);
       const target = pose.hands[s];
       solveTwoBone(jointA, target, pole, this.lengths.upperArm, this.lengths.forearm, middle);
       direction.subVectors(middle, jointA).normalize();
