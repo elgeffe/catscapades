@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { DEFAULT_BUILD } from "../cat/anatomy";
+import { DEFAULT_BUILD, type CatBuild } from "../cat/anatomy";
 import { CatModel } from "../cat/cat-model";
 import { createCommand, type CatCommand } from "../cat/controller";
+import { CatGrower, threadWorker } from "../cat/grower";
 import { clamp, damp } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
 import { HumanModel } from "../human/human-model";
@@ -32,6 +33,8 @@ export interface GameOptions {
 }
 
 const SHELLS: Record<Quality, number> = { low: 8, medium: 16, high: 24 };
+/** How finely the cat's skin is sampled at each picture quality, metres. */
+const CELL: Record<Quality, number> = { low: 0.0036, medium: 0.003, high: 0.003 };
 /** The longest step the simulation is asked to take in one go. */
 const MAX_STEP = 1 / 50;
 /** How long what was being stalked has to have been gone before the player is told it got away, seconds. */
@@ -47,14 +50,14 @@ export class Game {
       build: { ...DEFAULT_BUILD, chonk: options.chonk },
       coat: options.coat,
       shells: options.shells ?? SHELLS[options.quality],
-      cell: options.quality === "low" ? 0.0036 : 0.003,
+      cell: CELL[options.quality],
     });
     await options.onProgress?.("Waking the human");
     const humanModel = new HumanModel();
     await options.onProgress?.("Furnishing the flat");
     const simulation = await Simulation.create({ visual: true, model, humanModel });
     await options.onProgress?.("Opening the curtains");
-    return new Game(canvas, simulation, model, humanModel, options.quality);
+    return new Game(canvas, simulation, model, humanModel, options.quality, options.shells);
   }
 
   readonly graphics: Graphics;
@@ -76,8 +79,26 @@ export class Game {
   /** True once the cat has got its mouth to the fly it caught. */
   private flyEaten = false;
   private readonly dotView = new DotView();
+  private readonly grower: CatGrower;
+  /** The cat as it has been asked for, which it may not have finished growing into yet. */
+  private build: CatBuild;
 
-  private constructor(canvas: HTMLCanvasElement, readonly simulation: Simulation, readonly model: CatModel, readonly humanModel: HumanModel, quality: Quality) {
+  private constructor(
+    canvas: HTMLCanvasElement,
+    readonly simulation: Simulation,
+    readonly model: CatModel,
+    readonly humanModel: HumanModel,
+    quality: Quality,
+    /** A fur shell count asked for outright, whatever the picture quality. */
+    private readonly shells?: number,
+  ) {
+    this.build = model.anatomy.build;
+    // A cat that is to change shape is grown on another thread, where there are threads to be had.
+    this.grower = new CatGrower(
+      model,
+      typeof Worker === "undefined" ? null : () => threadWorker(new Worker(new URL("../cat/hide.worker.ts", import.meta.url), { type: "module" })),
+    );
+    this.grower.onGrown = () => simulation.cat.regrown();
     const graphics = new Graphics(canvas, quality);
     this.graphics = graphics;
     const scene = graphics.scene;
@@ -85,12 +106,14 @@ export class Game {
     graphics.setSun(simulation.level.sun, simulation.level.bounds);
     graphics.addLamps(simulation.level.lamps);
 
-    // Fur, eyes and whiskers take no part in ambient occlusion; the skin does, drawn with its own shader.
+    // Fur, eyes and whiskers take no part in ambient occlusion; the cat does, as one solid shape the size
+    // of its coat. (The size of its skin will not do: the floor round the skin is in the cat's shade, and
+    // the fur drawn over that floor would be darkened with it, a dark line all round the cat.)
     model.group.traverse((object) => {
       if ((object as THREE.Mesh).isMesh && object !== model.skinMesh) object.userData.noAO = true;
     });
     const normals = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending });
-    installCreatureShader(normals, model.fur.uniforms, false);
+    installCreatureShader(normals, model.fur.uniforms, "coat");
     graphics.special.push({ mesh: model.skinMesh, material: normals });
 
     for (const prop of simulation.props.all) {
@@ -141,6 +164,34 @@ export class Game {
 
   resize(width: number, height: number, pixelRatio: number): void {
     this.graphics.resize(width, height, pixelRatio);
+  }
+
+  /** Gives the cat another coat, there and then. */
+  setCoat(coat: string): void {
+    this.model.setCoat(coat);
+  }
+
+  /**
+   * Makes the cat rounder or leaner, 0..1. It is a moment before it shows,
+   * and a second or two before the new cat is as finely made as the old; the
+   * game goes on in the meantime. It makes no difference to what the cat can
+   * do.
+   */
+  setChonk(chonk: number): void {
+    this.build = { ...this.build, chonk: clamp(chonk, 0, 1) };
+    this.grower.want(this.build, CELL[this.graphics.quality]);
+  }
+
+  /** Changes how much trouble is taken over the picture. */
+  setQuality(quality: Quality): void {
+    this.graphics.setQuality(quality);
+    this.model.setShellCount(this.shells ?? SHELLS[quality]);
+    this.grower.want(this.build, CELL[quality]);
+  }
+
+  /** True while the cat is still growing into what was last asked of it. */
+  get growing(): boolean {
+    return this.grower.busy;
   }
 
   /** One frame of play: the player's input for `dt` seconds. */

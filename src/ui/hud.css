@@ -358,6 +358,14 @@
   backdrop-filter: blur(5px);
 }
 
+/* The cat can be given another coat from here, and has to be seen to be: the cards
+   stand to either side of it, and the middle of the picture is left clear and sharp. */
+.screen.pause {
+  justify-content: space-between;
+  background: linear-gradient(90deg, rgba(27, 20, 16, 0.66) 0%, rgba(27, 20, 16, 0.1) 40%, rgba(27, 20, 16, 0.1) 60%, rgba(27, 20, 16, 0.66) 100%);
+  backdrop-filter: none;
+}
+
 @keyframes fade {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -376,13 +384,19 @@
 }
 
 .tagline {
-  margin: 10px 0 26px;
+  /* The wordmark's line is set tight, so the tail of its "p" hangs below it:
+     the line under it needs room of its own, and more of it as the title grows. */
+  margin: clamp(16px, 2.4vw, 34px) 0 30px;
+  padding-left: 0.3em;
   font-size: clamp(16px, 1.7vw, 22px);
   opacity: 0.92;
 }
 
 .panel {
   width: min(430px, 92vw);
+  /* On a short screen a card is as tall as there is room for, and scrolls. */
+  max-height: 100%;
+  overflow-y: auto;
   padding: 22px 26px;
   box-sizing: border-box;
   background: var(--paper);
@@ -503,9 +517,10 @@
   align-self: center;
 }
 
-.note-line {
-  margin: 12px 0 0;
+.panel .note-line {
+  margin: 18px 0 0;
   font-size: 13px;
+  line-height: 1.45;
   color: var(--ink-soft);
 }
 

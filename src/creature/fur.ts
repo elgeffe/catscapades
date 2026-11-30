@@ -209,8 +209,12 @@ const SKIN_POSITION = /* glsl */`
 	vFurLength = furData.w * furLengthScale;
 	vFurCoord = position * furDensity;
 	vFurHeight = 0.0;
-	#ifdef FUR_SHELL
-		float furShell = ( float( gl_InstanceID ) + 1.0 ) / furShells;
+	#if defined( FUR_SHELL ) || defined( FUR_COAT )
+		#ifdef FUR_COAT
+			float furShell = FUR_COAT;
+		#else
+			float furShell = ( float( gl_InstanceID ) + 1.0 ) / furShells;
+		#endif
 		vFurHeight = furShell;
 		vec3 furStrand = normalize( ( creatureSkin * vec4( furData.xyz, 0.0 ) ).xyz );
 		vec3 furLag = furGravity;
@@ -269,13 +273,44 @@ const FRAGMENT_COLOR = /* glsl */`
 	#endif
 `;
 
-/** Patches a built-in material's shaders for eight-bone skinning and, optionally, fur shells. */
+/**
+ * The sheen on a coat is light passed along between the hairs, and what the
+ * hairs do not soak up of it: pale fur glows in the sun and black fur barely
+ * does. Left the same on both, a black cat with the sun on its back is the
+ * colour of milky tea.
+ */
+const FRAGMENT_SHEEN = /* glsl */`
+	#if defined( USE_SHEEN ) && defined( USE_COLOR )
+		float furPale = dot( vColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+		material.sheenColor *= mix( 0.14, 1.0, smoothstep( 0.0, 0.16, furPale ) );
+	#endif
+`;
+
+/**
+ * Which surface of a creature a material draws: its skin; one of the shells
+ * of fur stacked over the skin (the mesh is drawn once for each); or its
+ * coat as one solid thing, the skin pushed out to where the fur stops being
+ * thick. Nothing is ever shown in the last: it is the shape of the animal
+ * for whatever needs one shape, and the skin under a long coat is not it.
+ */
+export type CreatureLayer = "skin" | "shell" | "coat";
+
+/**
+ * How far up the strands the coat is taken to end, as a solid thing: 0 the
+ * skin .. 1 the tips of the longest. The outer half of a coat is too thin to
+ * hide what is behind it, and a shape that takes that half in shows as a
+ * pale line round the animal wherever it stands against something shaded.
+ */
+const COAT_HEIGHT = 0.45;
+
+/** Patches a built-in material's shaders for eight-bone skinning and, for anything but the skin, for fur. */
 export function installCreatureShader(
   material: THREE.Material & { defines?: Record<string, unknown> },
   uniforms: FurUniforms,
-  shell: boolean,
+  layer: CreatureLayer,
 ): void {
-  material.defines = { ...(material.defines ?? {}), ...(shell ? { FUR_SHELL: "" } : {}) };
+  const defines = layer === "shell" ? { FUR_SHELL: "" } : layer === "coat" ? { FUR_COAT: COAT_HEIGHT.toFixed(3) } : {};
+  material.defines = { ...(material.defines ?? {}), ...defines };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -286,10 +321,11 @@ export function installCreatureShader(
     if (shader.fragmentShader.includes("#include <color_fragment>")) {
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>\n${FRAGMENT_PARS}`)
-        .replace("#include <color_fragment>", `#include <color_fragment>\n${FRAGMENT_COLOR}`);
+        .replace("#include <color_fragment>", `#include <color_fragment>\n${FRAGMENT_COLOR}`)
+        .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>\n${FRAGMENT_SHEEN}`);
     }
   };
-  material.customProgramCacheKey = () => (shell ? "creature-fur-shell" : "creature-skin");
+  material.customProgramCacheKey = () => `creature-${layer}`;
 }
 
 export interface FurMaterials {
@@ -319,8 +355,8 @@ export function createFurMaterials(boneCount: number, shells: number): FurMateri
   const skin = new THREE.MeshPhysicalMaterial(common);
   const shell = new THREE.MeshPhysicalMaterial(common);
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  installCreatureShader(skin, uniforms, false);
-  installCreatureShader(shell, uniforms, true);
-  installCreatureShader(depth, uniforms, false);
+  installCreatureShader(skin, uniforms, "skin");
+  installCreatureShader(shell, uniforms, "shell");
+  installCreatureShader(depth, uniforms, "skin");
   return { skin, shell, depth, uniforms };
 }

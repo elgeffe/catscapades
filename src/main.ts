@@ -1,9 +1,8 @@
 import * as THREE from "three";
 import { GameAudio } from "./audio/audio";
-import { COATS } from "./cat/coat";
+import { coatById, COATS } from "./cat/coat";
 import { createCommand } from "./cat/controller";
 import { Game } from "./game/game";
-import type { Quality } from "./game/graphics";
 import { createInputState, Input } from "./game/input";
 import { Script } from "./game/script";
 import { loadSettings, saveSettings } from "./game/settings";
@@ -32,6 +31,8 @@ declare global {
     __ready?: boolean;
     __info?: unknown;
     __game?: Game;
+    /** The sound, for a meter to be hung on. */
+    __audio?: GameAudio;
   }
 }
 
@@ -64,11 +65,13 @@ function fail(error: unknown): void {
 async function boot(): Promise<void> {
   const settings = loadSettings();
   // The address bar wins over what was saved, so that a link can show a particular cat.
-  const quality: Quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? settings.quality;
+  settings.quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? settings.quality;
+  settings.coat = coatById(params.get("coat") ?? settings.coat).id;
+  settings.chonk = Math.min(1, Math.max(0, number("chonk", settings.chonk)));
   const game = await Game.create(canvas, {
-    quality,
-    coat: params.get("coat") ?? settings.coat,
-    chonk: number("chonk", settings.chonk),
+    quality: settings.quality,
+    coat: settings.coat,
+    chonk: settings.chonk,
     shells: params.has("shells") ? number("shells", 24) : undefined,
     onProgress: async (label) => {
       loadingLabel.textContent = label;
@@ -86,21 +89,25 @@ async function boot(): Promise<void> {
   }
 
   // ---- the picture: as sharp as the machine can manage at a decent rate -------------------
-  const ceiling = Math.min(window.devicePixelRatio, quality === "low" ? 1 : 1.75);
+  const ceiling = (): number => Math.min(window.devicePixelRatio, settings.quality === "low" ? 1 : 1.75);
   let sharpness = 1;
-  const resize = (): void => game.resize(window.innerWidth, window.innerHeight, ceiling * sharpness);
+  const resize = (): void => game.resize(window.innerWidth, window.innerHeight, ceiling() * sharpness);
   resize();
   window.addEventListener("resize", resize);
 
   const hud = new Hud(document.body, game.tasks.list, settings, coats);
   const audio = new GameAudio();
+  window.__audio = audio;
   audio.setVolume(settings.volume);
   const input = new Input(canvas);
   const BASE_SENSITIVITY = input.sensitivity;
+  type Mode = "title" | "play" | "pause" | "end";
+  let mode: Mode = "title";
   const applySettings = (): void => {
     input.sensitivity = BASE_SENSITIVITY * settings.sensitivity;
     input.invertY = settings.invertY;
     audio.setVolume(settings.volume);
+    audio.setMusic(settings.music && mode !== "end");
   };
   applySettings();
 
@@ -115,8 +122,6 @@ async function boot(): Promise<void> {
   );
   simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
 
-  type Mode = "title" | "play" | "pause" | "end";
-  let mode: Mode = "title";
   let ending = -1;
   let ended = false;
   let usingPad = false;
@@ -136,6 +141,8 @@ async function boot(): Promise<void> {
     hud.showPlay();
     audio.start();
     audio.resume();
+    // Back from the end of the day, the tune starts again; back from a pause, it was never stopped.
+    audio.setMusic(settings.music);
     if (!usingPad) input.lock();
     canvas.focus();
   };
@@ -150,6 +157,8 @@ async function boot(): Promise<void> {
     mode = "end";
     ended = true;
     hud.showEnd(game.day);
+    // The day's last notes are the fanfare's, in a key of its own.
+    audio.setMusic(false);
     audio.fanfare();
     input.unlock();
   };
@@ -157,16 +166,15 @@ async function boot(): Promise<void> {
   hud.onStart = play;
   hud.onResume = play;
   hud.onRestart = () => location.reload();
-  hud.onSettings = (_settings, rebuild) => {
-    saveSettings(settings);
-    if (rebuild) {
-      // A different cat has to be grown from scratch.
-      loading.hidden = false;
-      loadingLabel.textContent = "One moment";
-      location.reload();
-      return;
-    }
-    applySettings();
+  hud.onSettings = (_settings, changed, settled) => {
+    if (settled) saveSettings(settings);
+    // The cat is changed where it stands, and the picture as it is being drawn: nothing is started again.
+    if (changed === "coat") game.setCoat(settings.coat);
+    else if (changed === "chonk") game.setChonk(settings.chonk);
+    else if (changed === "quality") {
+      game.setQuality(settings.quality);
+      resize();
+    } else applySettings();
   };
   hud.showTitle();
   game.faceCat();

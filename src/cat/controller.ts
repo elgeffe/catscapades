@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from "../core/math";
 import type { LegId } from "./anatomy";
 import type { Cat } from "./cat";
+import { chatterBeats, chatterJaw, chatterLength } from "./chatter";
 import { CatJump, copyJumpTarget, createJumpTarget, POUNCE_CONE, type JumpTarget } from "./jump";
 import { CatLeisure, type LeisureAct } from "./leisure";
 import type { Foot } from "./locomotion";
@@ -51,7 +52,8 @@ export interface CatSenses {
   bite?(mouth: THREE.Vector3): boolean;
   /** The cat has let go of what it was carrying. */
   release?(velocity: THREE.Vector3): void;
-  onMeow?(loudness: number): void;
+  /** The cat has opened its mouth to meow: how loud, 0..1, and how long it will take over it, seconds. */
+  onMeow?(loudness: number, seconds: number): void;
   onSwipe?(paw: LegId): void;
   /**
    * Something within reach that a paw could be laid against and pushed
@@ -76,7 +78,8 @@ export interface CatSenses {
    */
   onPounce?(paws: THREE.Vector3): boolean;
   /** The cat's teeth have started going at something it cannot get at. */
-  onChatter?(): void;
+  /** A burst of chattering has begun: its teeth will meet at these moments, seconds from now. */
+  onChatter?(beats: readonly number[]): void;
   /** The cat has snapped at the hand that was on it: its teeth have this moment shut. Return true if they found it. */
   onNip?(): boolean;
 }
@@ -263,6 +266,8 @@ export class CatController {
   private watchTime = 0;
   private chatterTime = -1;
   private chatterCount = 0;
+  /** When the teeth meet in the burst that is going on, seconds from its start. */
+  private chatterBeats: readonly number[] = [];
   private swipePhase: SwipePhase = "none";
   private swipeTime = 0;
   private swipeSide: 1 | -1 = 1;
@@ -313,6 +318,7 @@ export class CatController {
   private readonly lookPoint = new THREE.Vector3();
   private meowTime = -1;
   private meowLength = 0.5;
+  private meowCount = 0;
   private dipTime = -1;
   private readonly dipPoint = new THREE.Vector3();
   private bitten = false;
@@ -851,8 +857,10 @@ export class CatController {
     }
     if (command.meow && this.meowTime < 0) {
       this.meowTime = 0;
-      this.meowLength = this.carrying ? 0.3 : 0.55;
-      this.senses.onMeow?.(this.carrying ? 0.4 : 1);
+      this.meowCount += 1;
+      // Round something in its mouth, a short muffled one. Otherwise a proper meow, and no two the same length.
+      this.meowLength = this.carrying ? 0.4 : MEOW_LENGTHS[this.meowCount % MEOW_LENGTHS.length] as number;
+      this.senses.onMeow?.(this.carrying ? 0.4 : 1, this.meowLength);
     }
     this.updateVoice(dt);
 
@@ -1206,7 +1214,7 @@ export class CatController {
     this.watchTime += dt;
     if (this.chatterTime >= 0) {
       this.chatterTime += dt;
-      if (this.chatterTime >= CHATTER_LENGTH) {
+      if (this.chatterTime >= chatterLength(this.chatterBeats)) {
         this.chatterTime = -1;
         // The next burst comes when it comes: never quite regular.
         this.watchTime = CHATTER_WAIT - lerp(CHATTER_GAP[0], CHATTER_GAP[1], (this.chatterCount * 0.618) % 1);
@@ -1214,9 +1222,12 @@ export class CatController {
     } else if (this.watchTime > CHATTER_WAIT) {
       this.chatterTime = 0;
       this.chatterCount += 1;
-      this.senses.onChatter?.();
+      this.chatterBeats = chatterBeats(this.chatterCount);
+      this.senses.onChatter?.(this.chatterBeats);
     }
     this.chattering = this.chatterTime >= 0;
+    // The jaw quivers, small and tight, and the teeth meet at each click that was promised.
+    if (this.chattering) this.cat.mouthOpen = Math.max(this.cat.mouthOpen, chatterJaw(this.chatterBeats, this.chatterTime));
   }
 
   /**
@@ -1288,9 +1299,10 @@ export class CatController {
     if (this.dipTime >= 0) open = Math.max(open, Math.sin(Math.PI * clamp01(this.dipTime / 0.3)) * 0.6);
     if (this.eating > 0) open = Math.max(open, 0.12 + Math.max(0, Math.sin(this.eatClock * 17)) * 0.3);
     open = Math.max(open, this.leisure.mouth, this.nipJaw);
-    // Chattering: the jaw shivers open and shut, far faster than it does anything else.
-    const chatter = this.chatterTime >= 0 ? 0.1 + 0.34 * Math.max(0, Math.sin(this.chatterTime * CHATTER_RATE * Math.PI * 2)) : 0;
-    cat.mouthOpen = Math.max(damp(cat.mouthOpen, open, 30, dt), chatter);
+    // Chattering: the jaw quivers, small and tight, and the teeth meet at each click.
+    // Chattering has its own say after this (`updateChatter`), and a jaw that is chattering shuts quicker than a
+    // mouth is let fall shut from anything else: or the teeth would be late for their click.
+    cat.mouthOpen = damp(cat.mouthOpen, open, this.chatterTime >= 0 ? 120 : 30, dt);
   }
 
   // ---- batting --------------------------------------------------------------------------
@@ -1949,6 +1961,5 @@ const CHATTER_RANGE = 2.6;
 const CHATTER_WAIT = 1.1;
 /** The shortest and the longest it leaves between one burst and the next, seconds. */
 const CHATTER_GAP = [2.4, 5.2] as const;
-/** How long a burst lasts, seconds, and how many times a second the jaw opens in it. The sound keeps time with these. */
-export const CHATTER_LENGTH = 0.75;
-export const CHATTER_RATE = 11;
+/** How long a meow takes, seconds: one after another of these, so that it does not say the same thing twice running. */
+const MEOW_LENGTHS = [0.8, 0.92, 0.72, 0.86, 0.76] as const;

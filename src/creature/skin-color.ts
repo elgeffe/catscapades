@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import type { BodyMesh } from "./body-builder";
+import type { BodyAttributes } from "./body-builder";
 import { underFurShade } from "./fur";
 
 /**
@@ -18,7 +18,7 @@ export type SkinColor = (x: number, y: number, z: number, out: THREE.Color) => v
  * skin is as dark as its shader draws it, given how dark it is at the root
  * of the coat.
  */
-export function skinColorNear(body: BodyMesh, centre: readonly [number, number, number], reach: number, rootShade: number): SkinColor {
+export function skinColorNear(body: BodyAttributes, centre: readonly [number, number, number], reach: number, rootShade: number): SkinColor {
   const { positions, colors, fur, indices } = body;
   const within = (vertex: number): boolean => {
     const dx = (positions[vertex * 3] as number) - centre[0];

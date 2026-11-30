@@ -19,7 +19,7 @@ import type { CreatureDefinition, MuscleSpec, SoftMassSpec } from "./definition"
  * origin and the root bone carries the creature around. Feet can then be
  * pinned to world positions without any space conversions.
  */
-export class CreatureSkeleton {
+export class CreatureSkeleton<Definition extends CreatureDefinition = CreatureDefinition> {
   readonly root: THREE.Bone;
   /** All skinning bones in definition order. */
   readonly bones: THREE.Bone[] = [];
@@ -32,8 +32,10 @@ export class CreatureSkeleton {
   readonly restPositions: THREE.Vector3[] = [];
   private readonly byName = new Map<string, THREE.Bone>();
   private readonly indexByName = new Map<string, number>();
+  private current: Definition;
 
-  constructor(readonly definition: CreatureDefinition) {
+  constructor(definition: Definition) {
+    this.current = definition;
     const inverses: THREE.Matrix4[] = [];
     this.jointCount = definition.bones.length;
 
@@ -79,6 +81,46 @@ export class CreatureSkeleton {
 
     this.skeleton = new THREE.Skeleton(this.bones, inverses);
     this.root.updateMatrixWorld(true);
+  }
+
+  /** What this is the skeleton of, as it is built now. */
+  get definition(): Definition {
+    return this.current;
+  }
+
+  /**
+   * Takes on the same creature built some other way: fatter, say. The bones
+   * of the skeleton proper have to be the same bones standing in the same
+   * places, since everything that poses them has taken their measure; it is
+   * the flesh hung on them that may differ. The pose is left as it is.
+   * Whoever worked anything out from where the muscles and soft masses used
+   * to rest (`SoftTissue`, for one) has to be told to do it again.
+   */
+  redefine(definition: Definition): void {
+    const names = [
+      ...definition.bones.map((bone) => bone.name),
+      ...definition.muscles.map((muscle) => `m:${muscle.name}`),
+      ...definition.softMasses.map((mass) => `s:${mass.name}`),
+    ];
+    if (names.length !== this.bones.length || names.some((name, index) => (this.bones[index] as THREE.Bone).name !== name)) {
+      throw new Error("A creature can only be redefined with the bones it has.");
+    }
+    definition.bones.forEach((spec, index) => {
+      const rest = this.restPositions[index] as THREE.Vector3;
+      if (Math.hypot(spec.head[0] - rest.x, spec.head[1] - rest.y, spec.head[2] - rest.z) > 1e-9) {
+        throw new Error(`Bone "${spec.name}" has moved: a creature can be redefined in its flesh, not in its bones.`);
+      }
+    });
+    const inverses = this.skeleton.boneInverses;
+    let index = this.jointCount;
+    const rehang = (rest: THREE.Matrix4): void => {
+      (this.restPositions[index] as THREE.Vector3).setFromMatrixPosition(rest);
+      (inverses[index] as THREE.Matrix4).copy(rest).invert();
+      index += 1;
+    };
+    for (const muscle of definition.muscles) rehang(muscleRestMatrix(muscle));
+    for (const mass of definition.softMasses) rehang(softRestMatrix(mass));
+    this.current = definition;
   }
 
   bone(name: string): THREE.Bone {

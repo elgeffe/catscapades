@@ -281,7 +281,8 @@ export class CatRig {
   private readonly wall: { bone: number; host: number; wide: number; deep: number }[] = [];
   private readonly jointCount: number;
 
-  constructor(private readonly skeleton: CreatureSkeleton, readonly anatomy: CatAnatomy) {
+  constructor(private readonly skeleton: CreatureSkeleton<CatAnatomy>) {
+    const anatomy = skeleton.definition;
     this.jointCount = skeleton.jointCount;
     this.rest = skeleton.restPositions;
     const definition = anatomy.bones;
@@ -336,6 +337,11 @@ export class CatRig {
     }
     for (let index = 0; index <= anatomy.landmarks.tailSegments; index += 1) this.pose.tail.push(new THREE.Vector3());
     this.setRestPose();
+  }
+
+  /** The cat this is the rig of, as it is built now. */
+  get anatomy(): CatAnatomy {
+    return this.skeleton.definition;
   }
 
   private restOf(index: number): THREE.Vector3 {

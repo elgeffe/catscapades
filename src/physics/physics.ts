@@ -304,10 +304,50 @@ export class Physics {
   }
 
   /**
+   * How far above the point (x, y, z) the underside of the lowest part of
+   * the house or its furniture over it is, up to `limit`; none at all if the
+   * point is inside something.
+   */
+  roomAbove(x: number, y: number, z: number, limit: number): number {
+    const ray = this.ray;
+    ray.origin.x = x;
+    ray.origin.y = y;
+    ray.origin.z = z;
+    ray.dir.x = 0;
+    ray.dir.y = 1;
+    ray.dir.z = 0;
+    const hit = this.world.castRay(ray, limit, true, undefined, GROUPS.querySolid);
+    return hit ? Math.max(0, hit.timeOfImpact) : limit;
+  }
+
+  /**
+   * The solid things a ball of `radius` at `centre` is already in, as far as
+   * what stops a cat's body goes. There should be none: it is asked so that
+   * a body which has got into something can be let out of it again.
+   */
+  ballIsIn(centre: THREE.Vector3, radius: number, out: Set<number>): Set<number> {
+    out.clear();
+    this.world.intersectionsWithShape(
+      centre,
+      IDENTITY,
+      this.ball(radius),
+      (collider) => {
+        out.add(collider.handle);
+        return true;
+      },
+      undefined,
+      GROUPS.queryBody,
+    );
+    return out;
+  }
+
+  /**
    * Sweeps a ball from `from` towards `to`; returns how far it gets as a
    * fraction of the way, and (optionally) the surface normal where it stopped.
+   * Whatever is in `except` (collider handles) is not there as far as the
+   * ball is concerned.
    */
-  sweepBall(from: THREE.Vector3, to: THREE.Vector3, radius: number, what: "solid" | "body", normalOut?: THREE.Vector3): number {
+  sweepBall(from: THREE.Vector3, to: THREE.Vector3, radius: number, what: "solid" | "body", normalOut?: THREE.Vector3, except?: ReadonlySet<number>): number {
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const dz = to.z - from.z;
@@ -324,6 +364,9 @@ export class Physics {
       false,
       undefined,
       what === "body" ? GROUPS.queryBody : GROUPS.querySolid,
+      undefined,
+      undefined,
+      except && except.size > 0 ? (collider) => !except.has(collider.handle) : undefined,
     );
     if (!hit) return 1;
     // normal2 is the ball's own outward normal at the contact; the surface faces the other way.
@@ -374,10 +417,16 @@ export class PhysicsEnvironment implements CatEnvironment {
   /** A body can walk straight onto ledges up to this far above its feet. */
   stepHeight = 0.13;
 
+  private readonly inside = new Set<number>();
+
   constructor(private readonly physics: Physics) {}
 
   sampleGround(x: number, z: number, maxY: number, minY: number, out: GroundSample): boolean {
     return this.physics.groundBelow(x, z, maxY, minY, out);
+  }
+
+  headroom(x: number, y: number, z: number, limit: number): number {
+    return this.physics.roomAbove(x, y, z, limit);
   }
 
   slide(position: THREE.Vector3, radius: number, move: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
@@ -386,11 +435,17 @@ export class PhysicsEnvironment implements CatEnvironment {
     from.set(position.x, height, position.z);
     remaining.set(move.x, 0, move.z);
     const skin = 0.004;
+    // A body is kept a little way off everything, so it should never be in
+    // anything when it sets out. If it is all the same (the ground came up
+    // under it, or somebody walked into it), that thing cannot be allowed to
+    // stop it: which way is out of something you are inside is anybody's
+    // guess, and a cat held fast by a guess is a cat stuck in a table.
+    const inside = this.physics.ballIsIn(from, radius, this.inside);
     for (let pass = 0; pass < 3; pass += 1) {
       const length = Math.hypot(remaining.x, remaining.z);
       if (length < 1e-6) break;
       to.set(from.x + remaining.x, height, from.z + remaining.z);
-      const fraction = this.physics.sweepBall(from, to, radius, "body", normal);
+      const fraction = this.physics.sweepBall(from, to, radius, "body", normal, inside);
       if (fraction >= 1) {
         from.copy(to);
         break;

@@ -7,7 +7,7 @@ import { CatRig } from "./rig";
 function build(): { rig: CatRig; skeleton: CreatureSkeleton; anatomy: CatAnatomy } {
   const anatomy = buildCatAnatomy();
   const skeleton = new CreatureSkeleton(anatomy);
-  return { rig: new CatRig(skeleton, anatomy), skeleton, anatomy };
+  return { rig: new CatRig(skeleton), skeleton, anatomy };
 }
 
 const angleOf = (q: THREE.Quaternion): number => 2 * Math.acos(Math.min(1, Math.abs(q.w)));

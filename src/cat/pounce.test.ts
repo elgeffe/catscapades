@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { angleDelta } from "../core/math";
 import { LEG_IDS, type LegId } from "./anatomy";
 import { Cat } from "./cat";
+import { chatterLength } from "./chatter";
 import { CatController, createCommand, type CatCommand, type CatSenses } from "./controller";
 import { BoxEnvironment } from "./environment";
 
@@ -25,6 +26,8 @@ class Hunter {
   /** Where the forepaws came down each time the cat sprang. */
   readonly pounces: THREE.Vector3[] = [];
   chatters = 0;
+  /** When the teeth were to meet in the burst of chattering begun last, seconds from its start. */
+  beats: readonly number[] = [];
   /** What the cat finds under its paws when it lands. */
   caught = false;
 
@@ -36,8 +39,9 @@ class Hunter {
         this.pounces.push(paws.clone());
         return this.caught;
       },
-      onChatter: () => {
+      onChatter: (beats) => {
         this.chatters += 1;
+        this.beats = beats;
       },
     });
     // Nothing but what it is told to do: no sitting down half-way through a test.
@@ -616,22 +620,33 @@ describe("prey out of reach", () => {
     const hunter = new Hunter();
     hunter.controller.prey = new THREE.Vector3(0.3, 1.4, 1.1);
     const jaw: number[] = [];
-    let chattering = 0;
     hunter.run(1.0);
     expect(hunter.chatters).toBe(0);
-    hunter.run(1.2, () => {
-      if (!hunter.controller.chattering) return;
-      chattering += STEP;
-      jaw.push(hunter.cat.mouthOpen);
-    });
+    // It starts within the next second or so, and is let run until it stops.
+    let started = -1;
+    let stopped = -1;
+    while (stopped < 0 && hunter.time < 7) {
+      hunter.run(STEP, () => {
+        if (hunter.controller.chattering) {
+          if (started < 0) started = hunter.time;
+          jaw.push(hunter.cat.mouthOpen);
+        } else if (started >= 0) stopped = hunter.time;
+      });
+    }
+    expect(started).toBeGreaterThan(1);
+    expect(started).toBeLessThan(2.2);
     expect(hunter.chatters).toBe(1);
-    // Most of a second of it, the jaw going open and shut eight times and more.
-    expect(chattering).toBeGreaterThan(0.6);
-    expect(chattering).toBeLessThan(0.9);
-    expect(swings(jaw)).toBeGreaterThanOrEqual(7);
-    expect(Math.max(...jaw)).toBeGreaterThan(0.3);
-    expect(Math.max(...jaw)).toBeLessThan(0.5);
-    expect(Math.min(...jaw)).toBeLessThan(0.15);
+    // In volleys, and for as long as the clicks it promised take.
+    const beats = hunter.beats;
+    expect(beats.length).toBeGreaterThanOrEqual(6);
+    expect(beats.length).toBeLessThanOrEqual(15);
+    expect(stopped - started).toBeGreaterThan(chatterLength(beats) - 2 * STEP);
+    expect(stopped - started).toBeLessThan(chatterLength(beats) + 2 * STEP);
+    // The jaw quivers once for each click: a small tight movement, the teeth together at the end of each.
+    expect(Math.abs(swings(jaw) - beats.length)).toBeLessThanOrEqual(1);
+    expect(Math.max(...jaw)).toBeGreaterThan(0.15);
+    expect(Math.max(...jaw)).toBeLessThan(0.22);
+    expect(Math.min(...jaw)).toBeLessThan(0.06);
     // Then quiet, mouth shut, and then again.
     hunter.run(0.25);
     expect(hunter.controller.chattering).toBe(false);

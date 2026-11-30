@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { buildBody, mergeBodies, type BodyMesh, type CoatFunction } from "../creature/body-builder";
+import { buildBody, mergeBodies, type CoatFunction, type MergedBody } from "../creature/body-builder";
 import { CreatureSkeleton } from "../creature/creature-skeleton";
 import { buildBook } from "./book";
 import { buildHumanAnatomy, HumanRegion, SIDES, type HumanAnatomy, type Side } from "./human-anatomy";
@@ -34,7 +34,7 @@ export class HumanModel {
   readonly anatomy: HumanAnatomy;
   readonly skeleton: CreatureSkeleton;
   readonly mesh: THREE.SkinnedMesh;
-  readonly body: BodyMesh;
+  readonly body: MergedBody;
   /** How many of the body's vertices are the hands': the last ones. */
   readonly handVertices: number;
   /** How long the hands took to grow, seconds. */

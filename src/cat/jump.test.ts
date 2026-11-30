@@ -169,6 +169,52 @@ describe("jumping", () => {
     expectStandingOn(cat, 0);
   });
 
+  it("jumps down from under a shelf that juts out over the one it is on", () => {
+    // A cat tree in a corner: a shelf, a bigger one over it that hides the floor in front from above, and the wall.
+    const environment = new BoxEnvironment().addBox(-0.25, 0.56, -0.25, 0.25, 0.6, 0.25).addBox(-0.3, 1.11, -0.3, 0.3, 1.15, 1).addBox(-1, 0, 1, 1, 2, 1.2);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0, 0.6, 0), 0);
+    const flight = leap(cat, 0);
+    expect(flight.found).toBe(true);
+    expect(flight.target.kind).toBe("down");
+    expect(flight.target.point.y).toBeCloseTo(0, 2);
+    expect(flight.apex, "under the shelf above all the way").toBeLessThan(1.11 - 0.055);
+    expect(flight.finite).toBe(true);
+    expectStandingOn(cat, 0);
+  });
+
+  it("takes the foot of the thing it is on and the floor beyond it for one place to land", () => {
+    // The same shelf with a board a few fingers high sticking out from under it: too short to land on by itself.
+    const environment = new BoxEnvironment().addBox(-0.25, 0.56, -0.25, 0.25, 0.6, 0.25).addBox(-0.3, 0, -0.3, 0.3, 0.06, 0.45);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0, 0.6, 0), 0);
+    const flight = leap(cat, 0);
+    expect(flight.found).toBe(true);
+    expect(flight.target.kind).toBe("down");
+    // Facing the way it jumped, not turned to fit along the board.
+    expect(Math.abs(angleDelta(cat.locomotion.yaw, 0))).toBeLessThan(0.2);
+    expect(cat.locomotion.centre(new THREE.Vector3()).z).toBeGreaterThan(0.45);
+    for (const id of LEG_IDS) {
+      expect(cat.locomotion.feet[id].planted, `${id} planted`).toBe(true);
+      expect(cat.locomotion.feet[id].position.y, `${id} on the board or the floor`).toBeLessThan(0.07);
+      expect(cat.rig.reachError[id], `${id} reach`).toBeLessThan(0.01);
+    }
+  });
+
+  it("jumps flatter than it was asked to where the ceiling is in the way", () => {
+    // On top of the kitchen cupboards: a hand of air over its back, the counter below, and the jump button held down.
+    const environment = new BoxEnvironment().addBox(-1, 1.5, -0.17, 1, 2.18, 0.17).addBox(-1, 0, -0.77, 1, 0.9, 0.17).addBox(-3, 2.56, -3, 3, 2.66, 3);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0, 2.18, 0), -Math.PI / 2);
+    const flight = leap(cat, Math.PI, 1);
+    expect(flight.found).toBe(true);
+    expect(flight.target.kind).toBe("down");
+    expect(flight.target.boost).toBeLessThan(0);
+    expect(flight.apex).toBeLessThan(2.56 - 0.055);
+    expect(flight.finite).toBe(true);
+    expectStandingOn(cat, 0.9);
+  });
+
   it("picks up running again out of a landing", () => {
     const environment = new BoxEnvironment();
     const cat = new Cat(environment);

@@ -1,14 +1,14 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { Random } from "../core/math";
-import type { BodyMesh } from "./body-builder";
+import type { BodyAttributes } from "./body-builder";
 import { nearestOnTriangle, skinColorNear } from "./skin-color";
 
 /**
  * A square of skin lying flat, made of two triangles: red and bare along one
  * edge, blue and furred along the other.
  */
-function square(): BodyMesh {
+function square(): BodyAttributes {
   const bare = 0;
   const furred = 0.01;
   return {
@@ -22,7 +22,6 @@ function square(): BodyMesh {
     skinWeight1: new Float32Array(16),
     colors: new Float32Array([1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1]),
     fur: new Float32Array([0, 1, 0, bare, 0, 1, 0, bare, 0, 1, 0, furred, 0, 1, 0, furred]),
-    timings: {},
   };
 }
 

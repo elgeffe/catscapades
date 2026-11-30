@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { CHATTER_LENGTH, CHATTER_RATE } from "../cat/controller";
+import { chatterBeats } from "../cat/chatter";
 import type { SimulationEvents } from "../game/simulation";
 import type { HumanMood } from "../human/human";
 import type { PropSound } from "../world/prop-catalogue";
+import { Music } from "./music";
 
 /**
  * Sound, all of it made on the spot: there is not a recording in the game.
@@ -10,12 +11,41 @@ import type { PropSound } from "../world/prop-catalogue";
  * Every noise is a small recipe of oscillators and filtered noise. Things
  * that happen somewhere are placed there with a panner, so a crash in the
  * kitchen is heard from the kitchen. The engine is given the simulation's
- * events and decides for itself what they sound like.
+ * events and decides for itself what they sound like. The one thing that
+ * is not of the room is the tune, which has a file to itself (`music.ts`).
  */
 
 interface Voice {
   /** Where the sound goes in; ends at the destination. */
   readonly input: AudioNode;
+}
+
+/** The values something passes through in the course of a sound: each is how far through the sound it is, 0..1, and the value there. */
+type Curve = readonly (readonly [at: number, value: number])[];
+
+/**
+ * Something said by the cat: a note from its voice box, shaped by its mouth
+ * as the mouth opens and shuts.
+ */
+interface Utterance {
+  /** Seconds. */
+  readonly length: number;
+  /** The note, Hz. */
+  readonly pitch: Curve;
+  /** How hard it is voiced, 0..1. */
+  readonly level: Curve;
+  /**
+   * The two resonances of the mouth and throat that make one vowel differ
+   * from another, Hz. A cat's are about twice a person's, its throat being
+   * half as long: "ee" is a low first and a high second, "ah" a high first
+   * with the second in the middle, "oo" both low.
+   */
+  readonly first: Curve;
+  readonly second: Curve;
+  /** How much of the top of the sound the lips let out, Hz: a few hundred is "m" or "w", some thousands a mouth wide open. */
+  readonly lips: Curve;
+  /** How much breath there is in the voice, as a share of it. */
+  readonly breath: number;
 }
 
 interface Tone {
@@ -54,9 +84,40 @@ const SCRAPE_LEVEL = 0.16;
 const SCRAPE_LENGTH = 0.62;
 /** How loud the fly is at its source. Set by measurement: see `npm run listen -- buzz`. */
 const BUZZ_LEVEL = 0.055;
+/** How far ahead of now the cat's voice is set going, seconds. */
+const UTTER_AHEAD = 0.03;
 
 const forward = new THREE.Vector3();
 const up = new THREE.Vector3();
+
+/**
+ * A curve as a row of values evenly spaced through the sound, with its
+ * corners rounded off: nothing in a throat changes direction in an instant.
+ * It starts and ends exactly where the curve does.
+ */
+function rounded(curve: Curve, scale: number): Float32Array {
+  const COUNT = 96;
+  const REACH = 4;
+  const straight = new Float32Array(COUNT);
+  let segment = 0;
+  for (let index = 0; index < COUNT; index += 1) {
+    const at = index / (COUNT - 1);
+    while (segment < curve.length - 2 && at > (curve[segment + 1] as Curve[number])[0]) segment += 1;
+    const [fromAt, from] = curve[segment] as Curve[number];
+    const [toAt, to] = curve[Math.min(curve.length - 1, segment + 1)] as Curve[number];
+    const t = toAt > fromAt ? Math.min(1, Math.max(0, (at - fromAt) / (toAt - fromAt))) : 1;
+    straight[index] = (from + (to - from) * t) * scale;
+  }
+  const smooth = new Float32Array(COUNT);
+  for (let index = 0; index < COUNT; index += 1) {
+    // Near either end there is less to either side to average over, and at the ends nothing.
+    const reach = Math.min(REACH, index, COUNT - 1 - index);
+    let sum = 0;
+    for (let offset = -reach; offset <= reach; offset += 1) sum += straight[index + offset] as number;
+    smooth[index] = sum / (reach * 2 + 1);
+  }
+  return smooth;
+}
 
 export class GameAudio {
   private context: AudioContext | null = null;
@@ -72,6 +133,9 @@ export class GameAudio {
   private buzzGain: GainNode | null = null;
   private buzzTone: OscillatorNode | null = null;
   private buzzPlace: PannerNode | null = null;
+  private reedWave: PeriodicWave | null = null;
+  private music: Music | null = null;
+  private musicOn = false;
   private volume = 0.8;
   private lastStep = 0;
   private lastImpact = 0;
@@ -109,6 +173,11 @@ export class GameAudio {
     this.startRoom();
     this.startPurr();
     this.startBuzz();
+    this.music = new Music(context, master, buffer);
+    this.music.setOn(this.musicOn);
+    // The tune is handed out a bar or so ahead: often enough that it never runs dry, even in a tab at the
+    // back, which is only woken once a second.
+    window.setInterval(() => this.music?.pump(), 200);
   }
 
   /** Where everything the game plays ends up, once the sound has started: somewhere to hang a meter. */
@@ -119,6 +188,12 @@ export class GameAudio {
   setVolume(volume: number): void {
     this.volume = volume;
     if (this.master && this.context) this.master.gain.setTargetAtTime(volume, this.context.currentTime, 0.05);
+  }
+
+  /** Whether there is a tune under it all. Switched on, it starts from the top. */
+  setMusic(on: boolean): void {
+    this.musicOn = on;
+    this.music?.setOn(on);
   }
 
   /** Quiet while a menu is up. */
@@ -212,7 +287,7 @@ export class GameAudio {
       swipe: () => this.whoosh(where.cat()),
       pickUp: () => this.tap(where.cat(), 520, 0.05),
       putDown: () => this.tap(where.cat(), 300, 0.06),
-      meow: (loudness) => this.meow(where.cat(), loudness),
+      meow: (loudness, seconds) => this.meow(where.cat(), loudness, seconds),
       takeoff: () => this.whoosh(where.cat(), 0.5),
       landing: (impact) => this.thump(where.cat(), Math.min(1, impact / 6)),
       footfall: (_foot, impact) => this.step(where.cat(), impact),
@@ -224,7 +299,7 @@ export class GameAudio {
       },
       eat: () => this.crunch(where.cat()),
       nip: () => this.snap(where.cat()),
-      chatter: () => this.chatter(where.cat()),
+      chatter: (beats) => this.chatter(where.cat(), beats),
       catch: (how) => this.caught(where.cat(), how === "pounce"),
       says: (text, mood) => {
         const at = where.human();
@@ -437,10 +512,6 @@ export class GameAudio {
     }
   }
 
-  /**
-   * Teeth chattering at something out of reach: a string of small tight
-   * "ek"s, one for each time the jaw is seen to open.
-   */
   /** Teeth shutting on a hand: one click of them, firmer than a chatter, and the soft thing they shut on. */
   private snap(position: THREE.Vector3): void {
     const context = this.context;
@@ -465,34 +536,42 @@ export class GameAudio {
     this.noise(voice.input, now, 0.06, "bandpass", 320, 1.1, 0.7);
   }
 
-  private chatter(position: THREE.Vector3): void {
+  /**
+   * Teeth chattering at something out of reach. Each time the teeth meet
+   * there is a click, small and dry; and the first clicks of each volley
+   * have a little "ek" squeezed out with them, which dies away as the volley
+   * goes on. `beats` is when the teeth meet, seconds from now: the jaw is
+   * seen to shut at the same moments.
+   */
+  private chatter(position: THREE.Vector3, beats: readonly number[] = chatterBeats(1)): void {
     const context = this.context;
     const voice = this.at(position, 0.42);
     if (!context || !voice) return;
     const now = context.currentTime;
-    const count = Math.floor(CHATTER_LENGTH * CHATTER_RATE);
-    const pitch = 660 + Math.random() * 80;
-    for (let index = 0; index < count; index += 1) {
-      const start = now + (index + 0.1) / CHATTER_RATE;
-      const source = context.createOscillator();
-      source.type = "sawtooth";
-      const base = pitch * (1 + 0.06 * Math.sin(index * 1.7));
-      source.frequency.setValueAtTime(base * 1.22, start);
-      source.frequency.exponentialRampToValueAtTime(base * 0.8, start + 0.05);
-      const envelope = context.createGain();
-      envelope.gain.setValueAtTime(0, start);
-      envelope.gain.linearRampToValueAtTime(0.5, start + 0.006);
-      envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.055);
-      const mouth = context.createBiquadFilter();
-      mouth.type = "bandpass";
-      mouth.Q.value = 3.5;
-      mouth.frequency.value = 1900 + Math.random() * 300;
-      source.connect(envelope).connect(mouth).connect(voice.input);
-      source.start(start);
-      source.stop(start + 0.07);
+    const pitch = 640 + Math.random() * 90;
+    let voiced = 1;
+    beats.forEach((beat, index) => {
+      // A gap longer than a quiver is a catch of breath, and the voice comes back after it.
+      if (index === 0 || beat - (beats[index - 1] as number) > 0.2) voiced = 0.75 + Math.random() * 0.25;
+      else voiced *= 0.45 + Math.random() * 0.3;
+      const start = now + beat;
+      if (voiced > 0.12) {
+        const note = pitch * (0.94 + Math.random() * 0.12);
+        const length = 0.06 + Math.random() * 0.025;
+        // Squeezed out as the jaw comes up, and cut off short as the teeth meet.
+        this.utter(voice.input, start - length, {
+          length,
+          pitch: [[0, note * 0.9], [0.35, note * 1.1], [1, note * 0.86]],
+          level: [[0, 0], [0.12, 0.8 * voiced], [0.7, 0.65 * voiced], [1, 0]],
+          first: [[0, 850], [0.5, 1250], [1, 1000]],
+          second: [[0, 3200], [1, 2700]],
+          lips: [[0, 2200], [0.3, 7000], [1, 2600]],
+          breath: 0.16,
+        });
+      }
       // The teeth themselves.
-      this.noise(voice.input, start, 0.018, "bandpass", 4200, 2, 0.3, 0.001);
-    }
+      this.noise(voice.input, start, 0.014, "bandpass", 3400 + Math.random() * 1500, 2.2, 0.2 + Math.random() * 0.12, 0.001);
+    });
   }
 
   /**
@@ -524,54 +603,132 @@ export class GameAudio {
   }
 
   /**
-   * A meow: a buzzy source swept up and over in pitch, through two formants
-   * that open from "m" through "ee" to "ow" as the mouth does.
+   * The note a cat's voice box makes, before its mouth has had anything to
+   * do with it: reedy, every overtone there and each a little weaker than
+   * the one below.
    */
-  private meow(position: THREE.Vector3, loudness: number): void {
+  private reed(context: AudioContext): PeriodicWave {
+    if (this.reedWave) return this.reedWave;
+    const count = 40;
+    const real = new Float32Array(count + 1);
+    const imag = new Float32Array(count + 1);
+    for (let n = 1; n <= count; n += 1) imag[n] = Math.pow(n, -1.15) * (n > 28 ? (count + 1 - n) / 13 : 1);
+    this.reedWave = context.createPeriodicWave(real, imag);
+    return this.reedWave;
+  }
+
+  /** Says something in the cat's voice, starting at `asked` or a moment from now, whichever is the later. */
+  private utter(destination: AudioNode, asked: number, said: Utterance): void {
     const context = this.context;
-    const voice = this.at(position, 0.2 + loudness * 0.5);
-    if (!context || !voice) return;
-    const now = context.currentTime;
-    const length = 0.34 + loudness * 0.3 + Math.random() * 0.08;
-    const base = (520 + Math.random() * 90) * (loudness < 0.6 ? 1.18 : 1);
+    if (!context || !this.noiseBuffer) return;
+    const { length } = said;
+    // Never this instant. A curve that is to start at a time already gone by is one thing browsers do not
+    // agree about, and a thirtieth of a second is not missed.
+    const when = Math.max(asked, context.currentTime + UTTER_AHEAD);
+    const end = when + length + 0.04;
+    // The curve and nothing else. Chrome, given a value to be at and a curve to follow from the same
+    // moment, now and then takes the value and never starts on the curve: one meow in twenty came out on
+    // one flat note, or did not come out at all. Measured with a meter 480 times each way; see the README.
+    const follow = (param: AudioParam, curve: Curve, scale = 1): void => {
+      if (curve.length > 1) param.setValueCurveAtTime(rounded(curve, scale), when, length);
+      else param.value = (curve[0]?.[1] ?? 0) * scale;
+    };
     const source = context.createOscillator();
-    source.type = "sawtooth";
-    source.frequency.setValueAtTime(base * 0.78, now);
-    source.frequency.linearRampToValueAtTime(base * 1.16, now + length * 0.28);
-    source.frequency.linearRampToValueAtTime(base, now + length * 0.6);
-    source.frequency.linearRampToValueAtTime(base * 0.66, now + length);
-    // A little wobble, which is most of what makes it a voice.
-    const vibrato = context.createOscillator();
-    vibrato.frequency.value = 26;
+    source.setPeriodicWave(this.reed(context));
+    follow(source.frequency, said.pitch);
+    // No throat holds a note dead steady. Noise played back very slowly is a line that wanders: a new place
+    // to be twenty times a second, by about a hundredth of the note.
+    const wander = context.createBufferSource();
+    wander.buffer = this.noiseBuffer;
+    wander.loop = true;
+    wander.playbackRate.value = 20 / context.sampleRate;
+    const ease = context.createBiquadFilter();
+    ease.type = "lowpass";
+    ease.frequency.value = 14;
     const depth = context.createGain();
-    depth.gain.value = base * 0.012;
-    vibrato.connect(depth).connect(source.frequency);
-    const envelope = context.createGain();
-    envelope.gain.setValueAtTime(0, now);
-    envelope.gain.linearRampToValueAtTime(0.5, now + 0.05);
-    envelope.gain.linearRampToValueAtTime(0.42, now + length * 0.65);
-    envelope.gain.linearRampToValueAtTime(0, now + length);
-    const first = context.createBiquadFilter();
-    first.type = "bandpass";
-    first.Q.value = 4.5;
-    first.frequency.setValueAtTime(600, now);
-    first.frequency.linearRampToValueAtTime(1500, now + length * 0.3);
-    first.frequency.linearRampToValueAtTime(950, now + length);
-    const second = context.createBiquadFilter();
-    second.type = "bandpass";
-    second.Q.value = 6;
-    second.frequency.setValueAtTime(2100, now);
-    second.frequency.linearRampToValueAtTime(3300, now + length * 0.3);
-    second.frequency.linearRampToValueAtTime(2300, now + length);
-    const upper = context.createGain();
-    upper.gain.value = 0.55;
-    source.connect(envelope);
-    envelope.connect(first).connect(voice.input);
-    envelope.connect(second).connect(upper).connect(voice.input);
-    source.start(now);
-    vibrato.start(now);
-    source.stop(now + length + 0.03);
-    vibrato.stop(now + length + 0.03);
+    depth.gain.value = (said.pitch[0]?.[1] ?? 500) * 0.024;
+    wander.connect(ease).connect(depth).connect(source.frequency);
+
+    const voiced = context.createGain();
+    follow(voiced.gain, said.level);
+    source.connect(voiced);
+    // Breath goes through the same mouth as the note.
+    const hush = context.createBufferSource();
+    hush.buffer = this.noiseBuffer;
+    hush.loop = true;
+    const breath = context.createGain();
+    follow(breath.gain, said.level, said.breath);
+    hush.connect(breath).connect(voiced);
+
+    const lips = context.createBiquadFilter();
+    lips.type = "lowpass";
+    lips.Q.value = 0.7;
+    follow(lips.frequency, said.lips);
+    const band = (curve: Curve, q: number, level: number): void => {
+      const filter = context.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.value = q;
+      follow(filter.frequency, curve);
+      const gain = context.createGain();
+      gain.gain.value = level;
+      voiced.connect(filter).connect(gain).connect(lips);
+    };
+    band(said.first, 4.5, 0.42);
+    band(said.second, 7, 0.34);
+    // A third, up where it does not move much: it is what makes a voice sound near.
+    band([[0, 5200]], 6, 0.09);
+    // And the bottom of the note itself, which a mouth lets through whatever shape it is in.
+    const chest = context.createBiquadFilter();
+    chest.type = "lowpass";
+    chest.frequency.value = 750;
+    const body = context.createGain();
+    body.gain.value = 0.07;
+    voiced.connect(chest).connect(body).connect(lips);
+    lips.connect(destination);
+
+    source.start(when);
+    wander.start(when, Math.random() * 1.9);
+    hush.start(when, Math.random() * 1.5);
+    source.stop(end);
+    wander.stop(end);
+    hush.stop(end);
+  }
+
+  /**
+   * A meow, said the way the word is spelt. "M": it starts with the mouth
+   * shut and the sound coming down the nose. "Ee": the mouth opens with the
+   * tongue high. "Ah": it is wide open, and the note is at its height and
+   * its loudest. "Ow": the lips round and close on it as the note falls
+   * away. `seconds` is how long the mouth is seen to take over it.
+   */
+  private meow(position: THREE.Vector3, loudness: number, seconds = 0.3 + loudness * 0.5): void {
+    const context = this.context;
+    // Round something it is carrying: higher, quieter, and never properly opened.
+    const small = loudness < 0.6;
+    // A mouth all but shut lets out little of what the throat makes, so the throat works harder to be heard at all.
+    const voice = this.at(position, (0.2 + loudness * 0.5) * (small ? 1.55 : 1));
+    if (!context || !voice) return;
+    const base = (500 + Math.random() * 90) * (small ? 1.2 : 1);
+    const top = 0.26 + Math.random() * 0.1;
+    const fall = 0.64 + Math.random() * 0.1;
+    const pitch: Curve = [[0, base * 0.82], [top, base * 1.15], [0.62, base], [1, base * fall]];
+    const mouth = small
+      ? {
+        level: [[0, 0], [0.1, 0.45], [0.35, 1], [0.7, 0.7], [1, 0]],
+        // A mouth that hardly opens rings close above the note. Were it to ring on the note itself the meow
+        // would come out twice as loud, and whether it did would hang on which note this one happened to
+        // start on: so it is kept half way between the note and the overtone above, wherever the note goes.
+        first: [[0, base * 1.3], [0.4, base * 1.62], [1, base * 1.05]],
+        second: [[0, 2400], [0.3, 3000], [1, 1900]],
+        lips: [[0, 700], [0.3, 2600], [1, 900]],
+      } as const
+      : {
+        level: [[0, 0], [0.07, 0.2], [0.2, 0.5], [0.42, 1], [0.72, 0.62], [1, 0]],
+        first: [[0, 480], [0.12, 560], [0.42, 1420], [0.75, 1050], [1, 620]],
+        second: [[0, 2600], [0.11, 3900], [0.42, 2500], [1, 1650]],
+        lips: [[0, 650], [0.15, 4500], [0.42, 9000], [0.8, 4000], [1, 1100]],
+      } as const;
+    this.utter(voice.input, context.currentTime, { length: seconds, pitch, ...mouth, breath: 0.05 });
   }
 
   private startPurr(): void {

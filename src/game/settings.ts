@@ -13,12 +13,14 @@ export interface Settings {
   chonk: number;
   /** 0..1. */
   volume: number;
+  /** Whether a tune plays under the game. */
+  music: boolean;
   /** Camera speed, 1 = normal. */
   sensitivity: number;
   invertY: boolean;
 }
 
-export const DEFAULT_SETTINGS: Readonly<Settings> = { quality: "high", coat: "tabby", chonk: 0.35, volume: 0.8, sensitivity: 1, invertY: false };
+export const DEFAULT_SETTINGS: Readonly<Settings> = { quality: "high", coat: "tabby", chonk: 0.35, volume: 0.8, music: true, sensitivity: 1, invertY: false };
 
 const KEY = "catscapades.settings.v2";
 const QUALITIES: readonly Quality[] = ["low", "medium", "high"];
@@ -39,6 +41,7 @@ export function loadSettings(): Settings {
     if (typeof values.coat === "string") settings.coat = values.coat;
     settings.chonk = between(values.chonk, 0, 1, settings.chonk);
     settings.volume = between(values.volume, 0, 1, settings.volume);
+    if (typeof values.music === "boolean") settings.music = values.music;
     settings.sensitivity = between(values.sensitivity, 0.3, 2.5, settings.sensitivity);
     if (typeof values.invertY === "boolean") settings.invertY = values.invertY;
   } catch {

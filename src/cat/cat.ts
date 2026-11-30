@@ -34,8 +34,7 @@ export interface CatOptions {
  * know what order the parts are solved in.
  */
 export class Cat {
-  readonly anatomy: CatAnatomy;
-  readonly skeleton: CreatureSkeleton;
+  readonly skeleton: CreatureSkeleton<CatAnatomy>;
   readonly rig: CatRig;
   readonly locomotion: CatLocomotion;
   readonly tail: TailSim;
@@ -84,11 +83,11 @@ export class Cat {
    * the bones that carry the skin there with how much of it each carries,
    * and where that puts the point now.
    */
-  private readonly backRest: THREE.Vector3[];
-  private readonly backCarriers: { readonly bone: THREE.Bone; readonly inverse: THREE.Matrix4; readonly weight: number }[][];
-  private readonly backPoints: THREE.Vector3[];
-  private readonly backNormals: THREE.Vector3[];
-  private readonly backLengths: number[];
+  private readonly backRest: THREE.Vector3[] = [];
+  private readonly backCarriers: { readonly bone: THREE.Bone; readonly inverse: THREE.Matrix4; readonly weight: number }[][] = [];
+  private readonly backPoints: THREE.Vector3[] = [];
+  private readonly backNormals: THREE.Vector3[] = [];
+  private readonly backLengths: number[] = [];
   private backIndex = 1;
   private backMeasured = -1;
   private solves = 0;
@@ -105,25 +104,57 @@ export class Cat {
 
   constructor(readonly environment: CatEnvironment, options: CatOptions = {}) {
     this.model = options.model ?? null;
-    this.anatomy = this.model ? this.model.anatomy : buildCatAnatomy();
-    this.skeleton = this.model ? this.model.skeleton : new CreatureSkeleton(this.anatomy);
+    this.skeleton = this.model ? this.model.skeleton : new CreatureSkeleton(buildCatAnatomy());
     this.random = new Random(options.seed ?? 20240);
-    this.rig = new CatRig(this.skeleton, this.anatomy);
+    this.rig = new CatRig(this.skeleton);
     this.locomotion = new CatLocomotion(this.rig, environment);
     this.tail = new TailSim(this.anatomy.landmarks.tailSegments, this.anatomy.landmarks.tailSegmentLength);
     this.flesh = new SoftTissue(this.skeleton, this.model ? this.model.fur.uniforms.furLagTexture.value : null);
     this.headIndex = this.skeleton.index("head");
-    const line = this.anatomy.landmarks.backLine;
-    const inverses = this.skeleton.skeleton.boneInverses;
-    this.backRest = line.map((station) => new THREE.Vector3().fromArray(station.point));
-    this.backCarriers = line.map((station) =>
-      station.bones.map(({ bone, weight }) => ({ bone: this.skeleton.bone(bone), inverse: inverses[this.skeleton.index(bone)] as THREE.Matrix4, weight })),
-    );
-    this.backPoints = line.map(() => new THREE.Vector3());
-    this.backNormals = line.map(() => new THREE.Vector3(0, 1, 0));
-    this.backLengths = line.map(() => 0);
+    this.layBack();
     this.locomotion.onFootfall = (foot, impact) => this.footfall(foot, impact);
     this.settle();
+  }
+
+  /** The cat this is, as it is built now. */
+  get anatomy(): CatAnatomy {
+    return this.skeleton.definition;
+  }
+
+  /**
+   * The cat's flesh has been grown again on the bones it has (`CatModel`
+   * does that, when the cat is made fatter or thinner): everything here that
+   * took the measure of the old flesh takes the measure of the new. The pose
+   * is left as it is, and the flesh comes to rest on it at once, so that
+   * this can be done between one frame and the next, or while nothing is
+   * moving at all.
+   */
+  regrown(): void {
+    this.flesh.rebind();
+    this.flesh.step(0);
+    this.layBack();
+  }
+
+  /** Lays the line down the back out again from the anatomy. */
+  private layBack(): void {
+    const line = this.anatomy.landmarks.backLine;
+    const inverses = this.skeleton.skeleton.boneInverses;
+    this.backRest.length = 0;
+    this.backCarriers.length = 0;
+    this.backPoints.length = 0;
+    this.backNormals.length = 0;
+    this.backLengths.length = 0;
+    for (const station of line) {
+      this.backRest.push(new THREE.Vector3().fromArray(station.point));
+      this.backCarriers.push(
+        station.bones.map(({ bone, weight }) => ({ bone: this.skeleton.bone(bone), inverse: inverses[this.skeleton.index(bone)] as THREE.Matrix4, weight })),
+      );
+      this.backPoints.push(new THREE.Vector3());
+      this.backNormals.push(new THREE.Vector3(0, 1, 0));
+      this.backLengths.push(0);
+    }
+    this.backIndex = 1;
+    this.backMeasured = -1;
   }
 
   /** How long the line down its back is as it is posed now, from between the ears to the root of the tail, metres. */

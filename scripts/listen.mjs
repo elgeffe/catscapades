@@ -10,27 +10,36 @@
  *   node scripts/listen.mjs buzz:3 4
  *   node scripts/listen.mjs nudge:ceramic
  *   node scripts/listen.mjs impact:glass,4
+ *   node scripts/listen.mjs music 30
+ *   node scripts/listen.mjs meow:1 1.5 --wav meow.wav
  *
  * A sound is the name of one of the simulation's events (see `listener` in
- * src/audio/audio.ts) and what it is called with, after a colon. `purr` and
- * `buzz` are the odd ones out: they are held on. The purr is breathed
- * through as a resting cat breathes; the buzz is a fly hanging in the air
- * as many metres off as it is given (one, if it is given none). Events that
+ * src/audio/audio.ts) and what it is called with, after a colon. `purr`,
+ * `buzz` and `music` are the odd ones out: they are held on. The purr is
+ * breathed through as a resting cat breathes; the buzz is a fly hanging in
+ * the air as many metres off as it is given (one, if it is given none); the
+ * music is the tune from its first bar. Events that
  * are handed a prop (impact, shatter, bat, nudge) are given a stand-in made
  * of whatever is named first: ceramic, glass, wood, soft, metal, plastic or
  * paper. The source of everything is a metre in front of the listener.
  *
  * This says whether a sound is there, how long it lasts, how it compares
  * with the others and roughly what pitch it is. It does not say whether it
- * sounds like a cat.
+ * sounds like a cat: for that, `--wav <file>` saves what was played, to be
+ * listened to or looked at in a spectrogram.
  */
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 
-const [sound = "meow:1", length = "1.5"] = process.argv.slice(2);
+const given = process.argv.slice(2);
+const wavAt = given.indexOf("--wav");
+const wavPath = wavAt >= 0 ? given[wavAt + 1] : null;
+if (wavAt >= 0) given.splice(wavAt, 2);
+const [sound = "meow:1", length = "1.5"] = given;
 const seconds = Number(length);
-const [name, given = ""] = sound.split(":");
-const args = given === "" ? [] : given.split(",").map((value) => (Number.isNaN(Number(value)) ? value : Number(value)));
+const [name, handed = ""] = sound.split(":");
+const args = handed === "" ? [] : handed.split(",").map((value) => (Number.isNaN(Number(value)) ? value : Number(value)));
 
 const executablePath = process.env.CATSCAPADES_CHROMIUM
   ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
@@ -65,7 +74,7 @@ page.on("pageerror", (error) => problems.push(String(error.stack ?? error)));
 await page.route("**/__listen.html", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>listen</title>" }));
 await page.goto(`${base}/__listen.html`);
 
-const heard = await page.evaluate(async ({ name, args, seconds }) => {
+const heard = await page.evaluate(async ({ name, args, seconds, record }) => {
   const { GameAudio } = await import("/src/audio/audio.ts");
   const audio = new GameAudio();
   audio.start();
@@ -76,10 +85,26 @@ const heard = await page.evaluate(async ({ name, args, seconds }) => {
   const meter = context.createAnalyser();
   meter.fftSize = 2048;
   output.connect(meter);
+  // Every sample that goes by, if it is to be saved: taken on the sound's own thread, where none is dropped
+  // however busy the page is.
+  const taken = [];
+  if (record) {
+    const tap = `registerProcessor("tap", class extends AudioWorkletProcessor {
+      process(inputs) {
+        const channel = inputs[0][0];
+        if (channel) this.port.postMessage(channel.slice());
+        return true;
+      }
+    });`;
+    await context.audioWorklet.addModule(URL.createObjectURL(new Blob([tap], { type: "application/javascript" })));
+    const node = new AudioWorkletNode(context, "tap", { numberOfOutputs: 0 });
+    node.port.onmessage = (event) => taken.push(event.data);
+    output.connect(node);
+  }
   const here = { x: 0, y: 0, z: -1 };
   const events = audio.listener({ cat: () => here, human: () => here });
-  const held = name === "purr" || name === "buzz";
-  if (!held && typeof events[name] !== "function") return { error: `no such sound: ${name}. Known: purr, buzz, ${Object.keys(events).join(", ")}` };
+  const held = name === "purr" || name === "buzz" || name === "music";
+  if (!held && typeof events[name] !== "function") return { error: `no such sound: ${name}. Known: purr, buzz, music, ${Object.keys(events).join(", ")}` };
 
   const wave = new Float32Array(meter.fftSize);
   const spectrum = new Float32Array(meter.frequencyBinCount);
@@ -95,6 +120,7 @@ const heard = await page.evaluate(async ({ name, args, seconds }) => {
   const things = ["impact", "shatter", "bat", "nudge"];
   const given = things.includes(name) ? [{ spec: { sound: args[0] ?? "ceramic", loudness: 0.5 }, position: here }, ...args.slice(1)] : args;
   if (!held) events[name](...given);
+  if (name === "music") audio.setMusic(true);
   await new Promise((resolve) => {
     const timer = setInterval(() => {
       const time = context.currentTime - started;
@@ -135,11 +161,40 @@ const heard = await page.evaluate(async ({ name, args, seconds }) => {
       }
     }, 50);
   });
-  return { state: context.state, rows };
-}, { name, args, seconds });
+  let samples = null;
+  if (record) {
+    // Sixteen bits to a sample, packed up as text to get it out of the page.
+    const pcm = new Int16Array(taken.reduce((total, chunk) => total + chunk.length, 0));
+    let at = 0;
+    for (const chunk of taken) for (const value of chunk) pcm[at++] = Math.max(-1, Math.min(1, value)) * 32767;
+    const bytes = new Uint8Array(pcm.buffer);
+    let text = "";
+    for (let index = 0; index < bytes.length; index += 8192) text += String.fromCharCode(...bytes.subarray(index, index + 8192));
+    samples = btoa(text);
+  }
+  return { state: context.state, rows, samples, rate: context.sampleRate };
+}, { name, args, seconds, record: wavPath !== null });
 
 await browser.close();
 if (server) await server.close();
+
+if (wavPath && heard.samples) {
+  const data = Buffer.from(heard.samples, "base64");
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(heard.rate, 24);
+  header.writeUInt32LE(heard.rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(data.length, 40);
+  await writeFile(wavPath, Buffer.concat([header, data]));
+}
 
 if (heard.error) {
   console.error(heard.error);

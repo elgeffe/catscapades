@@ -60,7 +60,10 @@ export interface JumpTarget {
   kind: JumpKind;
   /** Height of the tallest thing between here and there. */
   clearY: number;
-  /** Extra height the arc needs to get there without touching anything. */
+  /**
+   * Extra height the arc needs to get there without touching anything.
+   * Less than none where a jump as high as was asked for would hit the ceiling.
+   */
   boost: number;
   /** How low the cat finishes: 0 on its feet .. 1 belly to the floor. */
   crouch: number;
@@ -108,6 +111,8 @@ const SCAN_COUNT = 54;
 const EDGE = 0.13;
 const SAME = 0.05;
 const BOOSTS = [0, 0.14, 0.3] as const;
+/** How much higher a jump held to full power goes than one tapped, metres. */
+const POWER_LIFT = 0.1;
 /** Sideways offsets of the lines `plan` looks along, metres; straight ahead first. */
 const SHIFTS = [0, 0.1, -0.1, 0.2, -0.2] as const;
 
@@ -328,11 +333,21 @@ export class CatJump {
     const bottom = base - MAX_JUMP_DOWN;
     const startX = origin.x + dz * shift;
     const startZ = origin.z - dx * shift;
+    // A cat with something over it (a table top, the next shelf up a cat tree) cannot get onto
+    // that from where it is, and what it can get to is whatever lies under it. Looking down from
+    // above, the thing overhead is all there is to see, and a cat that goes by that has nowhere
+    // to jump to at all. So wherever the ground seems to be as high as what is over the cat, it
+    // looks again from under that.
+    const room = environment.headroom(origin.x, base + 0.02, origin.z, MAX_JUMP_UP + 0.01);
+    const under = room < MAX_JUMP_UP ? base + 0.02 + room : Number.NaN;
     // Height of the ground `distance` ahead and `lateral` to the left of the line, or NaN.
-    const heightAt = (distance: number, lateral = 0): number =>
-      environment.sampleGround(startX + dx * distance + dz * lateral, startZ + dz * distance - dx * lateral, top, bottom, sample)
-        ? sample.y
-        : Number.NaN;
+    const heightAt = (distance: number, lateral = 0): number => {
+      const x = startX + dx * distance + dz * lateral;
+      const z = startZ + dz * distance - dx * lateral;
+      let found = environment.sampleGround(x, z, top, bottom, sample) ? sample.y : Number.NaN;
+      if (!Number.isNaN(under) && !(found < under - 0.02) && environment.sampleGround(x, z, under - 0.02, bottom, sample)) found = sample.y;
+      return found;
+    };
 
     for (let index = 0; index < SCAN_COUNT; index += 1) heights[index] = heightAt(SCAN_START + index * SCAN_STEP);
 
@@ -371,9 +386,12 @@ export class CatJump {
       if (passed - Math.max(base, h) > 0.75) reachable = false;
       if (!reachable) continue;
 
-      // How deep is the surface? Pin both of its edges down to a centimetre.
+      // How deep is the surface? Pin both of its edges down to a centimetre. A step that could
+      // be walked up or down is no end to it: the foot of a cat tree is not all there is to
+      // land on when the floor carries on beyond it.
       let run = 1;
-      while (index + run < SCAN_COUNT && Math.abs((heights[index + run] as number) - h) <= SAME) run += 1;
+      while (index + run < SCAN_COUNT && Math.abs((heights[index + run] as number) - (heights[index + run - 1] as number)) <= EDGE) run += 1;
+      const last = heights[index + run - 1] as number;
       let near = distance;
       let outside = distance - SCAN_STEP;
       for (let pass = 0; pass < 2; pass += 1) {
@@ -386,7 +404,7 @@ export class CatJump {
         outside = far + SCAN_STEP;
         for (let pass = 0; pass < 2; pass += 1) {
           const middle = (far + outside) / 2;
-          if (Math.abs(heightAt(middle) - h) <= SAME) far = middle;
+          if (Math.abs(heightAt(middle) - last) <= EDGE) far = middle;
           else outside = middle;
         }
       } else {
@@ -405,6 +423,9 @@ export class CatJump {
         candidate.x = startX + dx * along;
         candidate.z = startZ + dz * along;
         candidate.yaw = yaw;
+        // Where it comes down may be a step up or down from the edge of the thing.
+        const there = heightAt(along);
+        if (!Number.isNaN(there)) candidate.y = there;
         count += 1;
         continue;
       }
@@ -461,6 +482,13 @@ export class CatJump {
   private fit(target: JumpTarget, power: number): boolean {
     for (const boost of BOOSTS) {
       target.boost = boost;
+      this.solve(target, power);
+      if (this.arcClear()) return true;
+    }
+    // Nothing as high as was asked for fits. Under a low ceiling the way out is a flatter jump than a held
+    // button calls for: a cat that got on top of the cupboards has to be able to get down again.
+    if (power > 0) {
+      target.boost = -power * POWER_LIFT;
       this.solve(target, power);
       if (this.arcClear()) return true;
     }
@@ -617,7 +645,7 @@ export class CatJump {
 
     // ---- flight: free fall between the two centres ----------------------------------
     const flightRun = Math.hypot(this.centre1.x - this.centre0.x, this.centre1.z - this.centre0.z);
-    const clearance = (up ? 0.045 : 0.05) + flightRun * (up ? 0.09 : down ? 0.05 : pounce ? 0.15 : 0.16) + power * 0.1 + target.boost;
+    const clearance = (up ? 0.045 : 0.05) + flightRun * (up ? 0.09 : down ? 0.05 : pounce ? 0.15 : 0.16) + power * POWER_LIFT + target.boost;
     const over = obstacle > 0.02 ? target.clearY + 0.2 : -Infinity;
     const apex = Math.max(this.centre0.y, this.centre1.y, over) + clearance;
     const timeUp = Math.sqrt((2 * (apex - this.centre0.y)) / GRAVITY);

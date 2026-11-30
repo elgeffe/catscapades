@@ -201,7 +201,7 @@ if (!human) scene.add(model.group);
 
 if (material === "clay") {
   const clay = new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.75 });
-  installCreatureShader(clay, model.fur.uniforms, false);
+  installCreatureShader(clay, model.fur.uniforms, "skin");
   model.skinMesh.material = clay;
   // The gum on the teeth is skin as well.
   model.teeth.setGumMaterial(new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.75 }));
@@ -231,7 +231,7 @@ if (material === "clay") {
 }
 if (params.get("wire") === "1") {
   const wire = new THREE.MeshBasicMaterial({ color: 0x101010, wireframe: true, transparent: true, opacity: 0.3 });
-  installCreatureShader(wire, model.fur.uniforms, false);
+  installCreatureShader(wire, model.fur.uniforms, "skin");
   const lines = new THREE.SkinnedMesh(model.skinMesh.geometry, wire);
   lines.bind(model.skeleton.skeleton, new THREE.Matrix4());
   lines.frustumCulled = false;
@@ -249,7 +249,7 @@ const cat = sceneName === "model" || human ? null : new Cat(environment, { model
 // the bare model is shown as the rig holds it at rest: mouth shut, or as far
 // open as `jaw` says.
 if (sceneName === "model") {
-  const rig = new CatRig(model.skeleton, model.anatomy);
+  const rig = new CatRig(model.skeleton);
   rig.pose.jaw = clamp01(number("jaw", 0)) * 0.5;
   rig.pose.breath = number("breath", 0);
   rig.solve();

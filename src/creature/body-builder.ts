@@ -114,6 +114,13 @@ export interface BodyMesh extends SurfaceMesh {
   readonly colors: Float32Array;
   /** xyz = rest-space strand direction (unit), w = strand length in metres. */
   readonly fur: Float32Array;
+  /**
+   * What the coat was asked about each vertex, kept so that it can be asked
+   * again: how much of the vertex each coat region has (`regionCount` to a
+   * vertex), and how long the fur there is before the coat has its say.
+   */
+  readonly regions: Float32Array;
+  readonly furLength: Float32Array;
   /** Seconds spent in each build stage, for the lab's diagnostics. */
   readonly timings: Record<string, number>;
 }
@@ -137,6 +144,8 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
   const skinWeight1 = new Float32Array(count * 4);
   const colors = new Float32Array(count * 3);
   const fur = new Float32Array(count * 4);
+  const regionShares = new Float32Array(count * regionCount);
+  const furLengths = new Float32Array(count);
   const skinBone = new Uint16Array(count * INFLUENCES);
   const skinWeight = new Float32Array(count * INFLUENCES);
   const looseness = new Float32Array(count);
@@ -153,8 +162,6 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
   const flow: [number, number, number] = [0, 0, 0];
   const best = new Int32Array(INFLUENCES);
   const bestWeight = new Float32Array(INFLUENCES);
-  const coatOut: CoatResult = { r: 1, g: 1, b: 1, furScale: 1 };
-  const sample = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, regions, region: 0 };
 
   for (let v = 0; v < count; v += 1) {
     const x = surface.positions[v * 3] as number;
@@ -246,25 +253,8 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
     // ---- fur: blend length and groom, keep the groom in the tangent plane --
     const inverse = total > 0 ? 1 / total : 0;
     looseness[v] = relax * inverse;
-    for (let r = 0; r < regionCount; r += 1) regions[r] = (regions[r] as number) * inverse;
-    let dominant = 0;
-    for (let r = 1; r < regionCount; r += 1) if ((regions[r] as number) > (regions[dominant] as number)) dominant = r;
-
-    sample.x = x;
-    sample.y = y;
-    sample.z = z;
-    sample.nx = nx;
-    sample.ny = ny;
-    sample.nz = nz;
-    sample.region = dominant;
-    coatOut.r = 1;
-    coatOut.g = 1;
-    coatOut.b = 1;
-    coatOut.furScale = 1;
-    options.coat(sample, coatOut);
-    colors[v * 3] = coatOut.r;
-    colors[v * 3 + 1] = coatOut.g;
-    colors[v * 3 + 2] = coatOut.b;
+    for (let r = 0; r < regionCount; r += 1) regionShares[v * regionCount + r] = (regions[r] as number) * inverse;
+    furLengths[v] = furLength * inverse;
 
     const along = gx * nx + gy * ny + gz * nz;
     let tx = gx - nx * along;
@@ -287,8 +277,9 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
     fur[v * 4] = sx;
     fur[v * 4 + 1] = sy;
     fur[v * 4 + 2] = sz;
-    fur[v * 4 + 3] = furLength * inverse * coatOut.furScale;
   }
+  const painted = { ...surface, colors, fur, regions: regionShares, furLength: furLengths };
+  paintBody(painted, regionCount, options.coat);
   timings.skin = (now() - stamp) / 1000;
   stamp = now();
 
@@ -303,7 +294,46 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
   }
   timings.relax = (now() - stamp) / 1000;
 
-  return { ...surface, skinIndex0, skinWeight0, skinIndex1, skinWeight1, colors, fur, timings };
+  return { ...painted, skinIndex0, skinWeight0, skinIndex1, skinWeight1, timings };
+}
+
+/**
+ * Asks the coat what colour every vertex is and how long its fur, and writes
+ * the answers into `colors` and the length of each strand in `fur`. This is
+ * how a body gets its coat when it is built, and how it is given another
+ * afterwards: the animal underneath is the same one.
+ */
+export function paintBody(
+  body: Pick<BodyMesh, "positions" | "normals" | "vertexCount" | "colors" | "fur" | "regions" | "furLength">,
+  regionCount: number,
+  coat: CoatFunction,
+): void {
+  const regions = new Float32Array(regionCount);
+  const sample = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, regions, region: 0 };
+  const out: CoatResult = { r: 1, g: 1, b: 1, furScale: 1 };
+  for (let v = 0; v < body.vertexCount; v += 1) {
+    let dominant = 0;
+    for (let r = 0; r < regionCount; r += 1) {
+      regions[r] = body.regions[v * regionCount + r] as number;
+      if ((regions[r] as number) > (regions[dominant] as number)) dominant = r;
+    }
+    sample.x = body.positions[v * 3] as number;
+    sample.y = body.positions[v * 3 + 1] as number;
+    sample.z = body.positions[v * 3 + 2] as number;
+    sample.nx = body.normals[v * 3] as number;
+    sample.ny = body.normals[v * 3 + 1] as number;
+    sample.nz = body.normals[v * 3 + 2] as number;
+    sample.region = dominant;
+    out.r = 1;
+    out.g = 1;
+    out.b = 1;
+    out.furScale = 1;
+    coat(sample, out);
+    body.colors[v * 3] = out.r;
+    body.colors[v * 3 + 1] = out.g;
+    body.colors[v * 3 + 2] = out.b;
+    body.fur[v * 4 + 3] = (body.furLength[v] as number) * out.furScale;
+  }
 }
 
 /**
@@ -601,13 +631,15 @@ function now(): number {
 }
 
 /** Skinned geometry in the same layout as a generated body, for hand-built parts. */
-export type BodyAttributes = Omit<BodyMesh, "timings">;
+export type BodyAttributes = Omit<BodyMesh, "timings" | "regions" | "furLength">;
+/** Several of them in one set of buffers. */
+export type MergedBody = BodyAttributes & Pick<BodyMesh, "timings">;
 
 /**
  * Concatenates skinned meshes into one buffer set so a whole creature renders
  * (and grows fur) in a single draw call per shell.
  */
-export function mergeBodies(base: BodyMesh, extras: readonly BodyAttributes[]): BodyMesh {
+export function mergeBodies(base: BodyMesh, extras: readonly BodyAttributes[]): MergedBody {
   const all: BodyAttributes[] = [base, ...extras];
   const vertexCount = all.reduce((total, mesh) => total + mesh.vertexCount, 0);
   const indexCount = all.reduce((total, mesh) => total + mesh.indices.length, 0);

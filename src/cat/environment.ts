@@ -28,6 +28,12 @@ export interface CatEnvironment {
    * ignored, so a cat standing against a wall can still jump away from it.
    */
   sweep(from: THREE.Vector3, to: THREE.Vector3, radius: number): number;
+  /**
+   * How much room there is over the point (x, y, z), metres, up to `limit`:
+   * how far above it the underside of the lowest solid thing over it is.
+   * None at all if the point is inside something.
+   */
+  headroom(x: number, y: number, z: number, limit: number): number;
 }
 
 export interface EnvironmentBox {
@@ -98,6 +104,18 @@ export class BoxEnvironment implements CatEnvironment {
       }
     }
     return out.set(x - position.x, 0, z - position.z);
+  }
+
+  headroom(x: number, y: number, z: number, limit: number): number {
+    let room = limit;
+    for (const box of this.boxes) {
+      if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) continue;
+      // Underfoot, or lower still.
+      if (box.max.y <= y + 1e-6) continue;
+      if (box.min.y <= y) return 0;
+      room = Math.min(room, box.min.y - y);
+    }
+    return room;
   }
 
   sweep(from: THREE.Vector3, to: THREE.Vector3, radius: number): number {

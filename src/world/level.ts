@@ -58,6 +58,8 @@ export interface LampSpec {
   readonly colour: number;
   readonly intensity: number;
   readonly distance: number;
+  /** True for a lamp whose shade lets light out underneath and nowhere else: one hung over a table. */
+  readonly shaded?: boolean;
 }
 
 /** A hole in an outside wall that the sun can shine through. */
@@ -272,7 +274,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("shaker", -0.72, 0.793, 1.6, 0);
   put("shaker", -0.66, 0.793, 1.64, 0, { tint: 0x33363b });
   put("spoon", -1.48, 0.758, 1.5, 0.1);
-  lamps.push({ position: furniture.pendantLamp(b, -0.9, 1.75, 1.52), colour: 0xffe2b5, intensity: 3.2, distance: 5.5 });
+  lamps.push({ position: furniture.pendantLamp(b, -0.9, 1.75, 1.52), colour: 0xffe2b5, intensity: 3.2, distance: 5.5, shaded: true });
   put("bin", 1.82, 0.212, 4.02, 0, { tag: "bin" });
   const bowlPlace = furniture.bowls(b, 2.14, 3.2, -HALF);
 

@@ -86,6 +86,27 @@ class Girdle {
 
 /** The deepest drop the cat will walk down rather than jump. */
 export const MAX_STEP_DOWN = 0.24;
+/** How far up a paw will go for the next step, metres. */
+const STEP_UP = 0.17;
+/** A rise of less than this is the floor the cat is on already, as far as getting up onto something goes. */
+const LEVEL = 0.02;
+/** How much room there has to be over a step up for the cat to go up it: its own height at the shoulder. */
+const HEADROOM = 0.28;
+/**
+ * Turning round with no room to. A cat turns by swinging its shoulders
+ * about. Asked to go somewhere more than `BACK_OFF_ANGLE` off the way it
+ * faces, and stopped (by a wall, or by the edge of the shelf it is on), it
+ * swings them round the other way instead. With its head in between two
+ * table legs there is no other way either. If after `BACK_OFF_AFTER` seconds
+ * of trying it has come round by less than `BACK_OFF_SHORT` of what all that
+ * swinging should have turned it, it steps straight back `BACK_OFF` metres
+ * at `BACK_SPEED` and tries the turn again from there.
+ */
+const BACK_OFF_ANGLE = 1.2;
+const BACK_OFF_AFTER = 0.25;
+const BACK_OFF_SHORT = 0.3;
+const BACK_OFF = 0.24;
+const BACK_SPEED = 0.45;
 /** Height of the pelvis joint with the rump on the floor. */
 const SIT_PELVIS = 0.094;
 const LIE_PELVIS = 0.09;
@@ -124,6 +145,7 @@ const sample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
 const vc = new THREE.Vector3();
+const vd = new THREE.Vector3();
 const euler = new THREE.Euler(0, 0, 0, "YXZ");
 
 /**
@@ -234,6 +256,13 @@ export class CatLocomotion {
   private moveYaw = 0;
   /** How fast it is turning on the spot, rad/s. */
   private spin = 0;
+  /** Seconds the cat has been trying to turn away, since it was last looked at how that was going. */
+  private pinned = 0;
+  /** The way it faced when that began, and how far its shoulders have been asked to swing since, metres. */
+  private pinnedYaw = 0;
+  private pinnedSwing = 0;
+  /** Metres it has still to step back before it tries to turn again. */
+  private backing = 0;
   private frequency = 0;
   private duty = 0.7;
   private stride = 0.3;
@@ -320,6 +349,8 @@ export class CatLocomotion {
     this.moveYaw = yaw;
     this.speed = 0;
     this.spin = 0;
+    this.pinned = 0;
+    this.backing = 0;
     this.strideSpeed = 0;
     this.turnRate = 0;
     this.gallop = 0;
@@ -478,6 +509,7 @@ export class CatLocomotion {
     const environment = this.environment;
     const previousYaw = this.yaw;
     this.atLedge = false;
+    if (this.backing > 0 && this.backAway(dt)) return;
 
     const move = va.set(Math.sin(this.moveYaw) * this.speed * dt, 0, Math.cos(this.moveYaw) * this.speed * dt);
     // A turn on the spot: each end goes round the middle of the cat, and they go opposite ways.
@@ -497,6 +529,39 @@ export class CatLocomotion {
     }
     const allowed = environment.slide(front.point, BODY_RADIUS, move, vb);
     this.holdToFloor(front, allowed);
+    // Trying to turn away from the way it faces, and the shoulders are not getting round? It is the part of
+    // the move across the line of the body that turns a cat; sliding along a wall or a shelf turns nothing.
+    const want = this.desiredVelocity;
+    const turningAway = Math.hypot(want.x, want.z) > 0.03 && Math.abs(angleDelta(this.yaw, Math.atan2(want.x, want.z))) > BACK_OFF_ANGLE;
+    const headingX = Math.sin(this.yaw);
+    const headingZ = Math.cos(this.yaw);
+    const across = Math.abs(move.x * headingZ - move.z * headingX);
+    if (turningAway && across > 1e-6 && Math.abs(allowed.x * headingZ - allowed.z * headingX) < across * 0.2) {
+      // Then round the other way, if that way is open: the same swing of the shoulders, to the other side.
+      const mirrored = this.yaw - angleDelta(this.yaw, this.moveYaw);
+      const step = this.speed * dt;
+      const other = environment.slide(front.point, BODY_RADIUS, vc.set(Math.sin(mirrored) * step, 0, Math.cos(mirrored) * step), vd);
+      this.holdToFloor(front, other);
+      if (Math.abs(other.x * headingZ - other.z * headingX) >= across * 0.2) {
+        allowed.copy(other);
+        this.moveYaw = mirrored;
+      }
+    }
+    // Is all this getting it anywhere? What counts is how far round it has come, not whether it moved:
+    // a cat sent to and fro between two walls a whisker apart is as stuck as one held still.
+    if (turningAway) {
+      if (this.pinned === 0) {
+        this.pinnedYaw = this.yaw;
+        this.pinnedSwing = 0;
+      }
+      this.pinned += dt;
+      this.pinnedSwing += across;
+      if (this.pinned > BACK_OFF_AFTER) {
+        const turned = Math.abs(angleDelta(this.pinnedYaw, this.yaw)) * this.restLength;
+        if (turned < this.pinnedSwing * BACK_OFF_SHORT) this.backing = BACK_OFF;
+        this.pinned = 0;
+      }
+    } else this.pinned = 0;
     front.point.x += allowed.x;
     front.point.z += allowed.z;
     const actual = Math.hypot(allowed.x, allowed.z) / dt;
@@ -545,6 +610,71 @@ export class CatLocomotion {
     if (distance > 1e-6) this.yaw = Math.atan2(dx, dz);
     this.turnRate = damp(this.turnRate, angleDelta(previousYaw, this.yaw) / dt, 12, dt);
     this.stretch = distance / this.restLength;
+  }
+
+  /**
+   * A step straight back, hips first and the shoulders towed after them: the
+   * way out of somewhere there is no room to turn round in. False if it is
+   * not to be done after all: nobody is asking the cat to turn away any
+   * more, or there is something behind it as well.
+   */
+  private backAway(dt: number): boolean {
+    const front = this.front;
+    const rear = this.rear;
+    const environment = this.environment;
+    const want = this.desiredVelocity;
+    const previousYaw = this.yaw;
+    const fx = Math.sin(this.yaw);
+    const fz = Math.cos(this.yaw);
+    if (Math.hypot(want.x, want.z) <= 0.03 || Math.abs(angleDelta(this.yaw, Math.atan2(want.x, want.z))) <= BACK_OFF_ANGLE) {
+      this.backing = 0;
+      return false;
+    }
+    const step = Math.min(BACK_SPEED * dt, this.backing);
+    const back = environment.slide(rear.point, BODY_RADIUS, va.set(-fx * step, 0, -fz * step), vb);
+    this.holdToFloor(rear, back);
+    const went = Math.hypot(back.x, back.z);
+    if (went < step * 0.2) {
+      this.backing = 0;
+      return false;
+    }
+    rear.point.x += back.x;
+    rear.point.z += back.z;
+    this.backing -= went;
+    // Still no room to turn when it has gone the distance (a shelf too narrow to turn round on)? Then it
+    // is not kept waiting as long before the next step back: a cat backs along a ledge without stopping to think.
+    if (this.backing <= 1e-6) {
+      this.pinned = BACK_OFF_AFTER * 0.6;
+      this.pinnedYaw = this.yaw;
+      this.pinnedSwing = 0;
+    }
+    rear.velocity.set(damp(rear.velocity.x, back.x / dt, 14, dt), 0, damp(rear.velocity.z, back.z / dt, 14, dt));
+
+    const length = this.length.value;
+    let dx = front.point.x - rear.point.x;
+    let dz = front.point.z - rear.point.z;
+    let distance = Math.hypot(dx, dz);
+    if (distance < 1e-6) {
+      dx = fx;
+      dz = fz;
+      distance = 1;
+    }
+    const tow = va.set(rear.point.x + (dx / distance) * length - front.point.x, 0, rear.point.z + (dz / distance) * length - front.point.z);
+    const towed = environment.slide(front.point, BODY_RADIUS, tow, vb);
+    front.point.x += towed.x;
+    front.point.z += towed.z;
+    front.velocity.set(damp(front.velocity.x, towed.x / dt, 30, dt), 0, damp(front.velocity.z, towed.z / dt, 30, dt));
+
+    dx = front.point.x - rear.point.x;
+    dz = front.point.z - rear.point.z;
+    distance = Math.hypot(dx, dz);
+    if (distance > 1e-6) this.yaw = Math.atan2(dx, dz);
+    // When it has backed far enough it sets off again from a standstill, and turns whichever way is shorter.
+    this.moveYaw = this.yaw;
+    this.speed = 0;
+    this.turnRate = damp(this.turnRate, angleDelta(previousYaw, this.yaw) / dt, 12, dt);
+    this.stretch = distance / this.restLength;
+    return true;
   }
 
   /**
@@ -767,6 +897,24 @@ export class CatLocomotion {
     foot.load = 0;
   }
 
+  /**
+   * The ground a paw would come down on at (x, z), left in `sample`, for a
+   * cat standing at the height `reference`; false if there is none.
+   *
+   * Somewhere higher than the cat stands only counts if there is room over
+   * it for the rest of the cat. The body goes where its paws take it, so a
+   * paw put up on the shelf under a coffee table would take the cat in under
+   * the table top after it, into a gap it does not fit and cannot get out
+   * of. A paw that finds no room up there goes down on the floor below.
+   */
+  private footing(x: number, z: number, reference: number): boolean {
+    const environment = this.environment;
+    if (!environment.sampleGround(x, z, reference + STEP_UP, reference - MAX_STEP_DOWN, sample)) return false;
+    if (sample.y <= reference + LEVEL) return true;
+    if (environment.headroom(x, sample.y + 0.01, z, HEADROOM) >= HEADROOM - 0.011) return true;
+    return environment.sampleGround(x, z, reference + LEVEL, reference - MAX_STEP_DOWN, sample);
+  }
+
   /** Moves a swinging paw along its arc. Returns true if it has nowhere to land. */
   private advanceSwing(foot: Foot, girdle: Girdle, home: THREE.Vector3, dt: number): boolean {
     foot.swing = Math.min(1, foot.swing + dt / foot.swingDuration);
@@ -782,7 +930,7 @@ export class CatLocomotion {
       foot.landing.x += (tx - foot.landing.x) * blend;
       foot.landing.z += (tz - foot.landing.z) * blend;
       const reference = girdle.point.y;
-      if (this.environment.sampleGround(foot.landing.x, foot.landing.z, reference + 0.17, reference - MAX_STEP_DOWN, sample)) {
+      if (this.footing(foot.landing.x, foot.landing.z, reference)) {
         foot.landing.y = sample.y;
         foot.landingNormal.copy(sample.normal);
         foot.landingValid = true;
