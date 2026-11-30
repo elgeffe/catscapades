@@ -2,14 +2,17 @@ import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { DIGITS, FINGERS, HAND_SHAPES, type HandShapeName } from "./hand";
 import { SIDES, type Side } from "./human-anatomy";
-import { HumanBody, type Handhold } from "./human-body";
+import { HumanBody, TAKE_TIME, type Handhold } from "./human-body";
 import { HumanModel } from "./human-model";
+import { Lift, type Liftable } from "./lift";
 
 /**
  * The person's hands: that there is skin on every finger and a bone under
  * it, that the shapes a hand is asked for by name are what they say they
  * are, and that a hand sent for something gets to it, with as much of the
- * rest of them following it down as that takes and no more.
+ * rest of them following it down as that takes and no more. And two hands
+ * sent for something that has to be had by its own sides, whichever way
+ * those are: a cat, which here is only a place to take hold of.
  */
 
 const STEP = 1 / 60;
@@ -319,6 +322,227 @@ describe("a hand sent for something", () => {
     expect(at.z).toBeGreaterThan(0.2);
     // A mug is carried upright.
     expect(new THREE.Vector3(0, 1, 0).applyQuaternion(turn).y).toBeGreaterThan(0.97);
+  });
+});
+
+/** Something with ribs to be taken by, that goes where the hands go once they have it, and does nothing about it. */
+class Liftee implements Liftable {
+  readonly ribs = new THREE.Vector3();
+  readonly chest = new THREE.Quaternion();
+  /** Where the hands last said they had got to with it, and how they were turned. */
+  readonly at = new THREE.Vector3();
+  readonly hands = new THREE.Quaternion();
+  taken = 0;
+  carried = 0;
+  dropped = 0;
+  catHeld = false;
+  catStanding = false;
+  catStruggle = 0;
+
+  constructor(up: number, ahead: number, heading: number) {
+    this.ribs.set(0, up, ahead);
+    this.chest.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+  }
+
+  catRibs(out: THREE.Vector3, chest: THREE.Quaternion): number {
+    out.copy(this.ribs);
+    chest.copy(this.chest);
+    return RIBS;
+  }
+
+  takeCat(where: THREE.Vector3, hands: THREE.Quaternion): boolean {
+    this.taken += 1;
+    this.catHeld = true;
+    this.at.copy(where);
+    this.hands.copy(hands);
+    return true;
+  }
+
+  carryCat(where: THREE.Vector3, hands: THREE.Quaternion): void {
+    this.carried += 1;
+    this.at.copy(where);
+    this.hands.copy(hands);
+  }
+
+  dropCat(): void {
+    this.dropped += 1;
+    this.catHeld = false;
+  }
+}
+
+/** How far a cat's sides are from the middle of its ribs, metres. */
+const RIBS = 0.047;
+const DEGREES = Math.PI / 180;
+
+/** One step of somebody picking something up: what the hands are to do, the body doing it, and the thing told where that has got it. */
+function lifting(body: HumanBody, lift: Lift): boolean {
+  const more = lift.update(STEP);
+  body.update(STEP);
+  lift.follow();
+  return more;
+}
+
+/** Half of how far apart the middles of the two palms are, metres. */
+function apart(body: HumanBody): number {
+  return body.palm("L", palm).distanceTo(body.palm("R", tip)) / 2;
+}
+
+describe("two hands for something that has to be had by its sides", () => {
+  // On the floor, on a low table and on a desk; and facing away, a little round, side on either way, most of the way round and face to face.
+  const places: readonly (readonly [number, number])[] = [[0.19, 0.45], [0.78, 0.45], [0.93, 0.5]];
+  const headings = [0, 30, 60, 90, -90, 120, 150, 180];
+
+  it("close on its ribs whichever way it stands: from behind it if it is square to them, and down onto it from above if it is across them", () => {
+    for (const [up, ahead] of places) {
+      for (const heading of headings) {
+        const which = `${heading}° at ${up}`;
+        const body = stand();
+        const cat = new Liftee(up, ahead, heading * DEGREES);
+        const lift = new Lift(body, cat);
+        expect(lift.short(), which).toBeLessThan(0.02);
+        lift.begin();
+        let took = 0;
+        while (lift.phase === "reach" && took < 2) {
+          lifting(body, lift);
+          took += STEP;
+        }
+        expect(took, which).toBeCloseTo(TAKE_TIME, 1);
+        expect(cat.taken, which).toBe(1);
+        // The middle of the space between their palms is on the middle of its ribs, and its sides are the way their palms are.
+        expect(cat.at.distanceTo(cat.ribs), which).toBeLessThan(0.03);
+        const sides = new THREE.Vector3(1, 0, 0).applyQuaternion(cat.chest);
+        expect(Math.abs(sides.dot(facing.set(1, 0, 0).applyQuaternion(cat.hands))), which).toBeGreaterThan(0.95);
+        expect(apart(body), which).toBeGreaterThan(RIBS);
+        expect(apart(body), which).toBeLessThan(RIBS + 0.02);
+        // Square to them, a hand slides along each side of it, wrist behind. Across them, one hand has to go over the top of it to get to its far side, and both come down on it.
+        const across = Math.abs(Math.abs(heading) - 90) <= 30;
+        for (const side of SIDES) {
+          const over = body.rig.wrist[side].y - body.palm(side, palm).y;
+          if (across) expect(over, `${which} ${side}`).toBeGreaterThan(0.03);
+          else expect(over, `${which} ${side}`).toBeLessThan(0.015);
+        }
+      }
+    }
+  });
+
+  it("stay either side of it while it is brought round square to them: neither comes through it", () => {
+    for (const [up, ahead] of places) {
+      for (const heading of headings) {
+        const which = `${heading}° at ${up}`;
+        const body = stand();
+        const cat = new Liftee(up, ahead, heading * DEGREES);
+        const lift = new Lift(body, cat);
+        lift.begin();
+        while (lift.phase === "reach") lifting(body, lift);
+        const round = Math.abs(body.graspTurn);
+        let square = -1;
+        for (let t = 0; t < 1.5; t += STEP) {
+          lifting(body, lift);
+          // The middle of each hand is outside what it has hold of, give or take the thickness of a cat's coat.
+          expect(apart(body), `${which} after ${t.toFixed(2)}`).toBeGreaterThan(RIBS - 0.007);
+          expect(apart(body), `${which} after ${t.toFixed(2)}`).toBeLessThan(RIBS + 0.02);
+          if (square < 0 && Math.abs(body.graspTurn) < 1e-6) square = t;
+        }
+        // Round at a pace that does not wring it: a quarter turn takes most of a second.
+        expect(square, which).toBeGreaterThanOrEqual(0);
+        expect(square, which).toBeLessThan(0.1 + round / 2);
+        if (round > 1.5) expect(square, which).toBeGreaterThan(0.6);
+        // And it has been told where it is every step of the way.
+        expect(cat.carried, which).toBeGreaterThan(85);
+        expect(body.held(at, turn), which).toBeUndefined();
+        expect(cat.at.distanceTo(at), which).toBeLessThan(1e-6);
+      }
+    }
+  });
+
+  it("hold it up in front of their face to have a word with it, carry it lower and nearer, and put it down on the floor without dropping it", () => {
+    const body = stand();
+    const cat = new Liftee(0.93, 0.5, 90 * DEGREES);
+    const lift = new Lift(body, cat);
+    lift.begin();
+    while (lift.phase === "reach") lifting(body, lift);
+    lift.shown = true;
+    for (let t = 0; t < 1.5; t += STEP) lifting(body, lift);
+    expect(lift.has).toBe(true);
+    expect(body.gesture).toBe("hold");
+    // A hand's length below their eyes, and most of an arm's length out.
+    const eyes = body.eyes(new THREE.Vector3());
+    expect(eyes.y - cat.at.y).toBeGreaterThan(0.2);
+    expect(eyes.y - cat.at.y).toBeLessThan(0.45);
+    expect(cat.at.z).toBeGreaterThan(0.4);
+    expect(body.crouching).toBeLessThan(0.05);
+    lift.shown = false;
+    for (let t = 0; t < 1; t += STEP) lifting(body, lift);
+    expect(cat.at.y).toBeLessThan(1.1);
+    expect(cat.at.y).toBeGreaterThan(0.95);
+    expect(cat.at.z).toBeLessThan(0.36);
+    expect(cat.at.z).toBeGreaterThan(0.25);
+
+    lift.setDown(new THREE.Vector3(0, 0, 0.5));
+    expect(lift.phase).toBe("lower");
+    let took = 0;
+    let lowest = Infinity;
+    let fastest = 0;
+    const was = cat.at.clone();
+    while (took < 4) {
+      // Its hind paws find the floor when its ribs are a hand's length off it.
+      cat.catStanding = cat.at.y < 0.34;
+      const more = lifting(body, lift);
+      took += STEP;
+      if (!more) break;
+      lowest = Math.min(lowest, cat.at.y);
+      fastest = Math.max(fastest, cat.at.distanceTo(was) / STEP);
+      was.copy(cat.at);
+    }
+    // Lowered, not let fall: it is never going down faster than a hand can take it, and the hands open when it is down and not before.
+    expect(took).toBeGreaterThan(0.8);
+    expect(took).toBeLessThan(2);
+    expect(fastest).toBeLessThan(1.6);
+    expect(lowest).toBeLessThan(0.36);
+    expect(lowest).toBeGreaterThan(0.27);
+    expect(lift.put).toBe(true);
+    expect(cat.dropped).toBe(1);
+    expect(cat.catHeld).toBe(false);
+    expect(lift.active).toBe(false);
+    expect(body.grasp).toBeNull();
+    expect(body.gesture).toBe("swing");
+    // In front of their feet, where they were told to put it.
+    expect(Math.abs(cat.at.x)).toBeLessThan(0.06);
+    expect(Math.abs(cat.at.z - 0.5)).toBeLessThan(0.08);
+  });
+
+  it("close on nothing if it is not there to be had: out of reach, or gone by the time they get there", () => {
+    const body = stand();
+    const far = new Liftee(0.93, 1.5, 0);
+    const lift = new Lift(body, far);
+    expect(lift.short()).toBeGreaterThan(0.3);
+    lift.begin();
+    let more = true;
+    let took = 0;
+    while (more && took < 2) {
+      more = lifting(body, lift);
+      took += STEP;
+    }
+    expect(took).toBeCloseTo(TAKE_TIME, 1);
+    expect(far.taken).toBe(0);
+    expect(lift.active).toBe(false);
+    expect(lift.put).toBe(false);
+    expect(body.grasp).toBeNull();
+    expect(body.gesture).toBe("swing");
+
+    // One that walks on as the hands come out for it: they follow it as far as they reach, and then it has gone.
+    const walker = new Liftee(0.93, 0.5, 90 * DEGREES);
+    const second = new Lift(stand(), walker);
+    second.begin();
+    more = true;
+    took = 0;
+    while (more && took < 2) {
+      if (took > 0.4) walker.ribs.x += 0.9 * STEP;
+      more = second.update(STEP);
+      took += STEP;
+    }
+    expect(walker.taken).toBe(0);
+    expect(second.active).toBe(false);
   });
 });
 

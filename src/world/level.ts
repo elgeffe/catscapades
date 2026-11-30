@@ -94,6 +94,8 @@ export interface Level {
   /** The rugs, and how thick they are. */
   readonly rugs: readonly Rug[];
   readonly rugThickness: number;
+  /** Open floor to put a cat down on that has been lifted off something: well away from anything it should not be on. */
+  readonly setDowns: readonly THREE.Vector3[];
 }
 
 /** A rug: where the middle of it is, how far it reaches along its own x and z, and how it is turned. */
@@ -463,5 +465,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
     flyHaunt: new THREE.Vector3(-1.5, 1.25, -2.85),
     rugs: RUGS,
     rugThickness: RUG,
+    // The middle of the main room; by its own bowls; and the study rug.
+    setDowns: [new THREE.Vector3(0.6, 0, -0.6), new THREE.Vector3(1.5, 0, 2.4), new THREE.Vector3(3.9, 0, 1.8)],
   };
 }

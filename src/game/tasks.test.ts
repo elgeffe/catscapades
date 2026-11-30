@@ -65,7 +65,7 @@ function chase({ sim, tasks }: Day, times: number, seconds: number): void {
 describe("the to-do list", () => {
   it("starts with everything to do and the last task out of sight", async () => {
     const { tasks } = await day();
-    expect(tasks.tally).toEqual({ done: 0, total: 18 });
+    expect(tasks.tally).toEqual({ done: 0, total: 19 });
     expect(tasks.get("nap").hidden).toBe(true);
     expect(tasks.finished).toBe(false);
   });
@@ -179,10 +179,17 @@ describe("the to-do list", () => {
     sim.humanMoment("nip");
     expect(ticked).toContain("fuss");
     expect(ticked).toContain("nip");
+    // Being put down where they meant to put it is not getting away. Getting away is. (Played, with them there to do the picking up, in lift.test.ts.)
+    sim.humanMoment("lift");
+    sim.humanMoment("putdown");
+    expect(ticked).not.toContain("escape");
+    sim.humanMoment("lift");
+    sim.humanMoment("slip");
+    expect(ticked).toContain("escape");
 
     // Two to go, and the nap is on the list already; it cannot be had before it is.
     expect(tasks.get("nap").hidden).toBe(false);
-    expect(tasks.tally.total).toBe(19);
+    expect(tasks.tally.total).toBe(20);
     play(today, [-0.55, 0.05, -2.7, 30], "idle:0.3,sit:1.5,sit:4.5");
     expect(tasks.get("nap").done).toBe(true);
     expect(finished).toBe(true);
