@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { buildBody, type BodyMesh } from "../creature/body-builder";
+import { buildBody, mergeBodies, type BodyMesh, type CoatFunction } from "../creature/body-builder";
 import { CreatureSkeleton } from "../creature/creature-skeleton";
+import { buildBook } from "./book";
 import { buildHumanAnatomy, HumanRegion, SIDES, type HumanAnatomy, type Side } from "./human-anatomy";
 
 export type Expression = "neutral" | "cross" | "surprised" | "pleased" | "sleepy";
@@ -15,6 +16,13 @@ export interface HumanColours {
 
 export const DEFAULT_COLOURS: HumanColours = { skin: 0xd9a385, hair: 0x3b2a26, top: 0xd98f3a, trousers: 0x3c4b63, slippers: 0xb24a3c };
 
+/** How finely the body's skin is drawn, and the hands': the length of the side of a sample cell, metres. A finger is 16 mm thick. */
+const BODY_CELL = 0.0085;
+const HAND_CELL = 0.0025;
+/** A finger lies askew across the cells it is sampled in, and comes out ribbed unless its skin is put back where it belongs. */
+const HAND_SMOOTHING = 2;
+const HAND_SETTLE = 2;
+
 const smooth = (a: number, b: number, value: number): number => {
   const t = Math.min(1, Math.max(0, (value - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -27,6 +35,12 @@ export class HumanModel {
   readonly skeleton: CreatureSkeleton;
   readonly mesh: THREE.SkinnedMesh;
   readonly body: BodyMesh;
+  /** How many of the body's vertices are the hands': the last ones. */
+  readonly handVertices: number;
+  /** How long the hands took to grow, seconds. */
+  readonly handSeconds: number;
+  /** What they read: shown in their hands when they have it out. */
+  private readonly book: THREE.Mesh;
   private readonly brows: Record<Side, THREE.Mesh>;
   private readonly lids: Record<Side, THREE.Mesh>;
   private readonly mouth: THREE.Mesh;
@@ -39,7 +53,8 @@ export class HumanModel {
   private blink = 0;
   private blinkTimer = 2.4;
 
-  constructor(colours: HumanColours = DEFAULT_COLOURS) {
+  /** `hands` says how finely the hands are drawn, if not as finely as usual: for trying it out in the lab. */
+  constructor(colours: HumanColours = DEFAULT_COLOURS, hands: { readonly cell?: number; readonly smoothing?: number; readonly settle?: number } = {}) {
     this.anatomy = buildHumanAnatomy();
     const palette: Record<number, THREE.Color> = {
       [HumanRegion.SKIN]: new THREE.Color(colours.skin),
@@ -51,34 +66,42 @@ export class HumanModel {
     // Clothes lie over skin, hair over everything: where layers meet, the outer one wins.
     const layers = [HumanRegion.HAIR, HumanRegion.TOP, HumanRegion.TROUSERS, HumanRegion.SLIPPERS];
     const skin = palette[HumanRegion.SKIN] as THREE.Color;
-    this.body = buildBody({
-      parts: this.anatomy.parts,
-      boneCount: this.anatomy.boneCount,
-      regionCount: this.anatomy.regionCount,
-      cell: 0.0085,
-      smoothing: 2,
-      coat: (sample, out) => {
-        let left = 1;
-        let r = 0;
-        let g = 0;
-        let b = 0;
-        for (const region of layers) {
-          const cover = smooth(0.22, 0.36, sample.regions[region] as number) * left;
-          if (cover <= 0) continue;
-          const colour = palette[region] as THREE.Color;
-          r += colour.r * cover;
-          g += colour.g * cover;
-          b += colour.b * cover;
-          left -= cover;
-        }
-        // A flush on the cheeks and nose keeps the face from looking like putty.
-        const blush = sample.z > 0.07 && sample.y > 1.5 && sample.y < 1.59 ? 0.12 * smooth(0.035, 0.06, Math.abs(sample.x)) * smooth(1.5, 1.53, sample.y) : 0;
-        out.r = r + (skin.r + blush * 0.25) * left;
-        out.g = g + (skin.g - blush * 0.12) * left;
-        out.b = b + (skin.b - blush * 0.1) * left;
-        out.furScale = 0;
-      },
+    const coat: CoatFunction = (sample, out) => {
+      let left = 1;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (const region of layers) {
+        const cover = smooth(0.22, 0.36, sample.regions[region] as number) * left;
+        if (cover <= 0) continue;
+        const colour = palette[region] as THREE.Color;
+        r += colour.r * cover;
+        g += colour.g * cover;
+        b += colour.b * cover;
+        left -= cover;
+      }
+      // A flush on the cheeks and nose keeps the face from looking like putty.
+      const blush = sample.z > 0.07 && sample.y > 1.5 && sample.y < 1.59 ? 0.12 * smooth(0.035, 0.06, Math.abs(sample.x)) * smooth(1.5, 1.53, sample.y) : 0;
+      out.r = r + (skin.r + blush * 0.25) * left;
+      out.g = g + (skin.g - blush * 0.12) * left;
+      out.b = b + (skin.b - blush * 0.1) * left;
+      out.furScale = 0;
+    };
+    const { boneCount, regionCount } = this.anatomy;
+    const trunk = buildBody({ parts: this.anatomy.parts, boneCount, regionCount, cell: BODY_CELL, smoothing: 2, coat });
+    // The hands are grown by themselves, three times as finely, and come out of the ends of the sleeves.
+    const grown = buildBody({
+      parts: this.anatomy.handParts,
+      boneCount,
+      regionCount,
+      cell: hands.cell ?? HAND_CELL,
+      smoothing: hands.smoothing ?? HAND_SMOOTHING,
+      settle: hands.settle ?? HAND_SETTLE,
+      coat,
     });
+    this.body = mergeBodies(trunk, [grown]);
+    this.handVertices = grown.vertexCount;
+    this.handSeconds = (grown.timings.surface ?? 0) + (grown.timings.skin ?? 0);
 
     // The body is built for eight influences a vertex; four is plenty here, as long as they add up to one.
     const count = this.body.vertexCount;
@@ -106,6 +129,10 @@ export class HumanModel {
     this.mesh.frustumCulled = false;
     this.mesh.bind(this.skeleton.skeleton, new THREE.Matrix4());
     this.group.add(this.mesh);
+    this.book = buildBook();
+    this.book.visible = false;
+    this.book.userData.noAO = true;
+    this.group.add(this.book);
 
     // ---- face ------------------------------------------------------------------------
     const head = this.skeleton.bone("head");
@@ -161,6 +188,16 @@ export class HumanModel {
     this.expression = expression;
   }
 
+  /** Shows what they are reading where their hands have it, as much of it as is out, 0..1; or nothing, if none of it is. */
+  showBook(shown: number, position: THREE.Vector3, rotation: THREE.Quaternion): void {
+    const book = this.book;
+    book.visible = shown > 0.02;
+    if (!book.visible) return;
+    book.position.copy(position);
+    book.quaternion.copy(rotation);
+    book.scale.setScalar(shown);
+  }
+
   /** Moves the face towards its expression and blinks. */
   update(dt: number): void {
     this.blinkTimer -= dt;
@@ -207,6 +244,8 @@ export class HumanModel {
   dispose(): void {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
+    this.book.geometry.dispose();
+    (this.book.material as THREE.Material).dispose();
   }
 }
 

@@ -1,6 +1,7 @@
 import type { BindFunction, BodyPart, BoneWeight } from "../creature/body-builder";
 import { SkeletonBuilder, type CreatureDefinition } from "../creature/definition";
-import { Ellipsoid, Limb, Loft, spanBasis, type SdfShape, type V3 } from "../creature/sdf";
+import { Ellipsoid, Limb, Loft, type SdfShape, type V3 } from "../creature/sdf";
+import { buildHand, type HandMarks } from "./hand";
 
 /**
  * The person who lives in the flat, described the same way as the cat: a
@@ -27,11 +28,15 @@ export interface HumanLandmarks {
   readonly wrist: Readonly<Record<Side, V3>>;
   /** Middle of the palm. */
   readonly palm: Readonly<Record<Side, V3>>;
+  /** Each hand: its joints, and which way round it is. */
+  readonly hand: Readonly<Record<Side, HandMarks>>;
   readonly head: V3;
   readonly eye: Readonly<Record<Side, V3>>;
   readonly mouth: V3;
   readonly crown: V3;
   readonly thigh: number;
+  /** How far the front of the thigh is from the middle of it, at the hip and at the knee: where a hand laid on it lies. */
+  readonly thighFront: readonly [number, number];
   readonly shin: number;
   readonly upperArm: number;
   readonly forearm: number;
@@ -40,8 +45,19 @@ export interface HumanLandmarks {
 }
 
 export interface HumanAnatomy extends CreatureDefinition {
+  /**
+   * The flesh of the hands, which is no part of `parts`: a finger is thinner
+   * than the body's skin is drawn, so the hands are grown by themselves, far
+   * more finely, and joined on at the cuffs.
+   */
+  readonly handParts: readonly BodyPart[];
   readonly landmarks: HumanLandmarks;
 }
+
+/** How far the front of a thigh is from the middle of it, at the hip and at the knee, metres. */
+const THIGH_FRONT = [0.09, 0.064] as const;
+/** How far short of the wrist the sleeve of the jumper stops, to where its rounded end begins: metres. */
+const CUFF = 0.028;
 
 const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scale = (a: V3, s: number): V3 => [a[0] * s, a[1] * s, a[2] * s];
@@ -69,7 +85,6 @@ export function buildHumanAnatomy(): HumanAnatomy {
   const shoulderL: V3 = [0.188, 1.365, 0];
   const elbowL = add(shoulderL, scale(armDirection, UPPER_ARM));
   const wristL = add(elbowL, scale(armDirection, FOREARM));
-  const palmL = add(wristL, scale(armDirection, 0.062));
   const hipL: V3 = [0.095, 0.875, 0];
   const kneeL: V3 = [0.1, 0.475, 0.006];
   const ankleL: V3 = [0.1, 0.078, 0];
@@ -78,7 +93,6 @@ export function buildHumanAnatomy(): HumanAnatomy {
   const shoulder = side(shoulderL);
   const elbow = side(elbowL);
   const wrist = side(wristL);
-  const palm = side(palmL);
   const hip = side(hipL);
   const knee = side(kneeL);
   const ankle = side(ankleL);
@@ -90,6 +104,24 @@ export function buildHumanAnatomy(): HumanAnatomy {
     sk.bone(`shin.${s}`, `thigh.${s}`, knee[s]);
     sk.bone(`foot.${s}`, `shin.${s}`, ankle[s]);
   }
+  // A hand hangs with its fingers down the line of the arm, its palm to the thigh and its thumb to the front.
+  const handParts: BodyPart[] = [];
+  const hand = {} as Record<Side, HandMarks>;
+  for (const s of SIDES) {
+    const sign = s === "L" ? 1 : -1;
+    const built = buildHand(sk, {
+      suffix: s,
+      bone: `hand.${s}`,
+      wrist: wrist[s],
+      along: [sign * armDirection[0], armDirection[1], 0],
+      facing: [sign * armDirection[1], -armDirection[0], 0],
+      thumbward: [0, 0, 1],
+      region: HumanRegion.SKIN,
+    });
+    handParts.push(...built.parts);
+    hand[s] = built.marks;
+  }
+  const palm: Record<Side, V3> = { L: hand.L.palm, R: hand.R.palm };
 
   const parts: BodyPart[] = [];
   const part = (
@@ -179,16 +211,10 @@ export function buildHumanAnatomy(): HumanAnatomy {
       k: 0.02,
     });
     part(`upperArm.${s}`, new Limb(shoulder[s], elbow[s], 0.054, 0.047, [0, 0, 1]), { bind: `upperArm.${s}`, region: TOP, k: 0.016 });
-    part(`forearm.${s}`, new Limb(elbow[s], wrist[s], 0.047, 0.04, [0, 0, 1]), { bind: `forearm.${s}`, region: TOP, k: 0.012 });
-    // A mitten of a hand: long axis down the arm, flat towards the body.
-    const along: V3 = [sign * armDirection[0], armDirection[1], 0];
-    part(`hand.${s}`, new Ellipsoid(palm[s], [0.041, 0.021, 0.058], spanBasis(wrist[s], add(wrist[s], along), [0, 0, 1])), {
-      bind: `hand.${s}`,
-      region: SKIN,
-      k: 0.012,
-      falloff: 0.02,
-    });
-    part(`thigh.${s}`, new Limb(hip[s], knee[s], [0.084, 0.09], [0.06, 0.064]), { bind: `thigh.${s}`, region: TROUSERS, k: 0.02 });
+    // The sleeve stops short of the wrist, and the hand comes out of the end of it.
+    const cuff = add(wrist[s], scale(hand[s].along, -CUFF));
+    part(`forearm.${s}`, new Limb(elbow[s], cuff, 0.047, 0.038, [0, 0, 1]), { bind: `forearm.${s}`, region: TOP, k: 0.012 });
+    part(`thigh.${s}`, new Limb(hip[s], knee[s], [0.084, THIGH_FRONT[0]], [0.06, THIGH_FRONT[1]]), { bind: `thigh.${s}`, region: TROUSERS, k: 0.02 });
     part(`shin.${s}`, new Limb(knee[s], add(ankle[s], [0, 0.012, 0]), [0.057, 0.062], [0.042, 0.045]), { bind: `shin.${s}`, region: TROUSERS, k: 0.014 });
     part(`foot.${s}`, new Ellipsoid([sign * 0.1, 0.038, 0.052], [0.05, 0.038, 0.12]), { bind: `foot.${s}`, region: SLIPPERS, k: 0.012, falloff: 0.02 });
   }
@@ -198,6 +224,7 @@ export function buildHumanAnatomy(): HumanAnatomy {
     muscles: [],
     softMasses: [],
     parts,
+    handParts,
     boneCount: sk.bones.length,
     regionCount: HUMAN_REGION_COUNT,
     landmarks: {
@@ -209,11 +236,13 @@ export function buildHumanAnatomy(): HumanAnatomy {
       elbow,
       wrist,
       palm,
+      hand,
       head: HEAD,
       eye: side([0.035, 1.588, 0.108]),
       mouth: [0, 1.525, 0.1145],
       crown: [0, 1.76, -0.03],
       thigh: distance(hipL, kneeL),
+      thighFront: THIGH_FRONT,
       shin: distance(kneeL, ankleL),
       upperArm: UPPER_ARM,
       forearm: FOREARM,

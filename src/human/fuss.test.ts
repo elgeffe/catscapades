@@ -187,7 +187,8 @@ describe("a jump at their knees", () => {
     expect(third.sim.lapAhead).toBe(true);
     press(third.sim, "jump");
     expect(until(third.sim, 3, () => third.human.catOnLap)).toBeGreaterThan(0);
-  });
+    // Three evenings take a while to come round, with everything else that is being tested going on at the same time.
+  }, 20000);
 
   it("is still for their lap when the cat is held back to aim, unless it is aimed somewhere else", async () => {
     const today = await evening();

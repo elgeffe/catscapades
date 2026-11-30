@@ -5,11 +5,40 @@ import type { Level } from "../world/level";
 /**
  * How the human finds their way about: a handful of named spots joined by
  * straight lines that are known to be clear, plus straight dashes from the
- * network to wherever they actually need to stand.
+ * network to wherever they actually need to stand. Where that is, for a
+ * hand to get to something, is found here too: somewhere they can walk to,
+ * with nothing between it and the thing, and room in front of it for what
+ * they are carrying.
  */
 
-const HEIGHTS = [0.36, 0.95, 1.5];
+/** The heights at which the way has to be clear, metres: shin, the top of a table, waist and chest. */
+const HEIGHTS = [0.36, 0.65, 0.95, 1.5];
 const RADIUS = 0.2;
+/**
+ * Finding where to stand to get a hand to something. How far apart the
+ * rings round it are that are tried, metres, and how many spots on each;
+ * how far above the thing the hand comes at it, and how wide the way there
+ * has to be clear, metres; and how far from a spot on their rounds a place
+ * to stand is still looked for, metres.
+ */
+const RING = 0.11;
+const SPOKES = 16;
+const HAND_OVER = 0.12;
+const HAND_ROOM = 0.04;
+const OFF_ROUNDS = 2.6;
+/** How many metres they will walk to stand a metre nearer to it. */
+const REACH_WORTH = 6;
+/**
+ * What they carry is carried in front of them: how far in front, how high
+ * off the floor the middle of it is, and how much room it wants, as half
+ * its width and half its height less that, metres. Nowhere is a place to
+ * stand that would have it in the furniture: and the room is looked for
+ * over more than the height of a thing, because the gap between two shelves
+ * is not room.
+ */
+const CARRY_AHEAD = 0.3;
+const CARRY_HEIGHT = 1.15;
+const CARRY_ROOM = [0.08, 0.1] as const;
 const from = new THREE.Vector3();
 const to = new THREE.Vector3();
 
@@ -118,6 +147,84 @@ export class Nav {
     this.chain(this.nearest(x, z), this.index(node), out);
     out.push(final.clone());
     this.trim(x, z, out);
+  }
+
+  /**
+   * A way from (x, z) to the best spot to stand with a hand to `target`: one
+   * that can be walked to, and with nothing solid between it and the thing
+   * at the height the thing is at, because there is no reaching through a
+   * wall or the back of a chair; and with room in front of them for what
+   * they carry. Spots are tried in rings round the thing
+   * from `near` out to `far`. Nearer is better, but not at any price: a spot
+   * a step away that is a longer reach is taken before one right up against
+   * it that is a walk round the furniture. Returns how far from the thing
+   * they will be standing, or Infinity, with no way, if there is nowhere.
+   */
+  approach(x: number, z: number, target: THREE.Vector3, near: number, far: number, out: THREE.Vector3[]): number {
+    out.length = 0;
+    const height = Math.max(0.15, target.y + HAND_OVER);
+    const reachable = (sx: number, sz: number): boolean => {
+      from.set(sx, height, sz);
+      to.set(target.x, height, target.z);
+      if (this.physics.sweepBall(from, to, HAND_ROOM, "solid") < 0.999) return false;
+      // And is there room in front of them there for what they are carrying, or will be? Stood too near a bookcase, it would be in it.
+      const away = Math.hypot(target.x - sx, target.z - sz);
+      if (away < 1e-4) return true;
+      from.y = to.y = CARRY_HEIGHT;
+      to.set(sx + ((target.x - sx) / away) * CARRY_AHEAD, CARRY_HEIGHT, sz + ((target.z - sz) / away) * CARRY_AHEAD);
+      return this.physics.sweepPost(from, to, CARRY_ROOM[0], CARRY_ROOM[1]) >= 0.999;
+    };
+    // Near enough where they are, if the hand can get to it from here.
+    const direct = Math.hypot(target.x - x, target.z - z);
+    if (direct <= near + 0.06 && reachable(x, z)) return direct;
+    const start = this.nearest(x, z);
+    const first = this.points[start] as THREE.Vector3;
+    const toFirst = Math.hypot(first.x - x, first.z - z);
+    let best = Infinity;
+    let off = Infinity;
+    let via = -1;
+    let bx = 0;
+    let bz = 0;
+    for (let radius = near; radius <= far + 1e-6; radius += RING) {
+      // What standing this much further off than they would like costs, as so much walking.
+      const further = (radius - near) * REACH_WORTH;
+      if (further >= best) break;
+      for (let spoke = 0; spoke < SPOKES; spoke += 1) {
+        const angle = (spoke / SPOKES) * Math.PI * 2;
+        const sx = target.x + Math.sin(angle) * radius;
+        const sz = target.z + Math.cos(angle) * radius;
+        const straight = Math.hypot(sx - x, sz - z);
+        let cost = Infinity;
+        let node = -1;
+        if (straight + further < best && this.clear(x, z, sx, sz) >= 0.999) cost = straight + further;
+        else {
+          // Not straight from here: then by way of their rounds, from whichever spot on them it is a clear dash from.
+          for (let index = 0; index < this.points.length; index += 1) {
+            const point = this.points[index] as THREE.Vector3;
+            const dash = Math.hypot(point.x - sx, point.z - sz);
+            if (dash > OFF_ROUNDS) continue;
+            const walk = toFirst + (this.distance[start] as number[])[index]! + dash + further;
+            if (walk >= cost || walk >= best) continue;
+            if (this.clear(point.x, point.z, sx, sz) < 0.999) continue;
+            cost = walk;
+            node = index;
+          }
+        }
+        if (cost >= best || !reachable(sx, sz)) continue;
+        best = cost;
+        off = radius;
+        via = node;
+        bx = sx;
+        bz = sz;
+      }
+    }
+    if (best === Infinity) return Infinity;
+    if (via >= 0) {
+      this.chain(start, via, out);
+      out.push(new THREE.Vector3(bx, 0, bz));
+      this.trim(x, z, out);
+    } else if (Math.hypot(bx - x, bz - z) > 0.05) out.push(new THREE.Vector3(bx, 0, bz));
+    return off;
   }
 
   /**

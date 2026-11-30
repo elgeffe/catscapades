@@ -68,13 +68,24 @@ export interface DynamicOptions {
   readonly asleep?: boolean;
 }
 
+/**
+ * One solid piece of something. `offset` is where its middle is from the
+ * origin of the thing. `share` is how much of the thing's weight is in it,
+ * against 1 for a piece that does not say: the handle of a mug weighs a
+ * good deal less than the mug.
+ */
+interface Piece {
+  readonly offset?: readonly [number, number, number];
+  readonly share?: number;
+}
+
 export type ShapeSpec =
-  | { readonly type: "box"; readonly half: readonly [number, number, number]; readonly offset?: readonly [number, number, number] }
-  | { readonly type: "cylinder"; readonly halfHeight: number; readonly radius: number; readonly offset?: readonly [number, number, number] }
-  | { readonly type: "ball"; readonly radius: number; readonly offset?: readonly [number, number, number] }
-  | { readonly type: "capsule"; readonly halfHeight: number; readonly radius: number; readonly offset?: readonly [number, number, number] }
+  | ({ readonly type: "box"; readonly half: readonly [number, number, number] } & Piece)
+  | ({ readonly type: "cylinder"; readonly halfHeight: number; readonly radius: number } & Piece)
+  | ({ readonly type: "ball"; readonly radius: number } & Piece)
+  | ({ readonly type: "capsule"; readonly halfHeight: number; readonly radius: number } & Piece)
   /** The smallest solid with no dents in it that holds all of these points: for anything with a sloping side. */
-  | { readonly type: "hull"; readonly points: readonly (readonly [number, number, number])[]; readonly offset?: readonly [number, number, number] };
+  | ({ readonly type: "hull"; readonly points: readonly (readonly [number, number, number])[] } & Piece);
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -164,10 +175,11 @@ export class Physics {
       .setCcdEnabled(options.ccd ?? false);
     if (options.rotation) bodyDesc.setRotation(options.rotation);
     const body = this.world.createRigidBody(bodyDesc);
-    const each = options.mass / shapes.length;
+    let shares = 0;
+    for (const spec of shapes) shares += spec.share ?? 1;
     for (const spec of shapes) {
       const desc = this.shape(spec)
-        .setMass(each)
+        .setMass((options.mass * (spec.share ?? 1)) / shares)
         .setFriction(options.friction ?? 0.6)
         .setRestitution(options.restitution ?? 0.15)
         .setCollisionGroups(GROUPS[options.layer ?? "prop"]);
@@ -317,6 +329,26 @@ export class Physics {
     // normal2 is the ball's own outward normal at the contact; the surface faces the other way.
     normalOut?.set(-hit.normal2.x, -hit.normal2.y, -hit.normal2.z);
     return Math.min(1, Math.max(0, hit.time_of_impact / length));
+  }
+
+  /**
+   * How far an upright post with rounded ends gets from `from` towards `to`
+   * before it touches the house or its furniture, as a fraction of the way:
+   * none of it, if it is in something where it starts. `radius` is half how
+   * thick it is, and `half` how far the middle of each
+   * rounded end is from the middle of it: for finding how much room there is
+   * for something that is taller than it is wide, or that has to go up as
+   * well as along.
+   */
+  sweepPost(from: THREE.Vector3, to: THREE.Vector3, radius: number, half: number): number {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const length = Math.hypot(dx, dy, dz);
+    if (length < 1e-7) return 1;
+    const post = new RAPIER.Capsule(half, radius);
+    const hit = this.world.castShape(from, IDENTITY, { x: dx / length, y: dy / length, z: dz / length }, post, 0, length, true, undefined, GROUPS.querySolid);
+    return hit ? Math.min(1, Math.max(0, hit.time_of_impact / length)) : 1;
   }
 
   private readonly balls = new Map<number, RAPIER.Ball>();

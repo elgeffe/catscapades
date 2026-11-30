@@ -94,6 +94,8 @@ export interface BodyBuildOptions {
   /** Sample cell size in metres: the body's tessellation density. */
   readonly cell: number;
   readonly smoothing?: number;
+  /** How many times each vertex is put back on the surface afterwards: see `SurfaceNetsOptions.settle`. */
+  readonly settle?: number;
   /**
    * How far bone weights spread across fully loose skin, in metres. 0 leaves
    * every border as hard as the parts made it.
@@ -124,7 +126,7 @@ export function buildBody(options: BodyBuildOptions): BodyMesh {
   let stamp = now();
 
   const ops: SdfOp[] = parts.filter((part) => !part.ghost).map((part) => ({ shape: part.shape, subtract: part.subtract ?? false, k: part.k }));
-  const surface = extractSurface(ops, { cell: options.cell, smoothing: options.smoothing ?? 0 });
+  const surface = extractSurface(ops, { cell: options.cell, smoothing: options.smoothing ?? 0, settle: options.settle ?? 0 });
   timings.surface = (now() - stamp) / 1000;
   stamp = now();
 

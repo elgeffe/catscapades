@@ -69,13 +69,23 @@ npm run dev        # then open the address Vite prints
   is some time before it is offered again.
 - **A flat full of things that are not nailed down.** Four rooms and about 75
   loose objects with real physics: mugs smash, plants tip, the fish is there
-  for the taking. The rugs are lying on the floor too: paws, yarn and
-  whatever is knocked off the coffee table end up on top of them.
+  for the taking. A mug that only falls over rolls round onto its handle and
+  stops. The rugs are lying on the floor too: paws, yarn and whatever is
+  knocked off the coffee table end up on top of them.
 - **A person with a routine.** They work, make coffee, read, doze off, come
   running at a crash, put things back, shoo cats off worktops, fill the bowl
   when asked loudly enough, play with the cat, make a fuss of it, tell it
   not to, and occasionally fall over it. They smile when they are pleased with it, frown
   when they are not, and their mouth moves when they have something to say.
+- **Hands that hold things.** Each of their hands has a palm, four fingers
+  and a thumb, and what they pick up is held: a mug with a hand round it, a
+  sock or the remote from above, a cushion or a plant pot between two. They
+  walk to where a hand can get to the thing, and the rest of them follows
+  the hand: a bow over a table, a squat for the floor, up on their toes for
+  the top of the bookcase, whichever is least trouble and keeps their face
+  out of the shelves. What lives on a shelf is brought up in front of it and
+  put in over the edge. The same fingers type, hold a paperback open, pinch
+  the pointer, wag at the cat and are shaken after a bite.
 - **A to-do list.** Nineteen small ambitions, from "Knock the mug off the
   desk" to "Be told not to. Do it anyway.", ending in a nap.
 
@@ -219,6 +229,64 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
     working least), and to the fur, which is laid flat under the palm and
     stays down for a moment in its wake.
 
+## How the person takes hold of things
+
+The person grows out of the same machinery as the cat, drawn far more
+simply: no muscles and no fur. Their hands are where the trouble was taken.
+
+1. **A hand** (`src/human/hand.ts`). A palm, and three joints to each finger
+   and to the thumb, with flesh on them as masses like the cat's. It is
+   modelled open, fingers fanned out and thumb held away to the side, so
+   that they grow as separate surfaces; the rig closes it up again. A finger
+   is 16 mm thick, so the hands are skinned at a grain of 2.5 mm against
+   the body's 8.5 and meet it inside the cuff of the jumper, and every
+   vertex is then put back on the surface it was sampled from
+   (`src/creature/surface-nets.ts`): a finger lying askew to the sample
+   grid comes out ribbed otherwise.
+2. **Its shapes** (`src/human/hand.ts`, `src/human/human-rig.ts`). A shape
+   is a few numbers: how far each finger is bent at the knuckle and curled
+   beyond it, how far the fingers are spread, and where the thumb has got
+   to. Fourteen of them have names (a fist, one finger out, the one that
+   lies on a keyboard), and anything part of the way from one to another is
+   a shape as well. The rig is told which way a palm is to face and turns
+   the hand there with the forearm and the wrist, each as far as it goes.
+3. **Which way to take a thing** (`src/human/human.ts`). Nothing in the
+   prop catalogue says how a thing is held. It follows from its shape: what
+   lies flat and is no wider than a hand is taken from above; what a hand
+   goes round is taken round the side, thumb uppermost, a lamp by its stem;
+   anything bigger goes between two flat hands. How far the fingers close
+   is the size of the thing.
+4. **Where to stand** (`src/human/nav.ts`). Rings of spots round the thing
+   are tried for one they can walk to, with nothing between it and the
+   thing at the height a hand comes at it, and with room in front of it for
+   what they are carrying. A spot nearer the thing is worth only so much
+   more walking.
+5. **Getting the hand there** (`src/human/human-body.ts`). The wrists are
+   aimed first, and then the body is held whichever way gets them there
+   with the least trouble: bowed from the hips, down on the heels, leant in
+   from the ankles or up on the toes, or some of each, with being short of
+   the thing costing more than any of them. What is in front of them is
+   measured every frame they are reaching: how far ahead the house and the
+   furniture begin, at nine heights from the shin to above the head. A
+   posture that would put hips, chest or head into any of it costs more
+   again than being short does, which is why they stand off a bookcase on
+   tiptoe and do not lean into it.
+6. **Putting it where it goes** (`src/human/human.ts`). If something the
+   size of the thing can be swept straight from the hand to its place, the
+   hand takes it there. If a shelf or the edge of one is in the way, it is
+   taken up in front of that until it is level with its place, and then in
+   over the edge for as far as the arm has reach. There the hand lets go,
+   and the thing goes the rest of the way by itself. For most things that
+   is less than five centimetres. For the succulent on the shelf over the
+   desk it is fourteen, and for the vase that lives on top of the bookcase
+   about thirty, up past the edge and over, which looks like the toss it
+   is.
+7. **In the hand** (`src/human/human.ts`). A thing goes with the hand from
+   the moment it is taken, from exactly where it stood. What is left
+   between that and the way it is carried is let out over the next moments
+   in the hand's own frame, so it neither jumps into the hand nor is left
+   behind by it.
+
 ## Where things are
 
 | Path | What it is |
@@ -233,9 +301,9 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 | `src/game/script.ts` | Scripted input for tests and screenshots |
 | `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth |
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
-| `src/human/` | The person: generated body, rig, way-finding and the brain; `fuss.ts` is the hand that strokes the cat |
+| `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat |
 | `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
-| `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing |
+| `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
 | `src/audio/audio.ts` | Every sound, synthesised |
 | `src/ui/` | The heads-up display, in plain DOM and CSS |
 | `src/lab/lab.ts`, `lab.html` | The creature lab: the cat or the human alone on a contact sheet |
@@ -280,6 +348,15 @@ npm run shot -- "index.html?shot=1&hud=play&list=0&skip=104&at=-3.08,0.56,-1.2,1
 
 # The person's face, pleased and saying something, as eight successive moments
 npm run shot -- "lab.html?scene=human&views=hface&expr=pleased&talk=1&t=0.3&strip=8&interval=0.06" talk.png
+# One of their hands made into a fist, seen from in front of them and from the palm's side
+npm run shot -- "lab.html?scene=human&shape=fist&views=handFront,handInside&mat=clay" fist.png
+# Stood in front of a box with a mug on it: going for it, taking it, standing up with it and putting it back
+npm run shot -- "lab.html?scene=human&speed=0&views=hquarter&box=-0.3,0,0.32,0.3,0.4,0.9&gesture=reach&reach=0,0.447,0.5&grasp=around&girth=0.041&depth=0.047&thing=1&take=0.9&put=2&t=0.3&strip=8&interval=0.3" reach.png
+
+# The mug on the coffee table pushed for six seconds: the cat getting down, and the hand that has come for the mug
+npm run shot -- "index.html?shot=1&list=0&skip=103&at=-2.05,0.41,-1.72,180&drive=idle:0.5,push:6,idle:2.46&t=0&cam=-2.42,1.3,-3.32&look=-2.12,0.5,-1.85&fov=50" taken.png
+# The vase from the top of the bookcase left on the rug (put= moves a thing before the day starts), and on its way back up
+npm run shot -- "index.html?shot=1&list=0&skip=104&at=5.5,0,-3,0&put=vase:0.9,0.14,-2.3,0&drive=idle:39.3&t=0&cam=-0.3,1.55,-3.0&look=1.7,1.45,-3.12&fov=36" vase.png
 ```
 
 The parameters are listed at the top of `src/main.ts` and `src/lab/lab.ts`,
@@ -332,7 +409,25 @@ treading and comes down off the boil slowly, a bite ends it with the hand
 snatched away and nothing offered for twenty seconds, somebody asleep is
 woken by a cat arriving and not by one that was there already, a cat is
 asked to get down before they get up and thrown off when something smashes,
-and a scripted cat gets through every item on the to-do list.
+a hand shuts into a fist with every fingertip in at the palm, points with
+one finger and never bends one back through itself, the left hand is the
+right one the other way round, a hand sent to the floor takes them down
+onto their heels with the other hand on a knee, one sent to a table bows
+them, to the back of a desk leans them in over it and overhead puts them
+up on their toes, with a bookcase in front of them it comes up short of
+the top sooner than their face goes into the shelves, somewhere to stand is
+found in front of a desk and never under it, round the far side of the bed
+and on the same side of a wall as the thing, and nowhere at all for the
+middle of the bed, a remote, a mug and a plate left on the study floor are
+taken from above, round the side and between two hands, do not leave the
+hand that has them on the way and are put back where they live to within a
+centimetre, a lamp is carried by its stem, a trophy goes up in front of
+its shelf and in over the edge with the person clear of the bookcase, the
+vase goes back on top of it from tiptoe, up past the edge and over, a mug
+on its side stops on its handle and a glass stops in the end without one,
+a book is in both hands while they read, on the sofa and at the bookcase,
+and not while they doze or walk, and a scripted cat gets through every item
+on the to-do list.
 
 ## Known limitations
 
@@ -356,10 +451,21 @@ and a scripted cat gets through every item on the to-do list.
   business: nobody minds what happens to the yarn.
 - Only the sofa leaves the person a lap. They stroke with one hand, whichever
   can reach more of the cat, and only down its back: not under its chin,
-  along its cheeks or, wisely, on its belly. Their hands have no fingers to
-  speak of. The coat going flat under the palm is slight: it shows close to,
-  and not from where the camera usually is. A bite always finds the hand if
-  there is one on the cat or coming down to it.
+  along its cheeks or, wisely, on its belly. The coat going flat under the
+  palm is slight: it shows close to, and not from where the camera usually
+  is. A bite always finds the hand if there is one on the cat or coming down
+  to it.
+- The person's fingers close to the size of a thing, not onto its surface:
+  they are near enough on a mug and can stand a little off or a little into
+  something of an odd shape. Only hips, chest and head are kept out of the
+  furniture, and only what is in front of them: a hand and forearm go
+  through the edge of a shelf to put something on it, knees are not kept
+  out of a low table by a squat, and a thing carried round while they turn
+  can pass through what is beside them. Picking up does not go round an
+  edge the way putting down does. A thing held up over their head tips
+  over with the hand, the vase by a good thirty degrees. What an arm cannot
+  reach is let go of and goes the last of the way by itself, which for the
+  vase on top of the bookcase is thirty centimetres of plain cheating.
 - The person's mouth opens and shuts for as long as a line takes to say. It
   does not shape the words.
 - One flat, one person, one day.

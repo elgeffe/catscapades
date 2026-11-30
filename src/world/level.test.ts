@@ -99,8 +99,8 @@ describe("the flat", () => {
       expect(p, a).toBeDefined();
       expect(q, b).toBeDefined();
       if (!p || !q) continue;
-      // A person-sized ball at knee and chest height.
-      for (const height of [0.45, 1.0, 1.5]) {
+      // A person-sized ball at the height of a knee, a table top, a waist and a chest.
+      for (const height of [0.45, 0.65, 1.0, 1.5]) {
         from.set(p[0], height, p[1]);
         to.set(q[0], height, q[1]);
         expect(physics.sweepBall(from, to, 0.24, "solid"), `${a} -> ${b} at ${height}`).toBe(1);

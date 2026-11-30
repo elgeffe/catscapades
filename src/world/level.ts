@@ -408,6 +408,8 @@ export function buildLevel(physics: Physics, visual = true): Level {
     nav: {
       nodes: {
         study: [3.75, 2.65],
+        // Round the far side of the desk chair, for what lives at that end of the desk and on the shelf over it.
+        studyEast: [5.0, 2.65],
         studyDoor: [2.95, 1.95],
         hall: [1.75, 1.95],
         kitchenEast: [1.4, 3.0],
@@ -421,9 +423,12 @@ export function buildLevel(physics: Physics, visual = true): Level {
         bedroomDoorWest: [1.8, -1.8],
         bedroomDoor: [2.95, -1.8],
         bedroom: [3.4, -1.0],
+        // The foot of the bed, for the way down the far side of it to the table there.
+        bedroomSouth: [3.55, -3.0],
       },
       edges: [
         ["study", "studyDoor"],
+        ["study", "studyEast"],
         ["studyDoor", "hall"],
         ["hall", "kitchenEast"],
         ["kitchenEast", "kitchen"],
@@ -438,6 +443,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
         ["centre", "bedroomDoorWest"],
         ["bedroomDoorWest", "bedroomDoor"],
         ["bedroomDoor", "bedroom"],
+        ["bedroom", "bedroomSouth"],
       ],
     },
     lamps,

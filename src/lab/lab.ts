@@ -10,7 +10,9 @@ import { CatRig } from "../cat/rig";
 import { clamp01 } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
 import { Script } from "../game/script";
-import { HumanBody, type Gesture } from "../human/human-body";
+import type { HandShapeName } from "../human/hand";
+import type { Side } from "../human/human-anatomy";
+import { HumanBody, type Gesture, type Handhold } from "../human/human-body";
 import { HumanModel, type Expression } from "../human/human-model";
 
 /**
@@ -34,6 +36,10 @@ import { HumanModel, type Expression } from "../human/human-model";
  *   lab.html?scene=human&views=hquarter&speed=1.15&t=1&strip=8&interval=0.1
  *   lab.html?scene=human&views=hfront,hside,hface&gesture=hips&expr=cross
  *   lab.html?scene=human&views=hface&expr=pleased&talk=1&t=0.3&strip=8&interval=0.06   saying something
+ *   lab.html?scene=human&gesture=warn&views=handFront,handSide,handBack,handTop&hand=R   one of their hands, wherever it has got to
+ *   lab.html?scene=human&shape=fist&views=handFront,handInside&mat=clay                  a hand in one of the shapes it has a name for
+ *   lab.html?scene=human&speed=0&views=hquarter&box=-0.3,0,0.32,0.3,0.4,0.9&gesture=reach&reach=0,0.447,0.5&grasp=around&girth=0.041&depth=0.047&thing=1&take=0.9&put=2&t=0.3&strip=8&interval=0.3
+ *       stood still in front of a box, going for a thing of that size on top of it, taking it `around`, `over` or in `both` hands, and putting it back
  *
  * `strip=N` renders N successive moments instead of N views.
  */
@@ -137,13 +143,17 @@ for (const box of params.getAll("box")) {
 }
 
 // ---- human ---------------------------------------------------------------------
-const humanModel = sceneName === "human" ? new HumanModel() : null;
+const humanModel =
+  sceneName === "human"
+    ? new HumanModel(undefined, { cell: params.has("handcell") ? number("handcell", 0.0025) : undefined, smoothing: params.has("handsmooth") ? number("handsmooth", 2) : undefined, settle: params.has("handsettle") ? number("handsettle", 2) : undefined })
+    : null;
 const human = humanModel ? new HumanBody(humanModel) : null;
 if (humanModel && human) {
   scene.add(humanModel.group);
   humanModel.setExpression((params.get("expr") ?? "neutral") as Expression);
   humanModel.speaking = params.get("talk") === "1";
   human.gesture = (params.get("gesture") ?? "swing") as Gesture;
+  if (params.has("shape")) human.shape = params.get("shape") as HandShapeName;
   human.crouch = number("crouch", 0);
   human.stumble = number("stumble", 0);
   if (params.get("sit") === "1") {
@@ -151,8 +161,33 @@ if (humanModel && human) {
     addBox(-0.25, 0, -0.3, 0.25, 0.44, 0.2);
   }
   if (params.has("reach")) human.reach.copy(new THREE.Vector3(...((params.get("reach") ?? "0,1,0.5").split(",").map(Number) as [number, number, number])));
+  if (params.has("grasp")) {
+    const girth = number("girth", 0.041);
+    human.grasp = { grasp: params.get("grasp") as Handhold["grasp"], girth, depth: number("depth", 0.047), bulk: number("bulk", girth) };
+  }
   if (params.has("lookat")) human.lookAt = new THREE.Vector3(...((params.get("lookat") ?? "0,1,2").split(",").map(Number) as [number, number, number]));
 }
+
+// Something for them to take hold of: where `reach` is until `take` seconds have gone by, in their hands from then
+// until `put`, and back where it was after that.
+const thing = (() => {
+  const grasp = human?.grasp;
+  if (!human || !grasp || params.get("thing") !== "1") return null;
+  const geometry =
+    grasp.grasp === "around"
+      ? new THREE.CylinderGeometry(grasp.girth, grasp.girth, grasp.depth * 2, 24)
+      : grasp.grasp === "over"
+        ? new THREE.BoxGeometry(grasp.girth * 2, grasp.depth * 2, number("long", 0.16))
+        : new THREE.BoxGeometry(grasp.girth * 2, grasp.depth * 2, grasp.bulk * 2);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x3f7f8f, roughness: 0.6 }));
+  mesh.castShadow = true;
+  mesh.position.copy(human.reach);
+  scene.add(mesh);
+  return mesh;
+})();
+const takeAt = number("take", Infinity);
+const putAt = number("put", Infinity);
+const putFor = number("putFor", 0.8);
 
 // ---- cat -----------------------------------------------------------------------
 const model = new CatModel({
@@ -306,6 +341,9 @@ function drive(time: number): void {
   }
 }
 
+const bookAt = new THREE.Vector3();
+const bookTurn = new THREE.Quaternion();
+
 function simulate(seconds: number): void {
   if (human && humanModel) {
     const steps = Math.round(seconds / STEP);
@@ -314,7 +352,18 @@ function simulate(seconds: number): void {
       human.yaw += turn * STEP;
       human.position.x += Math.sin(human.yaw) * human.speed * STEP;
       human.position.z += Math.cos(human.yaw) * human.speed * STEP;
-      human.update(STEP);
+      if (thing) {
+        // As whoever is in charge of them would have it: see the tidying in human.ts.
+        const home = clock >= putAt + putFor;
+        human.gesture = clock < takeAt || home ? (clock < takeAt ? "reach" : "swing") : clock < putAt ? "hold" : "place";
+        human.update(STEP);
+        if (clock >= takeAt && !home) human.held(thing.position, thing.quaternion);
+        else {
+          thing.position.copy(human.reach);
+          thing.quaternion.setFromAxisAngle(UP, human.grasp?.grasp === "over" ? Math.PI / 2 : 0);
+        }
+      } else human.update(STEP);
+      humanModel.showBook(human.book(bookAt, bookTurn), bookAt, bookTurn);
       humanModel.update(STEP);
       clock += STEP;
     }
@@ -349,6 +398,8 @@ interface View {
   readonly camera: THREE.Camera;
   readonly position: THREE.Vector3;
   readonly target: THREE.Vector3;
+  /** Set on a view that is of one of the human's hands, and goes where it goes. */
+  readonly ofHand?: boolean;
 }
 
 function ortho(position: THREE.Vector3, target: THREE.Vector3, up: THREE.Vector3, halfWidth: number): View {
@@ -358,8 +409,8 @@ function ortho(position: THREE.Vector3, target: THREE.Vector3, up: THREE.Vector3
   return { camera, position, target };
 }
 
-function perspective(position: THREE.Vector3, target: THREE.Vector3, fov = 28): View {
-  return { camera: new THREE.PerspectiveCamera(fov, 1, 0.01, 30), position, target };
+function perspective(position: THREE.Vector3, target: THREE.Vector3, fov = 28, ofHand = false): View {
+  return { camera: new THREE.PerspectiveCamera(fov, 1, 0.01, 30), position, target, ofHand };
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -382,6 +433,13 @@ const VIEWS: Record<string, View> = {
   hfront: ortho(v3(0, 0.9, 4), v3(0, 0.9, 0), UP, number("zoom", 1.05)),
   hquarter: perspective(v3(-2.2, 1.5, 2.6), v3(0, 0.88, 0), 30),
   hface: perspective(v3(-0.25, 1.62, 0.9), v3(0, 1.58, 0), 22),
+  // A hand, from in front of the person, from their right, from behind them, from above and from below.
+  handFront: perspective(v3(0.08, 0.06, 0.8), v3(0, 0, 0), number("handfov", 20), true),
+  handSide: perspective(v3(-0.8, 0.06, 0.08), v3(0, 0, 0), number("handfov", 20), true),
+  handInside: perspective(v3(0.8, 0.06, 0.08), v3(0, 0, 0), number("handfov", 20), true),
+  handBack: perspective(v3(-0.08, 0.06, -0.8), v3(0, 0, 0), number("handfov", 20), true),
+  handTop: perspective(v3(0.03, 0.8, 0.08), v3(0, 0, 0), number("handfov", 20), true),
+  handUnder: perspective(v3(0.03, -0.8, 0.08), v3(0, 0, 0), number("handfov", 20), true),
 };
 
 // lab.html?views=custom&cam=-0.5,0.2,0.1&look=0,0.12,-0.05&fov=12
@@ -393,6 +451,8 @@ VIEWS.custom = perspective(vectorParam("cam", v3(-0.6, 0.3, 0.6)), vectorParam("
 
 const focus = new THREE.Vector3();
 const focusYaw = { value: 0 };
+const handFocus = new THREE.Vector3();
+const handSide: Side = params.get("hand") === "L" ? "L" : "R";
 
 function renderCell(view: View, x: number, y: number, w: number, h: number): void {
   renderer.setViewport(x, y, w, h);
@@ -404,7 +464,12 @@ function renderCell(view: View, x: number, y: number, w: number, h: number): voi
   const turnBy = follow && params.get("spin") === "1" ? focusYaw.value : 0;
   camera.position.copy(view.position).applyAxisAngle(UP, turnBy);
   const target = view.target.clone().applyAxisAngle(UP, turnBy);
-  if (follow) {
+  if (view.ofHand && human) {
+    // The knuckles are nearer the middle of a hand than the middle of its palm is.
+    human.palm(handSide, handFocus).lerp(human.knuckles(handSide, target.clone()), 0.5);
+    camera.position.add(handFocus);
+    target.copy(view.target).add(handFocus);
+  } else if (follow) {
     camera.position.add(focus);
     target.add(focus);
   }
@@ -466,7 +531,12 @@ function render(): void {
 simulate(number("t", sceneName === "model" ? 0 : 1.5));
 if (humanModel) {
   (window.__info as Record<string, unknown> | undefined) ?? (window.__info = {});
-  (window.__info as Record<string, unknown>).human = { vertices: humanModel.body.vertexCount, triangles: humanModel.body.indices.length / 3 };
+  (window.__info as Record<string, unknown>).human = {
+    vertices: humanModel.body.vertexCount,
+    triangles: humanModel.body.indices.length / 3,
+    handVertices: humanModel.handVertices,
+    handMs: Math.round(humanModel.handSeconds * 1000),
+  };
 }
 render();
 
