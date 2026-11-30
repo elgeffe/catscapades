@@ -15,11 +15,14 @@ import { headingOf } from "./rig";
  *
  *  - The chest is between the hands and goes where they go. It cannot twist
  *    in them, but it can tip, as on an axle: which way up it is depends on
- *    where the hindquarters are.
+ *    where the hindquarters are. Only so far, though: nothing the hands do
+ *    stands it on its head or lays it on its back.
  *  - The hindquarters are a weight on a string as long as the back. While a
- *    hind paw is on something they stand on it; when neither is, they swing.
+ *    hind paw is on something they stand on it, and sit back on their heels
+ *    as the chest comes down to them; when neither is, they swing.
  *  - A paw on something stays on it until its leg runs out, and then lets
- *    go and hangs. A hanging paw that something comes up under stands on it.
+ *    go and hangs. A hanging paw that something comes up under stands on it,
+ *    and a hind leg feels for what is coming up: straight down, under its hip.
  *
  * So a cat lifted off a worktop comes up forepaws first, rears, leaves it
  * toes last, and swings; one lowered to the floor meets it hind paws first.
@@ -41,6 +44,15 @@ const RUMP = 0.05;
 const SWING_DRAG = 2.6;
 /** How quickly the hips come to where the hind legs hold them, per second. */
 const STAND_RATE = 15;
+/**
+ * Stood on its hind paws in the hands, it sits back on its heels as its
+ * chest is brought down: how far back and how far down the hips go by the
+ * time it is sat, metres, which is where a sitting cat's are; and how long
+ * the back likes to be meanwhile, as a share of its length.
+ */
+const HAUNCH_BACK = 0.063;
+const HAUNCH_DOWN = 0.134;
+const SAT_BACK = 0.9;
 /** How long it takes to come to lie in the hands as hands hold it, from however it stood when they closed on it, seconds. */
 const SETTLE_TIME = 0.4;
 /** How far the back is rounded, hanging, radians; and how much further with its hind legs drawn up to kick. */
@@ -52,11 +64,26 @@ const KICK_RATE = 3.4;
 const HANG = [0.8, 0.86] as const;
 /** How much of the length a foreleg is given credit for is leg and not shoulder blade. */
 const FORE_SPAN = 0.73;
+/** A hind leg starts to feel for something under it when that is this far below the hip, and is straight down at it by this far, as shares of the leg. */
+const FEEL_FOR = [1.5, 1.05] as const;
 /** How the paws follow where they would hang: cycles a second, and how soon a swing dies, forelegs and hind legs. */
 const PAW_SPRING = [
   { hz: 3.2, damping: 0.5 },
   { hz: 2.5, damping: 0.38 },
 ] as const;
+/**
+ * How far it will tip in the hands, radians: from lying level in them, the
+ * right way up, as far as nose down by the first of these and as far over
+ * backwards, past hanging straight down, as the second. Past either, the
+ * hands take its hindquarters round with them.
+ */
+const TIP = [-0.6, 1.95] as const;
+/** How near whoever has it the forepaws may come down when it is let go of, metres beyond how far round they are. */
+const CLEAR_OF_HOLDER = 0.1;
+/** Ways it will turn to come down clear of them, as turns from the way it was facing: the first with room wins. */
+const DOWN_TURNS = [0, 1.2, -1.2, 2.2, -2.2] as const;
+/** Something further round behind it than this, radians, is behind it: neither to one side nor to the other. */
+const LOOK_BEHIND = 2.3;
 /** How long a snap at a hand takes, and how far through it the teeth meet. */
 export const HELD_NIP_TIME = 0.5;
 export const HELD_NIP_SNAP = 0.45;
@@ -74,6 +101,12 @@ const vf = new THREE.Vector3();
 const axisX = new THREE.Vector3();
 const axisY = new THREE.Vector3();
 const axisZ = new THREE.Vector3();
+const tipAhead = new THREE.Vector3();
+const tipUp = new THREE.Vector3();
+const tipAcross = new THREE.Vector3();
+const was = new THREE.Vector3();
+const heels = new THREE.Vector3();
+const sunk = new THREE.Vector3();
 const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
 const basis = new THREE.Matrix4();
@@ -142,9 +175,10 @@ export class CatHang {
   /** A snap at one of the hands: seconds into it, or -1, and which side. */
   private nip = -1;
   private nipSide: 1 | -1 = 1;
-  /** Where its head is turned to, from straight ahead, radians. */
+  /** Where its head is turned to, from straight ahead, radians; and over which shoulder it looks at what is behind it. */
   private headYaw = 0;
   private headPitch = 0;
+  private lookSide: 1 | -1 = 1;
   private readonly tailPose = { lift: 0, curl: 0, sway: 0, hook: 0 };
   /** Coming down onto its forepaws: how long that takes and how far through it is, and how it was when it began. */
   private downTime = 0;
@@ -220,6 +254,7 @@ export class CatHang {
     this.chest.copy(pose.chestPosition);
     this.pelvis.copy(pose.pelvisPosition);
     this.pelvisVelocity.set(0, 0, 0);
+    locomotion.velocity.set(0, 0, 0);
     this.chestZ.set(0, 0, 1).applyQuaternion(pose.chestRotation);
     this.hipX.copy(AXIS_X).applyQuaternion(pose.pelvisRotation);
     // How it stood between them, against how they will have it.
@@ -285,23 +320,38 @@ export class CatHang {
     // Which way it will be facing: the way it is, if it is pointing anywhere, and otherwise the way its belly is.
     const dx = pose.chestPosition.x - pose.pelvisPosition.x;
     const dz = pose.chestPosition.z - pose.pelvisPosition.z;
-    const yaw = Math.hypot(dx, dz) > locomotion.restLength * 0.35 ? Math.atan2(dx, dz) : headingOf(pose.chestRotation);
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
-    // The hips over the hind paws, where they are; and the shoulders a body's length on from there.
-    const rear = va.set(0, 0, 0);
+    const pointing = Math.hypot(dx, dz) > locomotion.restLength * 0.35 ? Math.atan2(dx, dz) : headingOf(pose.chestRotation);
+    // Where its hind paws are.
+    const stood = vc.set(0, 0, 0);
     let count = 0;
     for (const id of HIND) {
       if (!feet[id].planted) continue;
-      rear.add(feet[id].position);
+      stood.add(feet[id].position);
       count += 1;
     }
-    rear.multiplyScalar(1 / count);
+    stood.multiplyScalar(1 / count);
     const hindHome = feet.HL.homeZ;
-    rear.x -= fx * hindHome;
-    rear.z -= fz * hindHome;
-    const front = vb.set(rear.x + fx * locomotion.restLength, rear.y, rear.z + fz * locomotion.restLength);
-    if (!cat.environment.sampleGround(front.x, front.z, rear.y + 0.14, rear.y - 0.14, sample)) return;
+    const holder = this.holder;
+    const rear = va;
+    const front = vb;
+    let yaw = pointing;
+    let found = false;
+    // Round a little, if that is what it takes to come down on something and not on whoever had it.
+    for (const turn of DOWN_TURNS) {
+      yaw = pointing + turn;
+      const sin = Math.sin(yaw);
+      const cos = Math.cos(yaw);
+      // The hips over the hind paws; and the shoulders a body's length on from there.
+      rear.set(stood.x - sin * hindHome, stood.y, stood.z - cos * hindHome);
+      front.set(rear.x + sin * locomotion.restLength, rear.y, rear.z + cos * locomotion.restLength);
+      if (holder.radius > 0 && Math.hypot(front.x - holder.x, front.z - holder.z) < holder.radius + CLEAR_OF_HOLDER) continue;
+      if (!cat.environment.sampleGround(front.x, front.z, rear.y + 0.14, rear.y - 0.14, sample)) continue;
+      found = true;
+      break;
+    }
+    if (!found) return;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
     front.y = sample.y;
     this.standPelvis.set(rear.x, rear.y + locomotion.pelvisHeight, rear.z);
     this.standChest.set(front.x, front.y + locomotion.chestHeight, front.z);
@@ -367,8 +417,27 @@ export class CatHang {
     if (z.lengthSq() < 1e-8) z.copy(this.chestZ).addScaledVector(x, -this.chestZ.dot(x));
     if (z.lengthSq() < 1e-8) z.set(-x.z, 0, x.x);
     z.normalize();
+    this.tip(z);
     this.chestZ.copy(z);
     return frame(out, x, axisY.crossVectors(z, x), z);
+  }
+
+  /**
+   * Keeps the way the chest faces within how far it will tip in the hands.
+   * `z` is that way: of unit length, and square to the line between them.
+   * Returns true if it had to be brought back.
+   */
+  private tip(z: THREE.Vector3): boolean {
+    // Level in the hands and the right way up, it faces `ahead`; hanging straight down from them, `up`.
+    const ahead = tipAhead.set(0, 0, this.facing).applyQuaternion(this.gripTurn);
+    const up = tipUp.set(0, 1, 0).applyQuaternion(this.gripTurn);
+    const angle = Math.atan2(z.dot(up), z.dot(ahead));
+    if (angle >= TIP[0] && angle <= TIP[1]) return false;
+    // Whichever end of what is allowed is nearer, going round.
+    const beyond = (TIP[1] + TIP[0]) / 2 - Math.PI;
+    const to = angle > TIP[1] || angle < beyond ? TIP[1] : TIP[0];
+    z.copy(ahead).multiplyScalar(Math.cos(to)).addScaledVector(up, Math.sin(to));
+    return true;
   }
 
   private poseHeld(dt: number): void {
@@ -398,17 +467,25 @@ export class CatHang {
     const line = this.chestLine(qa);
     pose.chestRotation.copy(line).multiply(qb.setFromAxisAngle(AXIS_X, curl * 0.5));
     if (lying > 0) pose.chestRotation.multiply(qb.identity().slerp(this.offRotation, lying));
+    was.copy(this.chest);
     const chest = this.chest.copy(this.ribs).applyQuaternion(pose.chestRotation).negate().add(this.grip);
     if (lying > 0) chest.add(va.copy(this.offPosition).multiplyScalar(lying).applyQuaternion(this.gripTurn));
     pose.chestPosition.copy(chest);
+    // It is going wherever it is being taken: for whoever asks how fast the cat is moving.
+    if (step > 0) locomotion.velocity.subVectors(chest, was).multiplyScalar(1 / step);
 
     // ---- the hindquarters: stood on, or swinging -----------------------------------------
     const rest = locomotion.restLength;
     const pelvis = this.pelvis;
     const before = va.copy(pelvis);
+    // Which way it faces, on the level: the way its belly does, while it is on end.
+    const facing = headingOf(pose.chestRotation);
+    const faceX = Math.sin(facing);
+    const faceZ = Math.cos(facing);
+    let floor = -Infinity;
     if (this.standing) {
-      // On its hind legs for as long as they reach: the hips as high over the paws as they stand, or as near to that as the back allows.
-      const goal = vb.set(0, 0, 0);
+      // On its hind legs for as long as they reach: the hips over the paws as they are when it stands.
+      const goal = heels.set(0, 0, 0);
       let count = 0;
       for (const id of HIND) {
         if (!feet[id].planted) continue;
@@ -416,7 +493,33 @@ export class CatHang {
         count += 1;
       }
       goal.multiplyScalar(1 / count);
+      floor = goal.y;
+      const hindHome = feet.HL.homeZ;
+      goal.x -= faceX * hindHome;
+      goal.z -= faceZ * hindHome;
       goal.y += locomotion.pelvisHeight;
+      // And as the chest comes down to them, back and down onto its heels: as far as leaves its back the length it likes.
+      const sit = sunk.set(-faceX * HAUNCH_BACK, -HAUNCH_DOWN, -faceZ * HAUNCH_BACK);
+      const short = (sat: number): number => vc.copy(goal).addScaledVector(sit, sat).distanceTo(chest) - rest * SAT_BACK;
+      let sat = 0;
+      if (short(0) < 0) {
+        sat = 1;
+        if (short(1) > 0) {
+          let low = 0;
+          let high = 1;
+          for (let pass = 0; pass < 8; pass += 1) {
+            sat = (low + high) / 2;
+            if (short(sat) < 0) low = sat;
+            else high = sat;
+          }
+        }
+      }
+      goal.addScaledVector(sit, sat);
+      if (effort > 0.01) {
+        // Fighting it on its feet: its hips go from side to side, and it shoves up off whatever it is stood on.
+        goal.addScaledVector(this.hipX, Math.sin(this.kick * Math.PI) * 0.032 * effort);
+        goal.y += (0.5 + 0.5 * Math.sin(this.kick * Math.PI * 2)) * 0.022 * effort;
+      }
       const away = vc.subVectors(goal, chest);
       const far = away.length();
       if (far > rest * STRETCH) goal.copy(chest).addScaledVector(away, (rest * STRETCH) / far);
@@ -460,6 +563,40 @@ export class CatHang {
     else along.multiplyScalar(1 / length);
     if (length > rest * STRETCH) pelvis.copy(chest).addScaledVector(along, rest * STRETCH);
     else if (length < rest * CRUMPLE) pelvis.copy(chest).addScaledVector(along, rest * CRUMPLE);
+    const sitting = floor + locomotion.pelvisHeight - HAUNCH_DOWN;
+    if (pelvis.y < sitting) {
+      // Sat right down, the hips go no lower: what the back still cannot take up, they give by sliding out along the floor behind it.
+      pelvis.y = sitting;
+      const rise = chest.y - sitting;
+      const least = rest * CRUMPLE;
+      if (Math.abs(rise) < least) {
+        const out = Math.sqrt(least * least - rise * rise);
+        let ox = pelvis.x - chest.x;
+        let oz = pelvis.z - chest.z;
+        const off = Math.hypot(ox, oz);
+        if (off < out) {
+          if (off < 1e-4) {
+            ox = -faceX;
+            oz = -faceZ;
+          } else {
+            ox /= off;
+            oz /= off;
+          }
+          pelvis.x = chest.x + ox * out;
+          pelvis.z = chest.z + oz * out;
+        }
+      }
+    }
+    // And the hands only let it tip so far: past that its hindquarters go round with them, whatever they were standing on.
+    const across = tipAcross.set(this.facing, 0, 0).applyQuaternion(this.gripTurn);
+    const back = vb.subVectors(chest, pelvis);
+    const aside = back.dot(across);
+    back.addScaledVector(across, -aside);
+    const swung = back.length();
+    if (swung > 1e-5) {
+      back.multiplyScalar(1 / swung);
+      if (this.tip(back)) pelvis.copy(chest).addScaledVector(across, -aside).addScaledVector(back, -swung);
+    }
     if (step > 0) this.pelvisVelocity.subVectors(pelvis, before).multiplyScalar(1 / step);
     pose.pelvisPosition.copy(pelvis);
 
@@ -475,8 +612,8 @@ export class CatHang {
     pose.pelvisRotation.copy(hips).multiply(qb.setFromAxisAngle(AXIS_X, -curl));
 
     // ---- which way it is facing, for everything that hangs off that ----------------------
-    const heading = headingOf(pose.chestRotation);
-    const ahead = ve.set(Math.sin(heading), 0, Math.cos(heading));
+    const heading = facing;
+    const ahead = ve.set(faceX, 0, faceZ);
     locomotion.yaw = heading;
     // What is under each end of it, for whoever asks where the cat is.
     locomotion.frontPoint.set(chest.x, environment.sampleGround(chest.x, chest.z, chest.y, chest.y - 3, sample) ? sample.y : locomotion.frontPoint.y, chest.z);
@@ -530,6 +667,12 @@ export class CatHang {
         const beat = wrap01(this.kick + (foot.side > 0 ? 0 : 0.5));
         const drawn = effort * (beat < 0.62 ? smoothstep(0, 0.62, beat) : 1 - smoothstep(0.62, 0.8, beat));
         goal.copy(UP).multiplyScalar(-1).addScaledVector(belly, 0.3).addScaledVector(side, 0.07).normalize().multiplyScalar(span * lerp(HANG[1], 0.97, effort * (1 - drawn)));
+        // Something coming up under it: the leg goes straight down to meet that, so that it stands under its hip and not out in front.
+        if (environment.sampleGround(root.x, root.z, root.y, root.y - span * FEEL_FOR[0], sample)) {
+          const feel = 1 - smoothstep(span * FEEL_FOR[1], span * FEEL_FOR[0], root.y - sample.y);
+          vf.copy(UP).multiplyScalar(-1).addScaledVector(side, 0.05).normalize().multiplyScalar(span * 0.97);
+          goal.lerp(vf, feel);
+        }
         vf.copy(belly).addScaledVector(axisZ, 0.5).addScaledVector(side, 0.12).normalize().multiplyScalar(span * 0.5);
         goal.lerp(vf, drawn).add(root);
         flex = lerp(0.12, 0.75, drawn);
@@ -615,6 +758,9 @@ export class CatHang {
       const dz = look.z - at.z;
       let off = Math.atan2(dx, dz) - heading;
       off -= Math.round(off / (Math.PI * 2)) * Math.PI * 2;
+      // Right behind it, it looks over whichever shoulder it was looking over: not over each in turn.
+      if (Math.abs(off) < LOOK_BEHIND) this.lookSide = off < 0 ? -1 : 1;
+      else off = this.lookSide * Math.abs(off);
       yawTo = clamp(off, -1.35, 1.35);
       pitchTo = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.7, 0.8);
     }

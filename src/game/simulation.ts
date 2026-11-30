@@ -116,6 +116,8 @@ const NUDGE_FORESIGHT = 0.5;
 const NUDGE_STEP = 0.05;
 /** How far off the cat will catch somebody's eye while it is about it, metres. */
 const AUDIENCE_RANGE = 9;
+/** How thick through somebody standing with the cat in their hands is, metres from the middle of them. */
+const HOLDER_GIRTH = 0.2;
 /** How near a lap the cat has to be before it is worth asking whether it could jump up on it, metres; and how near the middle of it a jump has to land to count. */
 const LAP_NEAR = 1.3;
 const LAP_ON = 0.3;
@@ -377,6 +379,47 @@ export class Simulation implements HumanWorld {
     this.touchNear = near;
   }
 
+  catRibs(out: THREE.Vector3, turn: THREE.Quaternion): number {
+    return this.cat.ribs(out, turn);
+  }
+
+  takeCat(at: THREE.Vector3, turn: THREE.Quaternion): boolean {
+    if (!this.controller.pickUp(at, turn)) return false;
+    this.holdCat();
+    return true;
+  }
+
+  carryCat(at: THREE.Vector3, turn: THREE.Quaternion): void {
+    this.holdCat();
+    this.controller.holdAt(at, turn);
+  }
+
+  dropCat(): void {
+    this.controller.putDown();
+  }
+
+  get catHeld(): boolean {
+    return this.controller.held;
+  }
+
+  get catStanding(): boolean {
+    return this.controller.hang.standing;
+  }
+
+  get catStruggle(): number {
+    return this.controller.hang.struggle;
+  }
+
+  /** Tells the cat who has it: where they stand, for its hindquarters to keep out of. */
+  private holdCat(): void {
+    const human = this.human;
+    if (!human) return;
+    const holder = this.controller.hang.holder;
+    holder.x = human.position.x;
+    holder.z = human.position.z;
+    holder.radius = HOLDER_GIRTH;
+  }
+
   nudgeCat(x: number, z: number): void {
     this.controller.push.set(x, 0, z);
   }
@@ -426,7 +469,11 @@ export class Simulation implements HumanWorld {
     this.flyNear = this.reachFly();
     controller.toy = this.pickToy();
     controller.welcome = this.lapInReach();
-    controller.audience = controller.nudging || controller.gloating ? this.findAudience() : null;
+    // While somebody has the cat in their hands it goes where they go: so they move first, and it is posed where that leaves their hands.
+    const inHands = controller.held;
+    if (inHands) this.updateHuman(dt);
+    // In somebody's hands there is no question who is looking at it.
+    controller.audience = inHands ? (this.human?.body.eyes(this.audiencePoint) ?? null) : controller.nudging || controller.gloating ? this.findAudience() : null;
     controller.touch.along = this.touchAlong;
     controller.touch.weight = this.touchWeight;
     controller.touch.near = this.touchNear;
@@ -437,13 +484,11 @@ export class Simulation implements HumanWorld {
     this.updateStrike(dt);
     // A paw that is lying against something is as solid as the rest of the cat: that is what pushes the thing along.
     const laid = controller.nudgePaw;
-    this.body.update(laid === "FL" || laid === "FR" ? laid : null, controller.jump.airborne);
+    // Hanging from a pair of hands it shoves nothing, any more than it does in the air: it is being lifted over things, not walked into them.
+    this.body.update(laid === "FL" || laid === "FR" ? laid : null, controller.jump.airborne || controller.hang.active);
     this.updateCarry();
     if (controller.eating > 0 && !this.snacking) this.kibble = Math.max(0, this.kibble - dt / 3.4);
-    // A hand is on the cat for as long as somebody goes on saying so.
-    this.touchWeight = 0;
-    this.touchNear = 0;
-    this.human?.update(dt);
+    if (!inHands) this.updateHuman(dt);
     this.updateFly(dt);
     this.updateDot(dt);
     this.physics.step(dt);
@@ -456,6 +501,13 @@ export class Simulation implements HumanWorld {
       this.loose.delete(prop);
       if (!prop.broken && !prop.held) this.physics.setLayer(prop.body, "prop");
     }
+  }
+
+  private updateHuman(dt: number): void {
+    // A hand is on the cat for as long as somebody goes on saying so.
+    this.touchWeight = 0;
+    this.touchNear = 0;
+    this.human?.update(dt);
   }
 
   /** True if the sun reaches `point` through a window. */

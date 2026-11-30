@@ -5,6 +5,7 @@ import { Cat } from "../cat/cat";
 import { CatModel } from "../cat/cat-model";
 import { CatController, createCommand } from "../cat/controller";
 import { BoxEnvironment } from "../cat/environment";
+import { CatHang } from "../cat/hang";
 import { CatJump, createJumpTarget } from "../cat/jump";
 import { CatRig } from "../cat/rig";
 import { clamp01 } from "../core/math";
@@ -12,8 +13,9 @@ import { installCreatureShader } from "../creature/fur";
 import { Script } from "../game/script";
 import type { HandShapeName } from "../human/hand";
 import type { Side } from "../human/human-anatomy";
-import { HumanBody, type Gesture, type Handhold } from "../human/human-body";
+import { HumanBody, ROOM_HEIGHTS, type Gesture, type Handhold } from "../human/human-body";
 import { HumanModel, type Expression } from "../human/human-model";
+import { Lift, type Liftable } from "../human/lift";
 
 /**
  * Creature lab: the generated cat on a contact sheet, without the game
@@ -40,6 +42,12 @@ import { HumanModel, type Expression } from "../human/human-model";
  *   lab.html?scene=human&shape=fist&views=handFront,handInside&mat=clay                  a hand in one of the shapes it has a name for
  *   lab.html?scene=human&speed=0&views=hquarter&box=-0.3,0,0.32,0.3,0.4,0.9&gesture=reach&reach=0,0.447,0.5&grasp=around&girth=0.041&depth=0.047&thing=1&take=0.9&put=2&t=0.3&strip=8&interval=0.3
  *       stood still in front of a box, going for a thing of that size on top of it, taking it `around`, `over` or in `both` hands, and putting it back
+ *
+ *   lab.html?scene=held&views=hside&on=0.9&catYaw=90&takeAt=0.3&showAt=2&showFor=1.5&turnAt=3.6&turnTo=150&downAt=5.4&t=0.2&strip=12&interval=0.5
+ *       the two of them: the cat stood on a box `on` high in front of the person, turned `catYaw` degrees from the way they
+ *       face (`catSit=1` to have it sat there); picked up, held up to be spoken to, turned away with and put down on the
+ *       floor. `walkAt` and `walkFor` walk them off with it at `speed`, `struggleAt` is when it starts to fight (`struggle`
+ *       is how hard), `biteAt` when it bites and `dropAt` when the hands just open.
  *
  * `strip=N` renders N successive moments instead of N views.
  */
@@ -144,7 +152,7 @@ for (const box of params.getAll("box")) {
 
 // ---- human ---------------------------------------------------------------------
 const humanModel =
-  sceneName === "human"
+  sceneName === "human" || sceneName === "held"
     ? new HumanModel(undefined, { cell: params.has("handcell") ? number("handcell", 0.0025) : undefined, smoothing: params.has("handsmooth") ? number("handsmooth", 2) : undefined, settle: params.has("handsettle") ? number("handsettle", 2) : undefined })
     : null;
 const human = humanModel ? new HumanBody(humanModel) : null;
@@ -197,7 +205,7 @@ const model = new CatModel({
   shells: material === "fur" ? number("shells", 24) : 0,
   relax: params.has("relax") ? number("relax", 0.025) : undefined,
 });
-if (!human) scene.add(model.group);
+if (!human || sceneName === "held") scene.add(model.group);
 
 if (material === "clay") {
   const clay = new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.75 });
@@ -244,7 +252,7 @@ if (params.get("bones") === "1") {
   scene.add(helper);
 }
 
-const cat = sceneName === "model" || human ? null : new Cat(environment, { model });
+const cat = sceneName === "model" || (human && sceneName !== "held") ? null : new Cat(environment, { model });
 // The skin is grown with the mouth ajar, which is not how a cat holds it. So
 // the bare model is shown as the rig holds it at rest: mouth shut, or as far
 // open as `jaw` says.
@@ -298,6 +306,45 @@ if (cat && params.get("feet") === "1") {
   }
 }
 
+// ---- the cat in the person's hands ------------------------------------------------
+const hang = cat && human && sceneName === "held" ? new CatHang(cat) : null;
+const heldTop = number("on", 0.9);
+const heldEdge = number("edge", 0.3);
+const lift = (() => {
+  if (!cat || !human || !hang) return null;
+  if (heldTop > 0) addBox(-0.7, 0, heldEdge, 0.7, heldTop, heldEdge + 0.9);
+  cat.place(new THREE.Vector3(number("catX", 0), heldTop, number("catZ", heldEdge + 0.3)), THREE.MathUtils.degToRad(number("catYaw", 0)));
+  // The door the person knows the cat through, as the game has it: see `Liftable`.
+  const door: Liftable = {
+    catRibs: (out, turned) => cat.ribs(out, turned),
+    takeCat: (at, turned) => {
+      hang.take(at, turned);
+      return true;
+    },
+    carryCat: (at, turned) => {
+      hang.holder.x = human.position.x;
+      hang.holder.z = human.position.z;
+      hang.holder.radius = 0.2;
+      hang.carry(at, turned);
+    },
+    dropCat: () => hang.letGo(),
+    get catHeld() {
+      return hang.held;
+    },
+    get catStanding() {
+      return hang.standing;
+    },
+    get catStruggle() {
+      return hang.struggle;
+    },
+  };
+  return new Lift(human, door);
+})();
+const held = { begun: false, lowered: false, bitten: false, dropped: false, log: [] as string[] };
+const heldFloor = new THREE.Vector3();
+const heldEyes = new THREE.Vector3();
+const heldGround = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
+
 const speed = number("speed", 0.7);
 const turn = number("turn", 0);
 const heading = number("heading", 0);
@@ -344,7 +391,72 @@ function drive(time: number): void {
 const bookAt = new THREE.Vector3();
 const bookTurn = new THREE.Quaternion();
 
+/** The person picking the cat up, as whoever is in charge of them would have it done: see the lifting in human.ts. */
+function simulateHeld(seconds: number): void {
+  if (!human || !humanModel || !cat || !hang || !lift) return;
+  const steps = Math.round(seconds / STEP);
+  for (let index = 0; index < steps; index += 1) {
+    const was = lift.phase;
+    if (!held.begun && clock >= number("takeAt", 0.3)) {
+      held.begun = true;
+      lift.begin();
+    }
+    if (!hang.active) cat.locomotion.sit = params.get("catSit") === "1" && !held.begun ? Math.min(1, cat.locomotion.sit + STEP * 3) : Math.max(0, cat.locomotion.sit - STEP * 4);
+    else cat.locomotion.sit = Math.max(0, cat.locomotion.sit - STEP * 4);
+    lift.shown = lift.phase === "have" && clock >= number("showAt", Infinity) && clock < number("showAt", Infinity) + number("showFor", 1.5);
+    // Round with it, and off.
+    if (clock >= number("turnAt", Infinity)) {
+      const to = THREE.MathUtils.degToRad(number("turnTo", 150));
+      human.yaw += Math.sign(to - human.yaw) * Math.min(Math.abs(to - human.yaw), 2.3 * STEP);
+    }
+    human.speed = clock >= number("walkAt", Infinity) && clock < number("walkAt", Infinity) + number("walkFor", 1.5) ? speed : 0;
+    human.position.x += Math.sin(human.yaw) * human.speed * STEP;
+    human.position.z += Math.cos(human.yaw) * human.speed * STEP;
+    if (!held.lowered && lift.phase === "have" && clock >= number("downAt", Infinity)) {
+      held.lowered = true;
+      const ahead = number("downAhead", 0.5);
+      heldFloor.set(human.position.x + Math.sin(human.yaw) * ahead, 0, human.position.z + Math.cos(human.yaw) * ahead);
+      if (environment.sampleGround(heldFloor.x, heldFloor.z, 1.4, -1, heldGround)) heldFloor.y = heldGround.y;
+      lift.setDown(heldFloor);
+    }
+    if (hang.held) hang.struggle = clock >= number("struggleAt", Infinity) ? number("struggle", 1) : 0;
+    // It has them to look at, as it does in the game: `catLooks=0` leaves its head alone.
+    hang.look = params.get("catLooks") === "0" ? null : human.eyes(heldEyes);
+    if (!held.bitten && hang.held && clock >= number("biteAt", Infinity)) {
+      held.bitten = true;
+      hang.bite(number("biteSide", 1) < 0 ? -1 : 1);
+    }
+    if (!held.dropped && clock >= number("dropAt", Infinity)) {
+      held.dropped = true;
+      lift.release();
+    }
+    // What is in front of them, while a hand is going out or down: the box, as long as they are facing it.
+    const facingBox = Math.abs(human.yaw) < 0.6 && (human.gesture === "reach" || human.gesture === "place");
+    for (let at = 0; at < ROOM_HEIGHTS.length; at += 1) human.room[at] = facingBox && heldTop > 0 && (ROOM_HEIGHTS[at] as number) < heldTop ? heldEdge : Infinity;
+    // The person first, and the cat where their hands have got to: it is theirs to move while they have it.
+    lift.update(STEP);
+    human.lookAt = lift.active ? cat.rig.pose.headPosition : null;
+    human.update(STEP);
+    lift.follow();
+    humanModel.update(STEP);
+    // Let go of with nothing under it, it falls: away from whoever had it.
+    if (hang.falling && jump) {
+      hang.end();
+      cat.centre(heldFloor);
+      jump.drop(Math.atan2(heldFloor.x - human.position.x, heldFloor.z - human.position.z));
+      held.log.push(`${clock.toFixed(2)} falls`);
+    }
+    cat.update(STEP, () => (jump?.active ? jump.update(STEP) : hang.update(STEP)));
+    if (lift.phase !== was) held.log.push(`${clock.toFixed(2)} ${lift.phase}`);
+    clock += STEP;
+  }
+}
+
 function simulate(seconds: number): void {
+  if (lift) {
+    simulateHeld(seconds);
+    return;
+  }
   if (human && humanModel) {
     const steps = Math.round(seconds / STEP);
     for (let index = 0; index < steps; index += 1) {
@@ -548,6 +660,10 @@ const info: Record<string, unknown> = {
   buildMs: Math.round(model.buildSeconds * 1000),
   relaxMs: Math.round((model.body.timings.relax ?? 0) * 1000),
 };
+if (lift && hang && cat) {
+  const round = (vector: THREE.Vector3): number[] => vector.toArray().map((value) => Number(value.toFixed(3)));
+  info.lift = { phases: held.log, phase: lift.phase, held: hang.held, standing: hang.standing, chest: round(cat.rig.pose.chestPosition), pelvis: round(cat.rig.pose.pelvisPosition) };
+}
 if (cat) {
   const locomotion = cat.locomotion;
   info.time = Number(clock.toFixed(3));

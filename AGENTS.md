@@ -38,12 +38,17 @@ be added. The README has the map of the source tree.
   slowly is the exception: it is made solid for as long as it lies there.
 - Motion is solved from goals (where the paws stand, where the hips are), never
   played back from clips. A paw in stance does not move.
-- The person knows the cat only through `HumanWorld`, and touches it only
-  along one line: the top of it, from between its ears to the root of its
-  tail (`Strokable` in `src/human/fuss.ts`). A hand is told where that line
-  is and tells the cat how far along it lies and how firmly. What the cat
-  does about it is posture and soft tissue like everything else. Anything
-  else that is to be laid on the cat comes through the same door.
+- The person knows the cat only through `HumanWorld`, and touches it in two
+  ways. A hand is laid on it only along one line: the top of it, from
+  between its ears to the root of its tail (`Strokable` in
+  `src/human/fuss.ts`). A hand is told where that line is and tells the cat
+  how far along it lies and how firmly. And it is picked up only by its
+  ribs, in two hands (`Liftable` in `src/human/lift.ts`): the hands are told
+  where its ribs are and how they are turned, and from then on tell the cat
+  where they have got to with it. What the cat does about either is posture
+  and soft tissue like everything else: the person never poses it, and
+  hanging from a pair of hands is the cat's own affair (`src/cat/hang.ts`).
+  Anything else that is to be laid on the cat comes through the same doors.
 - The person's body (`src/human/human-body.ts`) knows nothing about the
   flat. Where to stand to get a hand to something comes from `Nav.approach`,
   and how much room there is in front of them once they are there is
@@ -92,10 +97,12 @@ be added. The README has the map of the source tree.
    mending it, and do not write a test for the one spot. The items that need the person
    there to do their part are played for real beside what they belong to:
    being told not to in `src/game/nudge.test.ts`, being stroked and biting
-   the hand in `src/human/fuss.test.ts`. What the person's hands do is
+   the hand in `src/human/fuss.test.ts`, being picked up and getting out of
+   it in `src/human/lift.test.ts`. What the person's hands do is
    played twice: by the body alone in `src/human/hands.test.ts`, and in the
    flat, with things to fetch and furniture in the way, in
-   `src/human/handling.test.ts`.
+   `src/human/handling.test.ts`. What a cat does in a pair of hands is
+   played with no person there at all in `src/cat/hang.test.ts`.
 
 ## Before you commit
 

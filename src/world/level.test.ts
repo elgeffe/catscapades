@@ -87,6 +87,25 @@ describe("the flat", () => {
     expect(rolled.y).toBeCloseTo(thick + 0.03, 2);
   });
 
+  it("has open floor wherever a cat that has been lifted off something is put down", async () => {
+    const physics = await Physics.create();
+    const level = buildLevel(physics, false);
+    const sample: GroundSample = { y: 0, normal: new THREE.Vector3() };
+    expect(level.setDowns.length).toBeGreaterThan(1);
+    for (const spot of level.setDowns) {
+      // The floor, or a rug on it, is the first thing under the place from above head height, and under everywhere a cat's length from it: nothing is over it, and nothing is on it.
+      for (let ring = 0; ring <= 8; ring += 1) {
+        const angle = (ring / 8) * Math.PI * 2;
+        const out = ring === 8 ? 0 : 0.4;
+        const which = `${spot.x}, ${spot.z} and ${out} off at ${Math.round((angle * 180) / Math.PI)}°`;
+        expect(physics.groundBelow(spot.x + Math.sin(angle) * out, spot.z + Math.cos(angle) * out, 1.9, -0.3, sample), which).toBe(true);
+        expect(sample.y, which).toBeGreaterThan(-1e-3);
+        expect(sample.y, which).toBeLessThan(level.rugThickness + 1e-3);
+      }
+      expect(spot.y).toBe(0);
+    }
+  });
+
   it("has clear floor along every path the human walks", async () => {
     const physics = await Physics.create();
     const level = buildLevel(physics, false);

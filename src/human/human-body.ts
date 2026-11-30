@@ -55,6 +55,12 @@ export interface Handhold {
   readonly depth: number;
   /** For `both`: how far its front and back are from the middle of it, between the hands, metres. */
   readonly bulk: number;
+  /**
+   * How much of a weight it is, 0..1, if it is any: hands that have hold of
+   * something heavy do not snatch it about, and on its way down to be put
+   * somewhere it does not bob about with their shoulders either.
+   */
+  readonly heavy?: number;
 }
 
 /** The biggest thing one hand will go round, as a radius, metres. */
@@ -90,10 +96,17 @@ const THIGH_REST = 0.6;
  * big against their middle.
  */
 const CARRY = { around: [-0.115, -0.34, 0.3], over: [-0.2, -0.47, 0.16], both: [0, -0.33, 0.27] } as const;
+/** Where something in both hands is held up to be looked at, from between the shoulders: up, and out in front, metres. */
+const SHOWN = [-0.14, 0.45] as const;
+/** How quickly a hand gets to where it is going, 1/s; and how quickly with all of something heavy in it. */
+const HAND_RATE = 10;
+const HEAVY_RATE = 4.2;
 /** How far a hand that carries something `over` is tipped back from flat, radians: an arm that hangs does not hold its palm level. */
 const CARRY_TILT = 0.6;
 /** How far clear of their front a big thing is carried, metres. */
 const CARRY_CLEAR = 0.13;
+/** Two hands either side of something come down on it from above once it is turned this far across them, radians: not at all at the first, altogether by the second. */
+const FROM_ABOVE = [0.35, 1.1] as const;
 /** A hand comes at a thing from this far off, metres, before it closes on it; and lowers what it is putting down from this far above where it goes. */
 const APPROACH = 0.07;
 const SET_DOWN = 0.06;
@@ -229,6 +242,11 @@ const heldFrame = new THREE.Matrix4();
 const holdAt = new THREE.Vector3();
 const holdFrom = new THREE.Vector3();
 const holdPalm = new THREE.Vector3();
+const holdTo = new THREE.Vector3();
+const holdGoal = new THREE.Vector3();
+const holdFingers = new THREE.Vector3();
+const handStay = new THREE.Vector3();
+const UPRIGHT = new THREE.Vector3(0, 1, 0);
 const aimTo = new THREE.Vector3();
 const aimAt = new THREE.Vector3();
 const shoulderAt = new THREE.Vector3();
@@ -290,6 +308,18 @@ export class HumanBody {
   private readonly squat = new HumanPose();
   /** Where each wrist is being held, relative to the shoulders. */
   private readonly hand: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(0.235, -0.5, 0), R: new THREE.Vector3(-0.235, -0.5, 0) };
+  /**
+   * Where the middle of something held in both hands has got to, relative to
+   * the shoulders, and whether they had it there last step. It is one thing:
+   * it is slow to follow where it is being taken, and the hands go with it
+   * together. Left to follow each on its own, each a little late, they come
+   * together through it whenever it is turned in them.
+   */
+  private readonly between = new THREE.Vector3();
+  private betweenHeld = false;
+  /** Where each wrist was sent last step, in the world; and whether it has been sent anywhere yet, where they now stand. */
+  private readonly handWas: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+  private handKept = false;
   private elbowOut = 0.3;
   private elbowDown = 0;
   private readonly handTurn: Record<Side, number> = { L: 0, R: 0 };
@@ -322,6 +352,16 @@ export class HumanBody {
   shape: HandShapeName | null = null;
   /** What `reach` is going for and `hold` and `place` have hold of, and how; null to reach with an open hand. */
   grasp: Handhold | null = null;
+  /**
+   * How far round the two hands are turned from square to them, about the
+   * upright, radians: for something that has to be had by its own sides,
+   * which are not always to their left and right. Turned one way the left
+   * hand is the nearer and the right goes over the top; the other way, the
+   * other way about.
+   */
+  graspTurn = 0;
+  /** How far up in front of their face what they carry in both hands is held, 0..1: to have a look at it, or a word with it. */
+  raise = 0;
   private headYaw = 0;
   private headPitch = 0;
   private readonly shoulderDrop: number;
@@ -351,6 +391,7 @@ export class HumanBody {
     this.leant.now = this.leant.rate = 0;
     this.risen.now = this.risen.rate = 0;
     this.reaching = 0;
+    this.handKept = false;
     this.update(0);
   }
 
@@ -563,7 +604,26 @@ export class HumanBody {
       if (grasp.grasp === "around") contact.addScaledVector(to, -back * APPROACH);
       else contact.y += Math.max(0, PALM_CLEAR - grasp.depth);
     }
-    this.rig.layHand(side, contact, palm, holdFrom.copy(contact).sub(to), wrist, turn);
+    this.rig.layHand(side, contact, palm, holdFrom.copy(contact).sub(this.fingersFor(grasp, to, holdFingers)), wrist, turn);
+  }
+
+  /**
+   * Which way the fingers of a hand point that has hold of a thing, coming
+   * at it along `to`: along that, level, for a hand on its own, and for two
+   * with something square in front of them. Two that have to go either side
+   * of something turned across them come down on it from above instead,
+   * fingers down its sides. The far one goes over the top of it, which is
+   * the only way there is to its far side; brought round the end of it with
+   * the wrist bent double, the hand ends up in the thing and not on it.
+   */
+  private fingersFor(grasp: Handhold, to: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    out.copy(to);
+    if (grasp.grasp !== "both") return out;
+    const over = smoothstep(FROM_ABOVE[0], FROM_ABOVE[1], Math.abs(this.graspTurn));
+    if (over <= 0) return out;
+    out.multiplyScalar(1 - over);
+    out.y -= over;
+    return out.normalize();
   }
 
   /** The shape of a hand that has hold of something that way; or, with `open` above nothing, of one that is still on its way to it. */
@@ -619,6 +679,7 @@ export class HumanBody {
       to.y = 0;
       if (to.lengthSq() < 0.01) to.copy(forward);
       else to.normalize();
+      if (both && this.graspTurn !== 0) to.applyAxisAngle(UPRIGHT, this.graspTurn);
       const centre = aimAt.copy(this.reach);
       // What is being put down comes down onto the place from above it.
       if (placing) centre.y += back * SET_DOWN;
@@ -1004,6 +1065,26 @@ export class HumanBody {
     const seated = this.sitting > 0.5;
     let elbowOut = 0.3;
     let elbowDown = 0;
+    // Something in both hands: where the middle of it has got to, on its way to where that way of holding a thing carries it.
+    const twoHanded = gesture === "hold" && this.grasp?.grasp === "both" ? this.grasp : null;
+    if (twoHanded) {
+      const carry = CARRY.both;
+      // It can be held up in front of their face.
+      const shown = clamp01(this.raise);
+      const goal = holdGoal.set(carry[0], lerp(carry[1], SHOWN[0], shown), lerp(Math.max(carry[2], twoHanded.bulk + CARRY_CLEAR), SHOWN[1], shown));
+      if (!this.betweenHeld) {
+        // From wherever the hands have it now: half-way between the wrists, and a palm's length on the way the fingers point.
+        const to = holdTo.copy(forward);
+        if (this.graspTurn !== 0) to.applyAxisAngle(UPRIGHT, this.graspTurn);
+        const fingers = this.fingersFor(twoHanded, to, holdFingers);
+        const between = this.between.addVectors(this.hand.L, this.hand.R).multiplyScalar(0.5);
+        between.x += fingers.dot(left) * this.rig.palmAlong;
+        between.z += fingers.dot(forward) * this.rig.palmAlong;
+        between.y += fingers.y * this.rig.palmAlong - Math.max(0, PALM_CLEAR - twoHanded.depth);
+        this.betweenHeld = true;
+      }
+      this.between.lerp(goal, dt > 0 ? 1 - Math.exp(-lerp(HAND_RATE, HEAVY_RATE, clamp01(twoHanded.heavy ?? 0)) * dt) : 1);
+    } else this.betweenHeld = false;
     for (const s of SIDES) {
       const sign = s === "L" ? 1 : -1;
       const want = vb;
@@ -1140,10 +1221,20 @@ export class HumanBody {
           if (grasp && (s === "R" || grasp.grasp === "both")) {
             // Wherever that way of holding a thing carries it: the hand has hold of it there just as it took hold of it.
             const carry = CARRY[grasp.grasp];
-            const centre = aimAt.copy(shoulders).addScaledVector(left, carry[0]);
-            centre.addScaledVector(forward, grasp.grasp === "both" ? Math.max(carry[2], grasp.bulk + CARRY_CLEAR) : carry[2]);
-            centre.y += carry[1];
-            this.takeHold(s, grasp, centre, forward, 0, grasp.grasp === "over" ? CARRY_TILT : 0, want, turn);
+            const both = grasp.grasp === "both";
+            const centre = aimAt.copy(shoulders);
+            if (both) {
+              // Wherever the thing has got to, and however it is turned in them: each hand keeps to its own side of it.
+              centre.addScaledVector(left, this.between.x).addScaledVector(forward, this.between.z);
+              centre.y += this.between.y;
+              quick = true;
+            } else {
+              centre.addScaledVector(left, carry[0]).addScaledVector(forward, carry[2]);
+              centre.y += carry[1];
+            }
+            const to = holdTo.copy(forward);
+            if (both && this.graspTurn !== 0) to.applyAxisAngle(UPRIGHT, this.graspTurn);
+            this.takeHold(s, grasp, centre, to, 0, grasp.grasp === "over" ? CARRY_TILT : 0, want, turn);
             world = true;
             turned = true;
             fingers = this.shapeFor(grasp, 0);
@@ -1226,10 +1317,20 @@ export class HumanBody {
       }
       const hand = this.hand[s];
       // A hand that is on something keeps up with it: anything slower and it trails behind what it is stroking.
-      const rate = dt > 0 ? 1 - Math.exp(-(gesture === "swing" ? 16 : quick || gesture === "sting" ? 28 : 10) * dt) : 1;
+      // One with something heavy in it is slower than any.
+      const laden = gesture === "hold" || gesture === "place" ? clamp01(this.grasp?.heavy ?? 0) : 0;
+      if (laden > 0 && gesture === "place" && this.handKept && dt > 0) {
+        // Something heavy that is on its way down stays where it has got to while they get down after it. Carried
+        // with their shoulders as everything else is, it would go down with them as they bow, up again as they
+        // change to going down on their heels, and past where it is going before the hands had caught up.
+        const was = handStay.copy(this.handWas[s]).sub(shoulders);
+        hand.lerp(handStay.set(was.dot(left), was.y, was.dot(forward)), laden);
+      }
+      const rate = dt > 0 ? 1 - Math.exp(-(gesture === "swing" ? 16 : quick || gesture === "sting" ? 28 : lerp(HAND_RATE, HEAVY_RATE, laden)) * dt) : 1;
       hand.lerp(want, rate);
       pose.hands[s].copy(shoulders).addScaledVector(left, hand.x).addScaledVector(forward, hand.z);
       pose.hands[s].y += hand.y;
+      this.handWas[s].copy(pose.hands[s]);
       // Which way it is turned follows in the same way, starting from wherever the last thing it did left it.
       const goal = this.handGoal[s];
       if (turned) {
@@ -1244,6 +1345,7 @@ export class HumanBody {
       if (gesture === "type") this.tap(shape, sign);
       else if (gesture === "work") this.fidget(shape, sign);
     }
+    this.handKept = true;
     this.elbowOut = damp(this.elbowOut, elbowOut, 8, dt);
     pose.elbowOut = this.elbowOut;
     this.elbowDown = damp(this.elbowDown, elbowDown, 8, dt);

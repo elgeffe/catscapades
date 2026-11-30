@@ -3,6 +3,7 @@ import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from "../core/math
 import type { LegId } from "./anatomy";
 import type { Cat } from "./cat";
 import { chatterBeats, chatterJaw, chatterLength } from "./chatter";
+import { CatHang, HELD_NIP_SNAP } from "./hang";
 import { CatJump, copyJumpTarget, createJumpTarget, POUNCE_CONE, type JumpTarget } from "./jump";
 import { CatLeisure, type LeisureAct } from "./leisure";
 import type { Foot } from "./locomotion";
@@ -19,6 +20,10 @@ import type { Foot } from "./locomotion";
  *
  * What the cat does when nobody is asking anything of it is decided in
  * `leisure.ts`; the controller puts those wishes to use along with the rest.
+ *
+ * Picked up, it is out of its own hands (`pickUp`): where it goes is up to
+ * whoever has it, and all that is left to decide is how much of a fight to
+ * make of it. How it hangs there is `hang.ts`.
  */
 
 export interface CatCommand {
@@ -80,7 +85,11 @@ export interface CatSenses {
   /** The cat's teeth have started going at something it cannot get at. */
   /** A burst of chattering has begun: its teeth will meet at these moments, seconds from now. */
   onChatter?(beats: readonly number[]): void;
-  /** The cat has snapped at the hand that was on it: its teeth have this moment shut. Return true if they found it. */
+  /**
+   * The cat has snapped at a hand: the one that was on it, or one of the two
+   * that have it picked up. Its teeth have this moment shut. Return true if
+   * they found it.
+   */
   onNip?(): boolean;
 }
 
@@ -139,6 +148,8 @@ export const PAW_SIZE = 0.03;
 
 export class CatController {
   readonly jump: CatJump;
+  /** How it hangs in a pair of hands, while it is in one. */
+  readonly hang: CatHang;
   /** Where the cat would land if it jumped now; only meaningful while `aiming`. */
   readonly aim: JumpTarget = createJumpTarget();
   aiming = false;
@@ -336,6 +347,8 @@ export class CatController {
   private nipTurn = 0;
   /** Seconds left of looking whoever it has bitten in the eye. */
   private gloat = 0;
+  /** Which of the hands that have it picked up it last had a go at: 1 the one on its left, -1 the one on its right. */
+  private heldNipSide: 1 | -1 = -1;
   private scratchClock = 0;
   private scratchSurface = 0;
   private lastStroke = 0;
@@ -388,6 +401,9 @@ export class CatController {
       this.snack = (this.senses.onPounce?.(this.pinPoint) ?? false) && !this.carrying;
     };
     cat.onFootfall = (foot, impact) => this.senses.onFootfall?.(foot, impact);
+    this.hang = new CatHang(cat);
+    // Put down on its hind paws and let go of, it comes down onto the others: that is a landing, if a small one.
+    this.hang.onDown = (impact) => this.senses.onLanding?.(impact);
     this.headBone = cat.skeleton.bone("head");
     const mouth = cat.anatomy.landmarks.mouth;
     this.mouthLocal.set(mouth[0], mouth[1], mouth[2]).sub(cat.skeleton.rest("head"));
@@ -406,7 +422,70 @@ export class CatController {
 
   /** True when the cat is doing something that movement should not interrupt. */
   get busy(): boolean {
-    return this.jump.active || this.swipePhase !== "none" || this.dipTime >= 0 || this.approach > 0 || this.nipTime >= 0;
+    return this.jump.active || this.hang.active || this.swipePhase !== "none" || this.dipTime >= 0 || this.approach > 0 || this.nipTime >= 0;
+  }
+
+  /** True while somebody has it in their hands. */
+  get held(): boolean {
+    return this.hang.held;
+  }
+
+  /**
+   * Two hands close on it, round its ribs: `at` is the middle of the space
+   * between their palms and `turn` how they are turned, x from the right
+   * palm to the left, y up between them. From then until it is put down or
+   * gets away, where it goes is up to them (`holdAt`). Returns false if it
+   * is not there to be taken: it is in the air, or somebody has it already.
+   */
+  pickUp(at: THREE.Vector3, turn: THREE.Quaternion): boolean {
+    if (this.jump.active || this.hang.active || this.hang.falling) return false;
+    // Whatever it was about, it is not about it any more.
+    this.spooked = 0;
+    this.shifting = 0;
+    this.eating = 0;
+    this.pinning = 0;
+    this.snack = false;
+    this.aiming = false;
+    this.power = 0;
+    this.approach = 0;
+    this.dipTime = -1;
+    this.nipTime = -1;
+    this.nipTurn = 0;
+    this.gloat = 0;
+    this.chatterTime = -1;
+    this.chattering = false;
+    if (this.nudging) this.endNudge();
+    this.endSwipe();
+    if (this.scratching) {
+      this.scratching = false;
+      this.releasePaw("FL");
+      this.releasePaw("FR");
+    }
+    this.uncoil();
+    this.leisure.dropPaw();
+    this.setPosture("stand");
+    this.cat.locomotion.rearUp = 0;
+    this.hang.take(at, turn);
+    // Not without saying something about it.
+    if (this.meowTime < 0) {
+      this.meowTime = 0;
+      this.meowLength = HELD_CRY;
+      this.senses.onMeow?.(0.7, HELD_CRY);
+    }
+    return true;
+  }
+
+  /** Where the hands that have it have got to: said every step, before `update`. */
+  holdAt(at: THREE.Vector3, turn: THREE.Quaternion): void {
+    if (this.hang.held) this.hang.carry(at, turn);
+  }
+
+  /**
+   * The hands open. With its hind paws on something it comes down onto the
+   * other two; with nothing under it, it falls, and lands on its feet.
+   */
+  putDown(): void {
+    this.hang.letGo();
   }
 
   /** True while there is a hand on the cat, or near enough over it to be got at with its teeth. */
@@ -447,7 +526,8 @@ export class CatController {
 
   /** Frightens the cat: it drops what it has and runs from the given spot. */
   startle(fromX: number, fromZ: number): void {
-    if (this.spooked > 0) return;
+    // In somebody's hands there is nowhere to bolt to.
+    if (this.spooked > 0 || this.hang.active) return;
     this.spooked = 1.15;
     this.shifting = 0;
     this.eating = 0;
@@ -469,7 +549,7 @@ export class CatController {
    * way down there: what a lap does when it is about to get up.
    */
   shift(yaw: number): void {
-    if (this.spooked > 0 || this.shifting > 0 || this.jump.active) return;
+    if (this.spooked > 0 || this.shifting > 0 || this.jump.active || this.hang.active) return;
     this.shifting = 1.3;
     this.eating = 0;
     this.setPosture("stand");
@@ -518,8 +598,10 @@ export class CatController {
       command = flee;
     }
     // Cross, for as long as it is frightened or has its teeth in somebody, and for a while after.
-    const cross = this.spooked > 0 || this.nipTime >= 0;
-    cat.mood.annoyed = damp(cat.mood.annoyed, cross ? 1 : 0, cross ? 25 : 1.1, dt);
+    // (Picked up, it is put out to begin with, and crosser the more of a fight it makes of it.)
+    const hang = this.hang;
+    const cross = this.spooked > 0 || this.nipTime >= 0 || hang.nipping ? 1 : hang.held ? HELD_CROSS + (1 - HELD_CROSS) * clamp01(hang.struggle) : 0;
+    cat.mood.annoyed = damp(cat.mood.annoyed, cross, cross >= 1 ? 25 : cross > cat.mood.annoyed ? 6 : 1.1, dt);
     const moveLength = Math.min(1, Math.hypot(command.moveX, command.moveZ));
     const wantsMove = moveLength > 0.12;
     this.steering = wantsMove;
@@ -532,7 +614,7 @@ export class CatController {
     const leisure = this.leisure;
     // With that about there is no question of a wash or a nap.
     const rapt = this.enthralled && this.prey !== null && this.prey.distanceToSquared(locomotion.chest) < WATCH_RANGE * WATCH_RANGE;
-    const free = this.autoRest && !rapt && !acting && !jump.active && this.spooked <= 0 && this.shifting <= 0 && this.eating <= 0 && !this.carrying
+    const free = this.autoRest && !rapt && !acting && !jump.active && !hang.active && this.spooked <= 0 && this.shifting <= 0 && this.eating <= 0 && !this.carrying
       && this.swipePhase === "none" && this.dipTime < 0 && this.approach <= 0 && !this.scratching && this.meowTime < 0
       && this.push.lengthSq() < 1e-4 && this.pinning <= 0;
     const restIn = leisure.update(dt, free, this.posture, this.autoPosture, this.sitValue, this.lieValue);
@@ -545,6 +627,17 @@ export class CatController {
     cat.taut = leisure.taut;
     this.sleepLid = damp(this.sleepLid, leisure.asleep ? 1 : 0, 1.5, dt);
     cat.eyesClosed = Math.max(this.sleepLid, leisure.eyes, this.strokedLids);
+
+    // ---- in somebody's hands: nothing to decide but how much of a fight to make of it ----
+    if (hang.active && this.inHands(dt, command, wantsMove ? moveLength : 0)) return;
+    if (hang.falling) {
+      // Let go of with nothing under it. It turns to face away from whoever had it, and lands on its feet.
+      const from = cat.centre(va);
+      const holder = hang.holder;
+      const away = holder.radius > 0 && Math.hypot(from.x - holder.x, from.z - holder.z) > 0.02 ? Math.atan2(from.x - holder.x, from.z - holder.z) : cat.heading;
+      hang.end();
+      jump.drop(away);
+    }
 
     // ---- in the air: nothing to decide but how to come out of it -------------------
     if (jump.active) {
@@ -966,6 +1059,63 @@ export class CatController {
   }
 
   /**
+   * Picked up. It hangs there, and looks whoever has it in the eye. Pushed
+   * any way at all, or told to jump, it fights: the harder it is pushed the
+   * harder it kicks, and whoever has it will not keep hold of that for long.
+   * Told to bite, it has a go at one of the hands. It can still say what it
+   * thinks. Returns false once it has been let go of with nothing under it,
+   * which is for `update` to see to.
+   */
+  private inHands(dt: number, command: CatCommand, push: number): boolean {
+    const cat = this.cat;
+    const locomotion = cat.locomotion;
+    const hang = this.hang;
+    this.leisure.dropPaw();
+    this.aiming = false;
+    this.power = 0;
+    this.jumpWasHeld = command.jump;
+    this.watchTime = 0;
+    // Nor is it left to itself: it does not come down and go straight off to sleep.
+    this.idle = 0;
+    // Its legs are not doing anything they were: it comes down, when it does, standing up.
+    this.sitValue = damp(this.sitValue, 0, 7, dt);
+    this.lieValue = damp(this.lieValue, 0, 6, dt);
+    locomotion.sit = this.sitValue;
+    locomotion.lie = this.lieValue;
+    locomotion.crouch = damp(locomotion.crouch, 0, 9, dt);
+    locomotion.lookAt = null;
+    if (hang.held) {
+      hang.struggle = Math.max(push, command.jump || command.scratch ? 1 : 0);
+      if (command.grab && !hang.nipping) {
+        // One hand and then the other.
+        this.heldNipSide = this.heldNipSide === 1 ? -1 : 1;
+        this.nipShut = false;
+        hang.bite(this.heldNipSide);
+      }
+      if (hang.nipping && !this.nipShut && hang.nipProgress >= HELD_NIP_SNAP) {
+        this.nipShut = true;
+        if (this.senses.onNip?.()) this.gloat = NIP_GLOAT;
+      }
+    }
+    if (hang.falling) return false;
+    if (command.meow && this.meowTime < 0) {
+      this.meowTime = 0;
+      this.meowCount += 1;
+      this.meowLength = this.carrying ? 0.4 : MEOW_LENGTHS[this.meowCount % MEOW_LENGTHS.length] as number;
+      this.senses.onMeow?.(this.carrying ? 0.4 : 1, this.meowLength);
+    }
+    this.updateVoice(dt);
+    const mood = cat.mood;
+    mood.hunting = damp(mood.hunting, 0, 5, dt);
+    mood.alert = damp(mood.alert, 0.8, 3, dt);
+    mood.smug = damp(mood.smug, this.carrying ? 0.8 : 0, 2, dt);
+    // It looks round at whoever has it while it is being told what they think of it, and when it has something to say back. After that it looks where it is going.
+    hang.look = hang.time < HELD_LOOK || this.meowTime >= 0 ? this.audience : null;
+    cat.update(dt, () => hang.update(dt));
+    return true;
+  }
+
+  /**
    * Being stroked. A hand coming to its head is met half-way. Under it the
    * eyes shut and the ears go out flat. As it goes on down the back the back
    * comes up under it, and when it gets to the root of the tail the hind legs
@@ -978,8 +1128,8 @@ export class CatController {
     const locomotion = cat.locomotion;
     const touch = this.touch;
     const felt = this.felt;
-    // Not in the air, not with the wind up, and not with its teeth in the hand.
-    const deaf = this.spooked > 0 || this.jump.active || this.nipTime >= 0;
+    // Not in the air, not picked up, not with the wind up, and not with its teeth in the hand.
+    const deaf = this.spooked > 0 || this.jump.active || this.hang.active || this.nipTime >= 0;
     const weight = deaf ? 0 : clamp01(touch.weight);
     const near = deaf ? 0 : Math.max(weight, clamp01(touch.near));
     const along = clamp01(touch.along);
@@ -1912,6 +2062,11 @@ const NIP_TIME = 0.6;
 const NIP_SNAP = 0.42;
 /** How long it looks whoever it has bitten in the eye afterwards, seconds. */
 const NIP_GLOAT = 1.7;
+/** How cross it is at being picked up, before it has done anything about it, 0..1. */
+const HELD_CROSS = 0.35;
+/** How long the cry it gives when it is picked up lasts, seconds; and how long it looks round at whoever has done it. */
+const HELD_CRY = 0.42;
+const HELD_LOOK = 2.8;
 /** Tail wrapped round the body. */
 const SIT_TAIL = { lift: -0.05, curl: 0.5, sway: 0.95, hook: 0.7 };
 /** Tail laid flat on the floor and curled round beside the haunch. */

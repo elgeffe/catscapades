@@ -8,6 +8,7 @@ import type { Prop, Props } from "../world/props";
 import { Fuss, type Strokable } from "./fuss";
 import { HumanBody, ONE_HAND, ROOM_HEIGHTS, TAKE_TIME, type Gesture, type Handhold, type Seat } from "./human-body";
 import type { Expression, HumanModel } from "./human-model";
+import { Lift, type Liftable } from "./lift";
 import { Nav } from "./nav";
 
 /**
@@ -19,6 +20,10 @@ import { Nav } from "./nav";
  * on the sofa with the cat about, they will get the red dot out for it. A paw
  * laid on something of theirs gets a warning, then another, and then they
  * come and take the thing away.
+ * A cat that is somewhere it should not be and runs for it is flapped at. One
+ * that sits tight is picked up, told what they think of it, carried off and
+ * put down on the floor: unless it fights its way out of their hands first,
+ * or bites one of them.
  * What they tidy they take hold of where it lies and put back where it
  * goes. They find somewhere to stand for each, and tell their body how much
  * room there is in front of it there. A thing that cannot be taken straight
@@ -35,10 +40,12 @@ export type HumanMood = "calm" | "curious" | "cross" | "alarmed" | "fond";
 export type HumanMoment =
   | "alarm" | "trip" | "shoo" | "scold" | "feed" | "tidy" | "dismay" | "doze" | "wake" | "play" | "warn" | "rescue" | "defy"
   /** They have patted their knee at the cat; begun to make a fuss of it; a hand has gone the whole way down its back; and it has bitten the hand. */
-  | "beckon" | "fuss" | "stroke" | "nip";
+  | "beckon" | "fuss" | "stroke" | "nip"
+  /** They have picked the cat up; put it down where they meant to; lost it, because it fought its way out of their hands; and let go of it, because it bit one of them. */
+  | "lift" | "putdown" | "slip" | "bite";
 export type Offence = "counter" | "table" | "desk" | "laptop" | "thief" | "sofa" | "defiance";
 
-export interface HumanWorld extends Strokable {
+export interface HumanWorld extends Strokable, Liftable {
   readonly physics: Physics;
   readonly level: Level;
   readonly props: Props;
@@ -75,9 +82,26 @@ type Activity =
   | { kind: "shoo"; reason: Offence; stage: "chase" | "shoo" | "glare"; timer: number; replan: number; lost: number; done: boolean }
   | { kind: "tidy"; prop: Prop; stage: "go" | "pick" | "carry" | "place"; timer: number; again?: boolean; tries?: number }
   | { kind: "feed"; stage: "go" | "pour"; timer: number }
+  | {
+      kind: "lift";
+      reason: Offence;
+      /** Over to it; hands on it; holding it up to tell it; off with it; down with it; and stood there afterwards. */
+      stage: "go" | "take" | "scold" | "carry" | "put" | "after";
+      timer: number;
+      /** How many times their hands have closed on nothing. */
+      tries: number;
+      /** How long it has fought them, all told, seconds; and whether they have said anything about that. */
+      fought: number;
+      told: boolean;
+      /** Where its ribs were when they set out for it, and where it is being taken. */
+      readonly from: THREE.Vector3;
+      readonly to: THREE.Vector3;
+      /** How long they stand there afterwards, seconds. */
+      rest: number;
+    }
   | { kind: "rescue"; prop: Prop; stage: "go" | "flap"; timer: number; replan: number; done: boolean };
 
-const PRIORITY: Record<Activity["kind"], number> = { station: 1, tidy: 2, feed: 3, investigate: 3, rescue: 4, shoo: 5 };
+const PRIORITY: Record<Activity["kind"], number> = { station: 1, tidy: 2, feed: 3, investigate: 3, rescue: 4, shoo: 5, lift: 5 };
 
 /** Something they have told the cat to leave alone, while it is still an open question whether it will. */
 interface Warning {
@@ -262,6 +286,46 @@ const RISE_THROWN = 0.3;
 const STING_TIME = 2.6;
 const STING_REMARK = 1.1;
 const NIP_SULK = 22;
+/**
+ * Picking the cat up off something it should not be on. How long it has to
+ * have stayed put there before they would sooner lift it off than flap at
+ * it, seconds; the furthest from its ribs that is worth standing to do it,
+ * metres; how fast they go over to it, m/s; how far it can have moved by the
+ * time they get there and still be where they were going; how many times
+ * their hands may close on nothing; and how long before they will think of
+ * it again, having missed it or lost it.
+ */
+const LIFT_STILL = 0.45;
+/** With the cat already in front of them when they catch it at it, how long it has to show whether it is going to move, seconds, before it is flapped at after all. */
+const LIFT_BEAT = 0.8;
+const LIFT_FROM = 0.8;
+const LIFT_PACE = 1.6;
+/** With it in their hands they come round no faster than this, radians a second: swung round at arm's length as fast as they turn empty-handed, its hindquarters go out sideways like a flail. */
+const LIFT_TURN = 2.2;
+const LIFT_MOVED = 0.3;
+const LIFT_TRIES = 2;
+const LIFT_REST = 7;
+/** How long they will stand waiting to be square on to it before they give up, seconds. */
+const LIFT_WAIT = 3;
+/** Held up in front of them, how long it is told what they think of it, seconds. */
+const LIFT_SCOLD = 1.7;
+/**
+ * Where it goes. How far from where it was is far enough, metres; how far in
+ * front of them it is put down, least and most; and how long they will
+ * carry it about before they put it down wherever they have got to, seconds.
+ */
+const LIFT_AWAY = 1.8;
+const LIFT_AHEAD = [0.42, 0.6] as const;
+const LIFT_CARRY = 12;
+/** How long, all told, it has to fight them to get out of their hands, seconds; and how long before they tell it to stop. */
+const LIFT_FOUGHT = 1.3;
+const LIFT_HOLD_STILL = 0.35;
+/** How long they stand there afterwards: having put it down, and having lost it; and for how much of the second their hands are still in the air. */
+const LIFT_AFTER = 1.2;
+const LIFT_LOST = 1.5;
+const LIFT_HANDS_UP = 0.8;
+/** The things it is lifted off. */
+const PERCHES: ReadonlySet<Offence> = new Set<Offence>(["counter", "table", "desk", "laptop"]);
 const ROUTINE: readonly StationName[] = ["desk", "coffee", "desk", "window", "sofa", "bookcase", "desk", "fridge", "wardrobe", "sofa"];
 const DURATION: Record<StationName, readonly [number, number]> = {
   desk: [24, 38],
@@ -305,6 +369,10 @@ const LINES = {
   nip: ["Ow!", "Ow! Teeth!", "Ouch!"],
   nipAfter: ["What was that for?", "Fine. Be like that.", "And I was being so nice.", "Every time. Every single time."],
   stay: ["And stay off.", "Thank you.", "Honestly."],
+  lifted: ["Right. Up you come.", "Come here, you.", "That's it. Up.", "Oh no you don't."],
+  holdStill: ["Hold still!", "Stop wriggling!", "Oh, stop it."],
+  put: ["Down you go.", "There. And stay off.", "Floor. That's where cats go."],
+  slipped: ["Fine! Go!", "All right, all right!", "Ow! Claws!"],
   lost: ["Where did you go?", "Hmph.", "I know it was you."],
   alarm: ["What was THAT?", "What now?!", "Oh no."],
   hm: ["Hm?", "What was that?", "Hello?"],
@@ -332,6 +400,11 @@ const rotation = new THREE.Quaternion();
 const turned = new THREE.Quaternion();
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const ribsAt = new THREE.Vector3();
+const ribsTurn = new THREE.Quaternion();
+const headAt = new THREE.Vector3();
+const headFacing = new THREE.Vector3();
+const floorAt = new THREE.Vector3();
 
 /** How a particular thing is picked up and carried. */
 export interface Carry {
@@ -518,6 +591,9 @@ export class Human {
   private fussLine = -1;
   /** How many times the hand had been down the cat's back when last they looked. */
   private fussStrokes = 0;
+  /** Picking the cat up: the hands that do it, and when they will next think of it. */
+  private readonly lift: Lift;
+  private liftAfter = 0;
   /** Until when they are patting their knee at the cat, and when they will next think of it. */
   private beckonUntil = 0;
   private beckonAfter = 0;
@@ -543,6 +619,7 @@ export class Human {
   constructor(private readonly world: HumanWorld, readonly model: HumanModel | null = null) {
     this.body = new HumanBody(model ?? undefined);
     this.fuss = new Fuss(this.body, world);
+    this.lift = new Lift(this.body, world);
     this.nav = new Nav(world.level, world.physics);
     this.capsule = world.physics.addKinematic({ type: "capsule", halfHeight: 0.55, radius: 0.2 }, "human");
     this.seated = world.physics.addKinematic(
@@ -714,6 +791,8 @@ export class Human {
       this.model.update(dt);
     }
     this.carry(dt);
+    // The cat goes where their hands have got to with it.
+    this.lift.follow();
     this.moveCapsule();
     if (this.speech && this.time > this.speech.until) this.speech = null;
   }
@@ -851,6 +930,8 @@ export class Human {
   /** What, if anything, the cat is doing wrong where they can see it. */
   private offence(): Offence | null {
     const world = this.world;
+    // In their own hands it is not doing anything, wherever that is.
+    if (world.catHeld) return null;
     if (world.carried && !TOYS.has(world.carried.kind)) return "thief";
     if (world.catAirborne) return null;
     const zones = world.level.zones;
@@ -863,6 +944,8 @@ export class Human {
   }
 
   private scold(offence: Offence): void {
+    // They are already seeing to it.
+    if (this.activity.kind === "lift") return;
     if (this.activity.kind === "shoo") {
       this.activity.reason = offence;
       return;
@@ -886,6 +969,7 @@ export class Human {
     // Whatever they were doing, they stop: up out of the chair, hands free.
     this.putDotAway();
     this.fuss.end();
+    this.lift.release();
     this.fussNotice = 0;
     if (next.kind !== "rescue") this.dropWarning();
     this.rise(next.kind === "shoo" || next.kind === "rescue" || (next.kind === "investigate" && next.hurry));
@@ -1299,6 +1383,21 @@ export class Human {
    */
   nipped(): boolean {
     const activity = this.activity;
+    if (activity.kind === "lift" && this.lift.has) {
+      // Bitten for their trouble. The hands open, and whichever of them its head was nearer is the one that got it.
+      const body = this.body;
+      const head = this.world.catBack(0, headAt, headFacing);
+      body.handed = body.palm("L", va).distanceToSquared(head) < body.palm("R", vb).distanceToSquared(head) ? "L" : "R";
+      this.lift.release();
+      this.stung = this.time + STING_TIME;
+      this.stungRemark = this.time + STING_REMARK;
+      body.gesture = "sting";
+      this.say(LINES.nip, "alarmed", true);
+      this.setMood("alarmed", 0.9);
+      this.world.humanMoment("bite");
+      this.afterLift(activity, STING_TIME);
+      return true;
+    }
     if (activity.kind !== "station" || activity.stage !== "fuss") return false;
     this.endFuss(activity);
     this.fussAfter = this.time + NIP_SULK;
@@ -1310,6 +1409,224 @@ export class Human {
     this.setMood("alarmed", 0.9);
     this.world.humanMoment("nip");
     return true;
+  }
+
+  // ---- picking the cat up ---------------------------------------------------------------------
+
+  /** True if the cat is somewhere it can be lifted off, and they have the hands to do it with. */
+  private liftable(): boolean {
+    const world = this.world;
+    if (this.held || world.carried || world.catAirborne || world.catHeld || !this.seesCat) return false;
+    const offence = this.offence();
+    return offence !== null && PERCHES.has(offence);
+  }
+
+  /** True if the cat is to be lifted off what it is on and not flapped at: it has stayed put there, or sat down. */
+  private mayLift(): boolean {
+    if (this.time < this.liftAfter || !this.liftable()) return false;
+    return this.world.catPosture !== "stand" || this.catStill > LIFT_STILL;
+  }
+
+  /**
+   * True while the cat is still where they set out to pick it up from. They
+   * do not have to be looking at it to know that: getting round a chair to
+   * it, they have their back to it half the time.
+   */
+  private waiting(activity: Extract<Activity, { kind: "lift" }>): boolean {
+    const world = this.world;
+    return !this.held && !world.carried && !world.catAirborne && !world.catHeld && ribsAt.distanceTo(activity.from) <= LIFT_MOVED;
+  }
+
+  /** Sets off to pick the cat up from where it is. Returns false if there is nowhere to stand to do that from. */
+  private beginLift(reason: Offence): boolean {
+    this.world.catRibs(ribsAt, ribsTurn);
+    if (!this.standBy(ribsAt, LIFT_FROM)) return false;
+    this.pace = LIFT_PACE;
+    this.activity = { kind: "lift", reason, stage: "go", timer: 0, tries: 0, fought: 0, told: false, from: ribsAt.clone(), to: new THREE.Vector3(), rest: 0 };
+    return true;
+  }
+
+  /** Thinks better of picking it up, and goes back to seeing it off the way they always have. */
+  private chaseAgain(reason: Offence): void {
+    this.lift.end();
+    this.liftAfter = this.time + LIFT_REST;
+    this.path.length = 0;
+    this.arrived = true;
+    this.face = null;
+    // Past the point where a cat that has got down by itself is told so, and let alone.
+    this.activity = { kind: "shoo", reason, stage: "chase", timer: 0.8, replan: 0, lost: 0, done: false };
+  }
+
+  /** It is out of their hands, one way or another: they stand there for `rest` seconds, and then get on with their day. */
+  private afterLift(activity: Extract<Activity, { kind: "lift" }>, rest: number): void {
+    activity.stage = "after";
+    activity.timer = 0;
+    activity.rest = rest;
+    this.liftAfter = this.time + LIFT_REST;
+    this.path.length = 0;
+    this.arrived = true;
+    this.face = null;
+  }
+
+  /** Sets off with the cat for somewhere to put it down: the nearest place there is for that which is far enough from where it was. */
+  private carryOff(activity: Extract<Activity, { kind: "lift" }>): void {
+    const here = this.body.position;
+    const from = activity.from;
+    const spots = this.world.level.setDowns;
+    const tried = new Set<THREE.Vector3>();
+    for (let pass = 0; pass < spots.length; pass += 1) {
+      let best: THREE.Vector3 | null = null;
+      let nearest = Infinity;
+      for (const spot of spots) {
+        if (tried.has(spot) || Math.hypot(spot.x - from.x, spot.z - from.z) < LIFT_AWAY) continue;
+        const away = Math.hypot(spot.x - here.x, spot.z - here.z);
+        if (away >= nearest) continue;
+        nearest = away;
+        best = spot;
+      }
+      if (!best) break;
+      tried.add(best);
+      if (this.standBy(best, PUT_FROM)) {
+        activity.to.copy(best);
+        return;
+      }
+    }
+    // Nowhere they can get to: then down behind them, which is at least not where it was.
+    const dx = here.x - from.x;
+    const dz = here.z - from.z;
+    const away = Math.max(1e-3, Math.hypot(dx, dz));
+    activity.to.set(here.x + (dx / away) * LIFT_AHEAD[1], here.y, here.z + (dz / away) * LIFT_AHEAD[1]);
+    this.path.length = 0;
+    this.arrived = true;
+  }
+
+  private liftCat(activity: Extract<Activity, { kind: "lift" }>, dt: number): void {
+    const body = this.body;
+    const world = this.world;
+    const lift = this.lift;
+    const here = body.position;
+    activity.timer += dt;
+    if (activity.stage === "after") {
+      // Hands in the air if it got away from them, a bitten one nursed, and otherwise on their hips: and a look at it.
+      this.glanceAt(this.catPoint, 0.3);
+      if (this.time < this.stung) {
+        body.gesture = "sting";
+        if (this.stungRemark > 0 && this.time > this.stungRemark) {
+          this.stungRemark = 0;
+          this.say(LINES.nipAfter, "cross", true);
+          this.setMood("cross", 1.6);
+        }
+      } else if (body.gesture !== "up" || activity.timer > LIFT_HANDS_UP) body.gesture = "hips";
+      if (this.seesCat) this.face = Math.atan2(this.catPoint.x - here.x, this.catPoint.z - here.z);
+      if (activity.timer > activity.rest) {
+        this.scoldAfter = this.time + 1.5;
+        this.finish();
+      }
+      return;
+    }
+    // Their eyes are on it from start to finish.
+    world.catRibs(ribsAt, ribsTurn);
+    this.glanceAt(world.catBack(0, headAt, headFacing), 0.3);
+    this.setMood("cross", 1);
+    if (activity.stage === "go") {
+      // It has not waited for them.
+      if (!this.waiting(activity)) {
+        this.chaseAgain(activity.reason);
+        return;
+      }
+      if (!this.arrived) return;
+      activity.stage = "take";
+      activity.timer = 0;
+      return;
+    }
+    if (activity.stage === "take") {
+      if (!lift.active) {
+        if (!this.waiting(activity) || activity.timer > LIFT_WAIT) {
+          this.chaseAgain(activity.reason);
+          return;
+        }
+        // Round to face it, and up out of whatever they were sat in, before the hands go out.
+        this.face = Math.atan2(ribsAt.x - here.x, ribsAt.z - here.z);
+        if (body.sitting > 0.12 || Math.abs(angleDelta(body.yaw, this.face)) > SQUARE_ON) return;
+        lift.begin();
+      }
+      if (!lift.update(dt)) {
+        // Their hands closed on nothing. Once more, if it is still there to be had; and then it is seen off like any other cat.
+        activity.tries += 1;
+        if (activity.tries < LIFT_TRIES && this.liftable() && this.standBy(ribsAt, LIFT_FROM)) {
+          activity.from.copy(ribsAt);
+          activity.stage = "go";
+          activity.timer = 0;
+          return;
+        }
+        this.chaseAgain(activity.reason);
+        return;
+      }
+      if (lift.has) {
+        activity.stage = "scold";
+        activity.timer = 0;
+        lift.shown = true;
+        this.face = null;
+        this.say(LINES.lifted, "cross", true);
+        world.humanMoment("lift");
+      }
+      return;
+    }
+    // They have it.
+    if (!lift.update(dt)) {
+      if (lift.put) {
+        this.say(LINES.put, "cross", true);
+        world.humanMoment("putdown");
+        this.afterLift(activity, LIFT_AFTER);
+      } else this.lostCat(activity);
+      return;
+    }
+    // What it does about that is up to it. Enough of it, and it is out of their hands.
+    activity.fought += clamp01(world.catStruggle) * dt;
+    if (activity.fought > LIFT_FOUGHT) {
+      lift.release();
+      this.lostCat(activity);
+      return;
+    }
+    if (!activity.told && activity.fought > LIFT_HOLD_STILL) {
+      activity.told = true;
+      this.say(LINES.holdStill, "cross", true);
+    }
+    if (activity.stage === "scold") {
+      // Held up where it has to look at them.
+      lift.shown = true;
+      if (activity.timer > LIFT_SCOLD) {
+        lift.shown = false;
+        this.carryOff(activity);
+        activity.stage = "carry";
+        activity.timer = 0;
+      }
+    } else if (activity.stage === "carry") {
+      if (this.arrived || activity.timer > LIFT_CARRY) {
+        this.path.length = 0;
+        this.arrived = true;
+        activity.stage = "put";
+        activity.timer = 0;
+      }
+    } else if (lift.phase === "have") {
+      // Round to face where it goes, and down with it: a little in front of their feet.
+      const dx = activity.to.x - here.x;
+      const dz = activity.to.z - here.z;
+      const away = Math.hypot(dx, dz);
+      if (away > 0.2) this.face = Math.atan2(dx, dz);
+      if (this.face !== null && Math.abs(angleDelta(body.yaw, this.face)) > SQUARE_ON && activity.timer < LIFT_WAIT) return;
+      const ahead = clamp(away, LIFT_AHEAD[0], LIFT_AHEAD[1]);
+      lift.setDown(floorAt.set(here.x + Math.sin(body.yaw) * ahead, here.y, here.z + Math.cos(body.yaw) * ahead));
+    }
+  }
+
+  /** It has got out of their hands. */
+  private lostCat(activity: Extract<Activity, { kind: "lift" }>): void {
+    this.body.gesture = "up";
+    this.say(LINES.slipped, "alarmed", true);
+    this.setMood("alarmed", 1.2);
+    this.world.humanMoment("slip");
+    this.afterLift(activity, LIFT_LOST);
   }
 
   // ---- the red dot ----------------------------------------------------------------------------
@@ -1516,6 +1833,18 @@ export class Human {
           }
           // Close enough to flap at, or as close as they are going to get.
           if (this.seesCat && (distance < 1.3 || (this.arrived && activity.timer > 0.5 && distance < 3.4))) {
+            if (this.time >= this.liftAfter && this.liftable()) {
+              // One that stays where it is to see what they will do about it is not flapped at: it is lifted off.
+              // It gets a moment to show which it is going to be.
+              if (this.mayLift()) {
+                if (this.beginLift(activity.reason)) break;
+              } else if (activity.timer < LIFT_BEAT) {
+                this.path.length = 0;
+                this.arrived = true;
+                this.face = Math.atan2(target.x - body.position.x, target.z - body.position.z);
+                break;
+              }
+            }
             activity.stage = "shoo";
             activity.timer = 0;
             this.path.length = 0;
@@ -1552,6 +1881,9 @@ export class Human {
         }
         break;
       }
+      case "lift":
+        this.liftCat(activity, dt);
+        break;
       case "tidy": {
         const prop = activity.prop;
         if (prop.broken || (prop.held && this.held !== prop)) {
@@ -1744,14 +2076,14 @@ export class Human {
       } else {
         const heading = Math.atan2(dx, dz);
         const off = angleDelta(body.yaw, heading);
-        const rate = (this.pace > WALK ? 5.2 : 3.8) * dt;
+        const rate = (this.lift.has ? LIFT_TURN : this.pace > WALK ? 5.2 : 3.8) * dt;
         body.yaw += clamp(off, -rate, rate);
         // Slow right down to turn, and into the last step.
         wanted = this.pace * clamp01(1.25 - Math.abs(off) / 1.1) * (last ? clamp(distance / 0.6, 0.22, 1) : 1);
       }
     } else if (this.face !== null && ready) {
       const off = angleDelta(body.yaw, this.face);
-      const rate = 3.6 * dt;
+      const rate = (this.lift.has ? LIFT_TURN : 3.6) * dt;
       body.yaw += clamp(off, -rate, rate);
     }
     body.speed = moveToward(body.speed, wanted, (wanted > body.speed ? 3.2 : 6) * dt);
@@ -1764,7 +2096,8 @@ export class Human {
     const world = this.world;
     const body = this.body;
     const here = body.position;
-    if (world.catAirborne || Math.abs(world.catGround - here.y) > 0.22 || body.sitting > 0.3) return;
+    // Not one they have in their hands, though.
+    if (world.catHeld || world.catAirborne || Math.abs(world.catGround - here.y) > 0.22 || body.sitting > 0.3) return;
     const cat = world.catCentre(va);
     const dx = cat.x - here.x;
     const dz = cat.z - here.z;

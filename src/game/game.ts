@@ -152,7 +152,8 @@ export class Game {
       },
       meow: () => (stats.meows += 1),
       moment: (moment) => {
-        if (moment === "shoo") stats.shooed += 1;
+        // Carried off is seen off as well.
+        if (moment === "shoo" || moment === "lift") stats.shooed += 1;
       },
     });
 
@@ -301,7 +302,12 @@ export class Game {
     out.length = 0;
     const simulation = this.simulation;
     const controller = simulation.controller;
-    if (controller.jump.active || controller.spooked > 0 || controller.shifting > 0 || controller.nipping) return out;
+    if (controller.held) {
+      // In somebody's hands there are two things to be done about it.
+      out.push({ action: "jump", text: "Hold to wriggle free" }, { action: "grab", text: "Bite the hand" });
+      return out;
+    }
+    if (controller.jump.active || controller.spooked > 0 || controller.shifting > 0 || controller.nipping || controller.hang.active) return out;
     if (controller.aiming) {
       // Prey that has hopped a little way off is as often as not sat still again before the words could be read.
       const text = controller.quarryLost

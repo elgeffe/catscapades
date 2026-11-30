@@ -97,6 +97,24 @@ describe("the walking network", () => {
       expect(nav.clear(node[0], node[1], stand.x, stand.z), `${station.node} to ${name}`).toBeGreaterThan(0.999);
     }
   });
+
+  it("gets them to within arm's length of every place a cat that has been lifted off something is put down", async () => {
+    const sim = await Simulation.create();
+    const human = sim.human!;
+    const path: THREE.Vector3[] = [];
+    expect(sim.level.setDowns.length).toBeGreaterThan(1);
+    for (const spot of sim.level.setDowns) {
+      // From the desk, where the day starts; from the far end of the kitchen; and from the sofa.
+      for (const [x, z] of [[human.position.x, human.position.z], [-3.2, 3.0], [-1.6, -1.6]] as const) {
+        const which = `${spot.x}, ${spot.z} from ${x.toFixed(1)}, ${z.toFixed(1)}`;
+        const off = human.nav.approach(x, z, spot, 0.42, 1.08, path);
+        expect(off, which).toBeLessThan(1.08);
+        expect(path.length, which).toBeGreaterThan(0);
+        const stand = path[path.length - 1]!;
+        expect(Math.hypot(stand.x - spot.x, stand.z - spot.z), which).toBeCloseTo(off, 2);
+      }
+    }
+  });
 });
 
 describe("the human", () => {
@@ -128,14 +146,18 @@ describe("the human", () => {
     expect(diary.moments).toContain("dismay");
   });
 
-  it("shoos the cat off the desk", async () => {
+  it("shoos a cat off the desk that is walking about on it", async () => {
     const sim = await Simulation.create();
     const diary = watch(sim);
-    sim.teleport(new THREE.Vector3(4.75, 0.7425, 3.95), -HALF);
-    const took = until(sim, 8, () => diary.startled > 0);
+    sim.teleport(new THREE.Vector3(5.05, 0.7425, 3.95), -HALF);
+    // Strolling along it under their nose. One that stays where it is gets picked up instead: that is played in lift.test.ts.
+    const stroll = createCommand();
+    stroll.moveX = -0.35;
+    const took = until(sim, 8, () => diary.startled > 0, stroll);
     expect(took).toBeGreaterThan(0);
     expect(diary.moments).toContain("scold");
     expect(diary.moments).toContain("shoo");
+    expect(diary.moments).not.toContain("lift");
     // The cat has gone, and not through the wall.
     until(sim, 2.5, () => false);
     const cat = sim.catCentre(new THREE.Vector3());
