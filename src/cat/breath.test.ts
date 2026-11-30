@@ -50,7 +50,7 @@ describe("the rig's body wall", () => {
   function build(): { rig: CatRig; skeleton: CreatureSkeleton; anatomy: CatAnatomy } {
     const anatomy = buildCatAnatomy();
     const skeleton = new CreatureSkeleton(anatomy);
-    return { rig: new CatRig(skeleton, anatomy), skeleton, anatomy };
+    return { rig: new CatRig(skeleton), skeleton, anatomy };
   }
 
   it("lies on the spine exactly when the cat is as it was modelled", () => {

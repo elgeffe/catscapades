@@ -78,8 +78,11 @@ export class Hud {
   onResume: (() => void) | null = null;
   /** Start the day again from the beginning. */
   onRestart: (() => void) | null = null;
-  /** A setting changed. `rebuild` is true when it needs the cat or the renderer built again. */
-  onSettings: ((settings: Settings, rebuild: boolean) => void) | null = null;
+  /**
+   * A setting changed: `changed` says which. `settled` is false while a
+   * slider is still being dragged, and there may be more to come.
+   */
+  onSettings: ((settings: Settings, changed: keyof Settings, settled: boolean) => void) | null = null;
 
   private readonly root: HTMLElement;
   private readonly note: HTMLElement;
@@ -96,6 +99,8 @@ export class Hud {
   private readonly endStats: HTMLElement;
   private readonly rows = new Map<string, { item: HTMLElement; count: HTMLElement }>();
   private readonly toasts: { text: string; fresh: boolean }[] = [];
+  /** One for each control on a menu: shows what its setting is now. The same setting can be on more than one menu. */
+  private readonly controls: (() => void)[] = [];
   private toastTimer = 0;
   private speechTimer = 0;
   private promptKey = "";
@@ -153,16 +158,15 @@ export class Hud {
     const row = el("div", "row");
     const value = el("span", "value", read());
     const controls = el("span", "stepper");
-    const move = (direction: 1 | -1) => (): void => {
-      step(direction);
-      value.textContent = read();
-    };
+    const move = (direction: 1 | -1) => (): void => step(direction);
     controls.append(button("‹", "small", move(-1)), value, button("›", "small", move(1)));
     row.append(el("span", "", label), controls);
+    this.controls.push(() => (value.textContent = read()));
     return row;
   }
 
-  private slider(label: string, minimum: number, maximum: number, read: () => number, write: (value: number) => void): HTMLElement {
+  /** @param write is told each value the slider passes through, and `settled` once it has been let go */
+  private slider(label: string, minimum: number, maximum: number, read: () => number, write: (value: number, settled: boolean) => void): HTMLElement {
     const row = el("label", "row");
     const input = el("input");
     input.type = "range";
@@ -170,17 +174,67 @@ export class Hud {
     input.max = String(maximum);
     input.step = String((maximum - minimum) / 20);
     input.value = String(read());
-    input.addEventListener("change", () => write(Number(input.value)));
+    input.addEventListener("input", () => write(Number(input.value), false));
+    input.addEventListener("change", () => write(Number(input.value), true));
     row.append(el("span", "", label), input);
+    this.controls.push(() => {
+      // Not the one under the player's thumb: that one is where it was put.
+      if (document.activeElement !== input) input.value = String(read());
+    });
     return row;
   }
 
-  private changed(rebuild: boolean): void {
-    this.onSettings?.(this.settings, rebuild);
+  private checkbox(label: string, read: () => boolean, write: (value: boolean) => void): HTMLElement {
+    const row = el("label", "row");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = read();
+    box.addEventListener("change", () => write(box.checked));
+    row.append(el("span", "", label), box);
+    this.controls.push(() => (box.checked = read()));
+    return row;
+  }
+
+  private changed(changed: keyof Settings, settled = true): void {
+    for (const show of this.controls) show();
+    this.onSettings?.(this.settings, changed, settled);
+  }
+
+  /** What the cat looks like. */
+  private catRows(): HTMLElement[] {
+    const settings = this.settings;
+    const coatIndex = (): number => Math.max(0, this.coats.findIndex((coat) => coat.id === settings.coat));
+    return [
+      this.stepper(
+        "Coat",
+        () => this.coats[coatIndex()]?.label ?? settings.coat,
+        (direction) => {
+          const next = this.coats[(coatIndex() + direction + this.coats.length) % this.coats.length];
+          if (!next) return;
+          settings.coat = next.id;
+          this.changed("coat");
+        },
+      ),
+      this.slider("Chonk", 0, 1, () => settings.chonk, (value, settled) => {
+        settings.chonk = value;
+        this.changed("chonk", settled);
+      }),
+    ];
+  }
+
+  private pictureRow(): HTMLElement {
+    const settings = this.settings;
+    return this.stepper(
+      "Picture",
+      () => QUALITY_LABEL[settings.quality],
+      (direction) => {
+        settings.quality = QUALITIES[(QUALITIES.indexOf(settings.quality) + direction + QUALITIES.length) % QUALITIES.length] as Quality;
+        this.changed("quality");
+      },
+    );
   }
 
   private buildTitle(): HTMLElement {
-    const settings = this.settings;
     const screen = el("div", "screen title");
     const main = el("div", "main");
     const wordmark = el("h1", "wordmark");
@@ -191,32 +245,7 @@ export class Hud {
     main.append(wordmark, el("p", "tagline", "A day in the life of a small domestic menace."), buttons);
 
     const side = el("div", "panel side");
-    side.append(el("h2", "", "The cat"));
-    const coatIndex = (): number => Math.max(0, this.coats.findIndex((coat) => coat.id === settings.coat));
-    side.append(
-      this.stepper(
-        "Coat",
-        () => this.coats[coatIndex()]?.label ?? settings.coat,
-        (direction) => {
-          const next = this.coats[(coatIndex() + direction + this.coats.length) % this.coats.length];
-          if (!next) return;
-          settings.coat = next.id;
-          this.changed(true);
-        },
-      ),
-      this.slider("Chonk", 0, 1, () => settings.chonk, (value) => {
-        settings.chonk = value;
-        this.changed(true);
-      }),
-      this.stepper(
-        "Picture",
-        () => QUALITY_LABEL[settings.quality],
-        (direction) => {
-          settings.quality = QUALITIES[(QUALITIES.indexOf(settings.quality) + direction + QUALITIES.length) % QUALITIES.length] as Quality;
-          this.changed(true);
-        },
-      ),
-    );
+    side.append(el("h2", "", "The cat"), ...this.catRows(), this.pictureRow());
     side.append(el("h2", "", "How to be a cat"), this.keys());
     screen.append(main, side);
     return screen;
@@ -228,31 +257,31 @@ export class Hud {
     const panel = el("div", "panel");
     panel.append(el("h2", "", "Paused"));
     panel.append(
-      this.slider("Sound", 0, 1, () => settings.volume, (value) => {
+      this.slider("Sound", 0, 1, () => settings.volume, (value, settled) => {
         settings.volume = value;
-        this.changed(false);
+        this.changed("volume", settled);
       }),
-      this.slider("Look speed", 0.3, 2.5, () => settings.sensitivity, (value) => {
+      this.checkbox("Music", () => settings.music, (value) => {
+        settings.music = value;
+        this.changed("music");
+      }),
+      this.slider("Look speed", 0.3, 2.5, () => settings.sensitivity, (value, settled) => {
         settings.sensitivity = value;
-        this.changed(false);
+        this.changed("sensitivity", settled);
       }),
+      this.checkbox("Flip looking up and down", () => settings.invertY, (value) => {
+        settings.invertY = value;
+        this.changed("invertY");
+      }),
+      this.pictureRow(),
     );
-    const invert = el("label", "row");
-    const box = el("input");
-    box.type = "checkbox";
-    box.checked = settings.invertY;
-    box.addEventListener("change", () => {
-      settings.invertY = box.checked;
-      this.changed(false);
-    });
-    invert.append(el("span", "", "Flip looking up and down"), box);
-    panel.append(invert);
+    panel.append(el("h2", "", "The cat"), ...this.catRows());
     const buttons = el("div", "buttons");
     buttons.append(
       button("Back to it", "primary", () => this.onResume?.()),
       button("Start the day again", "", () => this.onRestart?.()),
     );
-    panel.append(buttons, el("p", "note-line", "Coat, chonk and picture quality are chosen on the title screen."));
+    panel.append(buttons);
     const side = el("div", "panel side");
     side.append(el("h2", "", "How to be a cat"), this.keys());
     screen.append(panel, side);

@@ -187,8 +187,13 @@ export function buildHumanAnatomy(): HumanAnatomy {
         { at: [0, 1.1, 0.002], radii: [0.146, 0.104] },
         { at: [0, 1.21, 0.006], radii: [0.154, 0.108] },
         { at: [0, 1.31, 0.004], radii: [0.166, 0.102] },
-        { at: [0, 1.385, 0], radii: [0.15, 0.086] },
-        { at: [0, 1.43, 0], radii: [0.07, 0.06] },
+        // The yoke: out as far as the joints of the shoulders, and from there
+        // one slope up to the neck, the way the muscle from neck to shoulder runs.
+        { at: [0, 1.372, 0.002], radii: [0.176, 0.094] },
+        { at: [0, 1.398, 0], radii: [0.164, 0.086] },
+        { at: [0, 1.416, 0], radii: [0.128, 0.074] },
+        { at: [0, 1.434, 0], radii: [0.088, 0.062] },
+        { at: [0, 1.454, 0], radii: [0.054, 0.052] },
       ],
       [1, 0, 0],
       0.6,
@@ -205,12 +210,17 @@ export function buildHumanAnatomy(): HumanAnatomy {
   for (const s of SIDES) {
     const sign = s === "L" ? 1 : -1;
     part(`ear.${s}`, new Ellipsoid([sign * 0.097, 1.568, 0.004], [0.012, 0.029, 0.019]), { bind: "head", region: SKIN, k: 0.008 });
-    part(`shoulder.${s}`, new Ellipsoid([sign * 0.162, 1.36, 0], [0.064, 0.06, 0.064]), {
+    // The cap of muscle over the joint. It tops out where the slope from the
+    // neck arrives and rounds over into the arm: any higher and it sits on
+    // the shoulder like a ball with a dip between it and the neck.
+    part(`shoulder.${s}`, new Ellipsoid([sign * 0.184, 1.35, 0], [0.056, 0.05, 0.062]), {
       bind: share("chest", `upperArm.${s}`, 0.5),
       region: TOP,
-      k: 0.02,
+      k: 0.03,
     });
-    part(`upperArm.${s}`, new Limb(shoulder[s], elbow[s], 0.054, 0.047, [0, 0, 1]), { bind: `upperArm.${s}`, region: TOP, k: 0.016 });
+    // The arm starts a little way down from the joint, for the same reason: its rounded end is as wide as the arm.
+    const armTop = add(shoulder[s], scale([sign * armDirection[0], armDirection[1], 0], 0.022));
+    part(`upperArm.${s}`, new Limb(armTop, elbow[s], 0.05, 0.047, [0, 0, 1]), { bind: `upperArm.${s}`, region: TOP, k: 0.016 });
     // The sleeve stops short of the wrist, and the hand comes out of the end of it.
     const cuff = add(wrist[s], scale(hand[s].along, -CUFF));
     part(`forearm.${s}`, new Limb(elbow[s], cuff, 0.047, 0.038, [0, 0, 1]), { bind: `forearm.${s}`, region: TOP, k: 0.012 });

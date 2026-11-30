@@ -169,6 +169,7 @@ export class CatTeeth {
   readonly lower: THREE.Mesh;
   // Gum first, then enamel, as the triangles of each row are grouped.
   private readonly materials: THREE.Material[];
+  private readonly teeth: CatAnatomy["landmarks"]["teeth"];
 
   /** @param skin the colour the cat's skin is drawn in nearest a place in rest space */
   constructor(skeleton: CreatureSkeleton, anatomy: CatAnatomy, skin: SkinColor) {
@@ -177,11 +178,29 @@ export class CatTeeth {
       // Enamel is wet and hard, and catches the light where gum and fur do not.
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0 }),
     ];
-    const { teeth } = anatomy.landmarks;
-    this.upper = mesh("upper teeth", buildToothRow(teeth.upper, (x, y, z) => teeth.gum(true, x, y, z), skin), skeleton.rest("head"), this.materials);
-    this.lower = mesh("lower teeth", buildToothRow(teeth.lower, (x, y, z) => teeth.gum(false, x, y, z), skin), skeleton.rest("jaw"), this.materials);
+    this.teeth = anatomy.landmarks.teeth;
+    this.upper = mesh("upper teeth", this.row(true, skin), skeleton.rest("head"), this.materials);
+    this.lower = mesh("lower teeth", this.row(false, skin), skeleton.rest("jaw"), this.materials);
     skeleton.bone("head").add(this.upper);
     skeleton.bone("jaw").add(this.lower);
+  }
+
+  private row(upper: boolean, skin: SkinColor): ToothRow {
+    const teeth = this.teeth;
+    return buildToothRow(upper ? teeth.upper : teeth.lower, (x, y, z) => teeth.gum(upper, x, y, z), skin);
+  }
+
+  /**
+   * Colours the gums again from the skin beside them, for when that skin has
+   * changed colour. The teeth stand where they stood: only their colours are
+   * taken from the rows built afresh.
+   */
+  setSkin(skin: SkinColor): void {
+    for (const [made, upper] of [[this.upper, true], [this.lower, false]] as const) {
+      const colors = made.geometry.getAttribute("color");
+      (colors.array as Float32Array).set(this.row(upper, skin).colors);
+      colors.needsUpdate = true;
+    }
   }
 
   /** Draws the gum on the teeth some other way, for when the skin it has to match is. */

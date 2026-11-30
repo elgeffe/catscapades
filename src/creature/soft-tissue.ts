@@ -122,8 +122,6 @@ export class SoftTissue {
   private primed = false;
 
   constructor(private readonly skeleton: CreatureSkeleton, private readonly lagTexture: THREE.DataTexture | null = null) {
-    const definition = skeleton.definition;
-    const rest = skeleton.restPositions;
     for (let index = 0; index < skeleton.jointCount; index += 1) {
       this.jointPositions.push(new THREE.Vector3());
       this.jointRotations.push(new THREE.Quaternion());
@@ -136,7 +134,25 @@ export class SoftTissue {
       this.lagVelocity.push(new THREE.Vector3());
     }
     this.lagData = lagTexture ? (lagTexture.image.data as Float32Array) : null;
+    this.hang();
+  }
 
+  /**
+   * The skeleton has been redefined: the muscles and soft masses are not
+   * what they were or where they were. Everything is taken down and hung
+   * again from the new definition, and comes to rest there on the next step.
+   */
+  rebind(): void {
+    this.hang();
+    this.primed = false;
+  }
+
+  private hang(): void {
+    const skeleton = this.skeleton;
+    const definition = skeleton.definition;
+    const rest = skeleton.restPositions;
+    this.muscles.length = 0;
+    this.softs.length = 0;
     definition.muscles.forEach((spec, index) => {
       const originBone = skeleton.index(spec.originBone);
       const insertionBone = skeleton.index(spec.insertionBone);

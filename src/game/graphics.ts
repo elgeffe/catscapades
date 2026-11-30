@@ -10,9 +10,10 @@ import type { LampSpec, Zone } from "../world/level";
 /**
  * The renderer, the lights and the post-processing chain.
  *
- * The look is a warm afternoon: a low sun through the windows doing most of
- * the work, soft sky fill, a few lamps, ambient occlusion to seat the
- * furniture on the floor and a little bloom where the light is hot.
+ * The look is a warm afternoon: a low sun through the windows, soft light
+ * from overhead that cannot get in under things (so that everything out of
+ * the sun still stands in a shadow of its own), a few lamps, a little
+ * ambient occlusion in the creases and a little bloom where the light is hot.
  */
 
 export type Quality = "low" | "medium" | "high";
@@ -167,14 +168,46 @@ class GradePass extends Pass {
   }
 }
 
+/**
+ * How the fill light is shared out, away from the sun and the lamps.
+ * `everywhere` is the picture of a room that every surface reflects: it
+ * gives things their shine, and it is kept low, because it falls the same
+ * on the floor under a chair as on the floor beside it. `around` is sky
+ * above and floor below, for the sides of things. `overhead` comes from
+ * straight above and is the one that casts: the sun only reaches a strip of
+ * each room, so without it a chair out of the sun, or the cat, throws no
+ * shadow at all and seems to hang a little way over the boards.
+ *
+ * The first used to be nine tenths of the light in a room, which left the
+ * contact shading in the creases to do all the seating of things, and it
+ * did it as dark smudges round everything.
+ */
+const FILL = { everywhere: 0.2, around: 1.3, overhead: 1.5 } as const;
+/**
+ * How high the light from overhead starts, metres: over the top of the
+ * wardrobe and under the tops of the doorways, or each of those would lay a
+ * dark bar across its own threshold.
+ */
+const OVERHEAD_FROM = 2.04;
+
+/** How many texels across the shadows from overhead are drawn, for each picture quality. */
+const OVERHEAD_MAP: Record<Quality, number> = { low: 512, medium: 1024, high: 1024 };
+/** The same for the shadows a shaded lamp throws. */
+const SHADED_MAP: Record<Quality, number> = { low: 512, medium: 1024, high: 2048 };
+/** How far out from straight down a shaded lamp shines, radians. */
+const SHADE_ANGLE = 1.2;
+
 export class Graphics {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(48, 1, 0.04, 80);
   readonly sun: THREE.DirectionalLight;
+  /** The fill from straight overhead, which is there for the soft shadows it leaves under things. */
+  readonly overhead: THREE.DirectionalLight;
   quality: Quality;
   /** Meshes with shaders of their own; set before the first `resize`. */
   readonly special: AmbientOcclusionSpecial[] = [];
+  private readonly shaded: THREE.SpotLight[] = [];
   private composer: EffectComposer | null = null;
   private ao: SceneAmbientOcclusion | null = null;
   private bloom: UnrealBloomPass | null = null;
@@ -195,17 +228,26 @@ export class Graphics {
     scene.background = skyTexture();
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.36;
+    scene.environmentIntensity = FILL.everywhere;
     pmrem.dispose();
 
-    scene.add(new THREE.HemisphereLight(0xdcebff, 0xb89f84, 0.5));
+    scene.add(new THREE.HemisphereLight(0x8e97a6, 0xf3dcc0, FILL.around));
     this.sun = new THREE.DirectionalLight(0xffe0b8, 5.2);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.mapSize.setScalar(quality === "low" ? 2048 : 4096);
     this.sun.shadow.bias = -0.00035;
     this.sun.shadow.normalBias = 0.018;
-    this.sun.shadow.radius = 2.5;
     scene.add(this.sun, this.sun.target);
+
+    this.overhead = new THREE.DirectionalLight(0xfff3e4, FILL.overhead);
+    this.overhead.castShadow = true;
+    // A coarse map on purpose: the coarser it is, the softer the edge of what it draws.
+    this.overhead.shadow.mapSize.setScalar(OVERHEAD_MAP[quality]);
+    this.overhead.shadow.bias = -0.002;
+    this.overhead.shadow.normalBias = 0.03;
+    // It looks straight down, so "up" for it has to be something else.
+    this.overhead.shadow.camera.up.set(0, 0, 1);
+    scene.add(this.overhead, this.overhead.target);
   }
 
   /** Aims the sun and fits its shadow to the house. */
@@ -223,13 +265,44 @@ export class Graphics {
     shadow.far = radius * 2 + 8;
     shadow.updateProjectionMatrix();
     this.sun.target.updateMatrixWorld();
+
+    this.overhead.position.set(centre.x, OVERHEAD_FROM, centre.z);
+    this.overhead.target.position.set(centre.x, bounds.min.y, centre.z);
+    const down = this.overhead.shadow.camera;
+    const margin = 0.4;
+    down.left = -(bounds.max.x - bounds.min.x) / 2 - margin;
+    down.right = -down.left;
+    down.top = (bounds.max.z - bounds.min.z) / 2 + margin;
+    down.bottom = -down.top;
+    down.near = 0.02;
+    down.far = OVERHEAD_FROM - bounds.min.y + 0.3;
+    down.updateProjectionMatrix();
+    this.overhead.target.updateMatrixWorld();
   }
 
   addLamps(lamps: readonly LampSpec[]): void {
     for (const lamp of lamps) {
-      const light = new THREE.PointLight(lamp.colour, lamp.intensity, lamp.distance, 1.8);
+      if (!lamp.shaded) {
+        const light = new THREE.PointLight(lamp.colour, lamp.intensity, lamp.distance, 1.8);
+        light.position.copy(lamp.position);
+        this.scene.add(light);
+        continue;
+      }
+      // A lamp hung over a table shines down out of its shade, and what it
+      // hangs over is in its way: without a shadow of its own it lights the
+      // floor under the table straight through the table top.
+      const light = new THREE.SpotLight(lamp.colour, lamp.intensity, lamp.distance, SHADE_ANGLE, 0.55, 1.8);
       light.position.copy(lamp.position);
-      this.scene.add(light);
+      light.target.position.set(lamp.position.x, lamp.position.y - 1, lamp.position.z);
+      light.castShadow = true;
+      light.shadow.mapSize.setScalar(SHADED_MAP[this.quality]);
+      light.shadow.camera.near = 0.06;
+      light.shadow.camera.far = lamp.distance;
+      light.shadow.bias = -0.0015;
+      light.shadow.normalBias = 0.02;
+      this.scene.add(light, light.target);
+      light.target.updateMatrixWorld();
+      this.shaded.push(light);
     }
   }
 
@@ -250,6 +323,14 @@ export class Graphics {
     this.sun.shadow.mapSize.setScalar(quality === "low" ? 2048 : 4096);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
+    this.overhead.shadow.mapSize.setScalar(OVERHEAD_MAP[quality]);
+    this.overhead.shadow.map?.dispose();
+    this.overhead.shadow.map = null;
+    for (const light of this.shaded) {
+      light.shadow.mapSize.setScalar(SHADED_MAP[quality]);
+      light.shadow.map?.dispose();
+      light.shadow.map = null;
+    }
     this.buildComposer();
   }
 
@@ -266,9 +347,12 @@ export class Graphics {
     composer.addPass(new RenderPass(this.scene, this.camera));
     if (this.quality === "high") {
       const ao = new SceneAmbientOcclusion(this.renderer, this.scene, this.camera, w, h, this.special);
-      ao.blendIntensity = 0.85;
-      ao.updateGtaoMaterial({ radius: 0.32, distanceExponent: 1.4, thickness: 1.2, scale: 1.15, samples: 12, screenSpaceRadius: false });
-      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      // Close work only: where a leg meets the floor, a cushion the sofa, a chin the chest. Reaching
+      // further than a hand's breadth it has too few samples to do it cleanly and leaves a grainy
+      // dark smudge round everything, and what sits things on the floor is the shadows now.
+      ao.blendIntensity = 0.7;
+      ao.updateGtaoMaterial({ radius: 0.13, distanceExponent: 1, thickness: 1, scale: 1, samples: 16, screenSpaceRadius: false });
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 16 });
       composer.addPass(ao);
       this.ao = ao;
     }

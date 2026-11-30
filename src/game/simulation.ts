@@ -39,7 +39,8 @@ export interface SimulationEvents {
   swipe?(paw: LegId): void;
   pickUp?(prop: Prop): void;
   putDown?(prop: Prop): void;
-  meow?(loudness: number): void;
+  /** The cat has started a meow: how loud, 0..1, and how long it will take over it, seconds. */
+  meow?(loudness: number, seconds: number): void;
   takeoff?(): void;
   landing?(impact: number): void;
   footfall?(foot: Foot, impact: number): void;
@@ -55,8 +56,8 @@ export interface SimulationEvents {
   pounce?(paws: THREE.Vector3): void;
   /** The cat has caught the fly: under its paws, or out of the air with one. */
   catch?(how: "pounce" | "swat"): void;
-  /** The cat's teeth are chattering at something it cannot get at. */
-  chatter?(): void;
+  /** The cat's teeth have started chattering at something it cannot get at: they will meet at these moments, seconds from now. */
+  chatter?(beats: readonly number[]): void;
   /** The cat has bitten the hand that was stroking it. */
   nip?(): void;
   /** The cat has come down on the red dot, and the dot was not there. */
@@ -207,8 +208,8 @@ export class Simulation implements HumanWorld {
       },
       bite: (mouth) => this.bite(mouth),
       release: (velocity) => this.release(velocity),
-      onMeow: (loudness) => {
-        this.emit("meow", loudness);
+      onMeow: (loudness, seconds) => {
+        this.emit("meow", loudness, seconds);
         this.noise(this.cat.locomotion.chest, 0.55 * loudness, "meow");
       },
       onSwipe: (paw) => {
@@ -235,7 +236,7 @@ export class Simulation implements HumanWorld {
       onStartle: () => this.emit("startle"),
       onLeisure: (act) => this.emit("leisure", act),
       onPounce: (paws) => this.pounced(paws),
-      onChatter: () => this.emit("chatter"),
+      onChatter: (beats) => this.emit("chatter", beats),
       onNip: () => {
         // Teeth on nothing make no sound, and nobody minds them.
         if (!this.human?.nipped()) return false;

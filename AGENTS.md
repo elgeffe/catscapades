@@ -23,6 +23,13 @@ be added. The README has the map of the source tree.
 - `src/cat/anatomy.ts` is the cat. Its silhouette, skin weights, fur and
   wobble are all derived from the masses described there. Fix a shape by
   changing the anatomy, not by patching vertices afterwards.
+- The cat can be given another coat or another build while it is being
+  drawn (`CatModel.setCoat`, `CatGrower`). Whatever is worked out once from
+  the skin, or from where the flesh rests, has to be worked out again when
+  that happens: `CatModel.dress` for what is drawn, `Cat.regrown` for what
+  is posed. Growing a hide is slow and is done on a second thread
+  (`src/cat/hide.worker.ts`), so `src/cat/hide.ts` and all it imports must
+  run where there is no page.
 - `src/creature/` is shared by the cat and the human and knows about neither.
 - The cat and the human are kinematic: their rigs move them and physics is
   asked questions. Only props are dynamic bodies. The cat's trunk, legs and
@@ -70,7 +77,12 @@ be added. The README has the map of the source tree.
    leisure:yawn 3` plays one of the simulation's events and prints how loud it
    is and where its energy sits over time. Compare a new sound with `meow:1`
    before deciding it is loud enough, and say that you measured it and did not
-   hear it.
+   hear it. `--wav out.wav` saves what was played, for a spectrogram. Measure
+   a sound a dozen times and not once: one that comes out wrong now and then
+   is what a meter is for. A curve for an `AudioParam` is scheduled by
+   itself and a moment ahead, never with a value at the same instant (`utter`
+   in `src/audio/audio.ts` says why). The tune is written down in
+   `src/audio/tune.ts`, where a test holds it to its chords.
 3. If it changes what can happen in the game, add or extend a test that plays
    it. `src/game/tasks.test.ts` proves every item on the to-do list can be
    done by a scripted cat; keep that true. The items that need the person

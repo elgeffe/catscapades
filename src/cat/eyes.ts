@@ -58,6 +58,9 @@ interface Eye {
 
 export class CatEyes {
   private readonly eyes: Eye[] = [];
+  /** Each lid's own geometry, with how far round the eye it reaches, so that it can be coloured again. */
+  private readonly lids: { readonly geometry: THREE.BufferGeometry; readonly cap: number }[] = [];
+  private readonly lidRadius: number;
   private readonly uniforms = {
     irisOuter: { value: new THREE.Color() },
     irisInner: { value: new THREE.Color() },
@@ -67,8 +70,7 @@ export class CatEyes {
 
   constructor(skeleton: CreatureSkeleton, anatomy: CatAnatomy, style: CoatStyle) {
     const radius = anatomy.landmarks.eyeRadius;
-    this.uniforms.irisOuter.value.setHex(style.iris, THREE.SRGBColorSpace);
-    this.uniforms.irisInner.value.setHex(style.irisInner, THREE.SRGBColorSpace);
+    this.lidRadius = radius * 1.045;
 
     this.material = new THREE.MeshPhysicalMaterial({
       roughness: 0.32,
@@ -88,26 +90,12 @@ export class CatEyes {
     };
     this.material.customProgramCacheKey = () => "cat-eye";
 
-    const lidColor = new THREE.Color().setHex(style.base, THREE.SRGBColorSpace)
-      .lerp(new THREE.Color().setHex(style.light, THREE.SRGBColorSpace), style.pattern === "mackerel" ? 0.35 : 0.05)
-      .multiplyScalar(0.62);
-    const rimColor = new THREE.Color(0x120c0b);
     const lidMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
 
     const makeLid = (capAngle: number): THREE.Mesh => {
-      const geometry = new THREE.SphereGeometry(radius * 1.045, 32, 12, 0, Math.PI * 2, 0, capAngle);
-      const position = geometry.getAttribute("position");
-      const colors = new Float32Array(position.count * 3);
-      const color = new THREE.Color();
-      for (let index = 0; index < position.count; index += 1) {
-        const polar = Math.acos(clamp(position.getY(index) / (radius * 1.045), -1, 1));
-        const edge = clamp01((polar / capAngle - 0.84) / 0.16);
-        color.copy(lidColor).lerp(rimColor, edge);
-        colors[index * 3] = color.r;
-        colors[index * 3 + 1] = color.g;
-        colors[index * 3 + 2] = color.b;
-      }
-      geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      const geometry = new THREE.SphereGeometry(this.lidRadius, 32, 12, 0, Math.PI * 2, 0, capAngle);
+      geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 3), 3));
+      this.lids.push({ geometry, cap: capAngle });
       const mesh = new THREE.Mesh(geometry, lidMaterial);
       mesh.castShadow = false;
       return mesh;
@@ -141,7 +129,31 @@ export class CatEyes {
       socket.add(lidFrame);
       this.eyes.push({ socket, ball, upperLid, lowerLid: lowerPivot, side });
     }
+    this.setStyle(style);
     this.setLids(0, 0);
+  }
+
+  /** Takes on the colours that go with a coat: the iris, and the skin of the lids. */
+  setStyle(style: CoatStyle): void {
+    this.uniforms.irisOuter.value.setHex(style.iris, THREE.SRGBColorSpace);
+    this.uniforms.irisInner.value.setHex(style.irisInner, THREE.SRGBColorSpace);
+    const lidColor = new THREE.Color().setHex(style.base, THREE.SRGBColorSpace)
+      .lerp(new THREE.Color().setHex(style.light, THREE.SRGBColorSpace), style.pattern === "mackerel" ? 0.35 : 0.05)
+      .multiplyScalar(0.62);
+    const rimColor = new THREE.Color(0x120c0b);
+    const color = new THREE.Color();
+    for (const { geometry, cap } of this.lids) {
+      const position = geometry.getAttribute("position");
+      const colors = geometry.getAttribute("color");
+      for (let index = 0; index < position.count; index += 1) {
+        // Dark along the edge of the lid, where the lashes would be.
+        const polar = Math.acos(clamp(position.getY(index) / this.lidRadius, -1, 1));
+        const edge = clamp01((polar / cap - 0.84) / 0.16);
+        color.copy(lidColor).lerp(rimColor, edge);
+        colors.setXYZ(index, color.r, color.g, color.b);
+      }
+      colors.needsUpdate = true;
+    }
   }
 
   /** Gaze relative to the head, radians. Positive yaw looks to the cat's left. */

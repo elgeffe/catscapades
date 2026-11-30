@@ -86,6 +86,12 @@ npm run dev        # then open the address Vite prints
   out of the shelves. What lives on a shelf is brought up in front of it and
   put in over the edge. The same fingers type, hold a paperback open, pinch
   the pointer, wag at the cat and are shaken after a bite.
+- **A voice, and a tune.** The cat says "meow" the way it is spelt: an "m"
+  down its nose, an "ee" as the mouth opens, an "ah" with it wide and an
+  "ow" as it closes. At a fly out of reach it chatters, in short volleys
+  with its teeth meeting on every click. Under all of it a small band plays
+  a tiptoe for plucked bass, marimba and glockenspiel, which stops now and
+  then for a rest and comes back in another key. It can be switched off.
 - **A to-do list.** Nineteen small ambitions, from "Knock the mug off the
   desk" to "Be told not to. Do it anyway.", ending in a nap.
 
@@ -107,9 +113,12 @@ npm run dev        # then open the address Vite prints
 | To-do list | Tab | Back |
 | Pause | Esc or P | Start |
 
-Prompts on screen follow whichever of the two you touched last. Coat, build,
-picture quality, sound level and look speed are on the title and pause screens
-and are remembered.
+Prompts on screen follow whichever of the two you touched last. Coat, build
+and picture quality are on the title and pause screens; sound level, music
+and look speed are on the pause screen. All of them are remembered, and none
+of them starts anything again: the cat changes coat where it stands, gets
+fatter or thinner as the slider is dragged, and the picture changes as it is
+being drawn.
 
 Holding jump with something to hunt in front of the cat turns it to face
 that; the prompt says what letting go would do. If what it was stalking gets
@@ -141,6 +150,7 @@ npm run typecheck    # strict TypeScript, no emit
 npm test             # the whole game, played headless by vitest
 npm run shot -- "<page and query>" out.png    # one headless screenshot
 npm run listen -- leisure:yawn 3              # a level meter for one of the sounds
+npm run listen -- meow:1 1 --wav meow.wav     # the same, and what was played saved to listen to
 ```
 
 Pushing to `main` builds and publishes `dist/` to GitHub Pages.
@@ -228,6 +238,19 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
     whatever loose masses lie under it (the scruff most, a muscle that is
     working least), and to the fur, which is laid flat under the palm and
     stays down for a moment in its wake.
+11. **Another cat, where this one stands** (`src/cat/cat-model.ts`,
+    `src/cat/hide.ts`, `src/cat/grower.ts`). A coat is only paint: the skin
+    is kept as it was grown, with what each vertex is the surface of, so
+    another coat is the pattern asked again of every vertex and the colours
+    handed to the graphics card. A build is flesh: fatter or thinner moves
+    no joint, so the skeleton stays as it is posed, the muscles and fat pads
+    are re-hung where the new anatomy rests them, and only the hide is grown
+    again. That takes a second or two, so it is done on a second thread and
+    swapped in when it arrives: a rough hide first, which is quick, and the
+    proper one after it. A slider being dragged is followed in rough and
+    made fine once it stops, and nothing is finished that is no longer
+    wanted. The gums, the eyelids and the line the person strokes along are
+    made over to match.
 
 ## How the person takes hold of things
 
@@ -299,12 +322,12 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/game/dot.ts`, `dot-view.ts` | The red dot: where it is put down and when it is whisked away, and separately the light, the glare and the pointer |
 | `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard and gamepad, saved settings |
 | `src/game/script.ts` | Scripted input for tests and screenshots |
-| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth |
+| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth. `hide.ts` is the slow part of making a cat, `hide.worker.ts` does it on a second thread and `grower.ts` decides what is grown when; `chatter.ts` is when the teeth meet, for the jaw and the sound alike |
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
 | `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat |
 | `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
-| `src/audio/audio.ts` | Every sound, synthesised |
+| `src/audio/` | Every sound, synthesised. `audio.ts` is the room and the cat's voice, `tune.ts` the music as it is written down and the conductor that hands it out, `music.ts` the band |
 | `src/ui/` | The heads-up display, in plain DOM and CSS |
 | `src/lab/lab.ts`, `lab.html` | The creature lab: the cat or the human alone on a contact sheet |
 | `scripts/shot.mjs` | Headless screenshots of either page |
@@ -365,9 +388,20 @@ and the little language `drive=` speaks is described in `src/game/script.ts`.
 Sound has a meter in place of a picture. `npm run listen -- meow:1` plays one
 of the simulation's events in a headless browser and prints its level and
 where its energy sits, twenty times a second; `purr` is held on and breathed
-through, and `buzz:3` is the fly hanging in the air three metres off. The
-sounds a thing makes are asked for by what it is made of: `nudge:ceramic` is
-a mug being pushed along a table, `impact:glass,4` a glass coming down hard.
+through, `buzz:3` is the fly hanging in the air three metres off, and `music`
+is the tune from its first bar. The sounds a thing makes are asked for by
+what it is made of: `nudge:ceramic` is a mug being pushed along a table,
+`impact:glass,4` a glass coming down hard. `--wav out.wav` saves what was
+played, which is how the meow and the chatter were looked at as
+spectrograms.
+
+A meter earns its keep. Of sixteen meows recorded one after another, two were
+silent and two came out on one flat note at twice the level: Chrome, told at
+the same instant what value to be at and what curve to follow from there,
+now and then keeps the value and never starts on the curve (6 times in 120,
+tried by itself). The cat's voice is now set going a thirtieth of a second
+ahead, with the curve alone: tried by itself 480 times with none lost, and
+the next thirty meows and chatters recorded all came out as written.
 
 ## Tests
 
@@ -426,17 +460,46 @@ its shelf and in over the edge with the person clear of the bookcase, the
 vase goes back on top of it from tiptoe, up past the edge and over, a mug
 on its side stops on its handle and a glass stops in the end without one,
 a book is in both hands while they read, on the sofa and at the bookcase,
-and not while they doze or walk, and a scripted cat gets through every item
-on the to-do list.
+and not while they doze or walk, a cat can walk away from the coffee table
+whichever side it walked into it from, jumps down from under a shelf that
+juts out over the one it is on, jumps flatter where a ceiling is in the way,
+does not put its paws up on a shelf there is no room for the rest of it on,
+turns round the other way where the way it began to turn is shut, backs out
+of somewhere too narrow to turn round in, and has a way down off the kitchen
+cupboards and the cat tree, a cat given another coat is the cat that would
+have been built in it, one grown again fatter or more finely made is the one
+that would have been built so, and one that was already up and about is
+carried through it with its pose, its flesh and the line of its back, a cat
+of another build gets a rough hide first and the proper one after, a slider
+is followed without finishing what is no longer wanted, a coat that changed
+while a hide was on its way is painted over, the hide is grown on the spot
+where there is no second thread to be had, a chattering cat clicks in short
+volleys at about seven a second with its mouth barely open and its teeth
+together on every click, the tune is written eight places to the bar with
+every note belonging to its chord or stepping to the next and within reach
+of its instrument in every key, it is handed out once, in order and in good
+time, stops with the clock and does not rush to catch up after being left,
+and a scripted cat gets through every item on the to-do list.
 
 ## Known limitations
 
 - Desktop browsers with WebGL 2 only. There are no touch controls.
 - The picture is tuned by eye in a software renderer; sharpness adapts to the
-  frame rate, and "Picture" on the title screen trades fur and shadows for
-  speed.
+  frame rate, and "Picture" on the title and pause screens trades fur,
+  shadows and the fineness of the cat's skin for speed.
+- A cat of another build is grown on a second thread, which takes a second or
+  two: a rougher one stands in for it meanwhile, and its skin can be seen to
+  sharpen when the proper one arrives. Painting a new coat holds the picture
+  up for less than a tenth of a second, measured in a software renderer; how
+  either feels on a real graphics card has not been measured.
 - Sound has been metered, not heard: its levels and timing are checked with
   `npm run listen`, and whether a yawn sounds like a yawn still needs ears.
+  The meow and the chatter were shaped against spectrograms of themselves.
+  The tune was written on paper: every note of it has been found in a
+  recording at the pitch and the moment it is written, and its level set a
+  good way under the meow, but nobody has heard whether it is any good.
+- There is one tune. It comes round every hundred seconds or so, in four
+  keys, and takes no notice of what is happening in the flat.
 - The fly is drawn nearly twice life size so that it can be found at all, and
   across the room it is still a speck: the buzz and the cat's own head, which
   follows it, are the better guides. A sitting fly is the only one that can

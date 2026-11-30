@@ -168,4 +168,72 @@ describe("CatLocomotion", () => {
     expect(cat.locomotion.frontPoint.z).toBeLessThan(0.6);
     expect(cat.locomotion.velocity.length()).toBeLessThan(0.05);
   });
+
+  it("does not put its paws up on a shelf there is no room for the rest of it on", () => {
+    // A low shelf with a table top over it, as under a coffee table, and the same shelf with nothing over it.
+    const walk = (top: boolean): { highest: number; cat: Cat } => {
+      const environment = new BoxEnvironment().addBox(-1, 0.08, 0.5, 1, 0.1, 2.5);
+      if (top) environment.addBox(-1, 0.32, 0.5, 1, 0.36, 2.5);
+      const cat = new Cat(environment);
+      let highest = 0;
+      run(cat, 2.5, () => {
+        cat.locomotion.desiredVelocity.set(0, 0, 0.6);
+        highest = Math.max(highest, cat.locomotion.frontPoint.y, cat.locomotion.rearPoint.y);
+        for (const id of LEG_IDS) if (cat.locomotion.feet[id].planted) highest = Math.max(highest, cat.locomotion.feet[id].position.y);
+      });
+      return { highest, cat };
+    };
+    expect(walk(false).highest, "steps up onto an open shelf").toBeGreaterThan(0.09);
+    const under = walk(true);
+    expect(under.highest, "stays on the floor under a low top").toBeLessThan(0.02);
+    // And having gone in under it, it can come out again.
+    run(under.cat, 3, () => under.cat.locomotion.desiredVelocity.set(0, 0, -0.8));
+    expect(under.cat.locomotion.centre(new THREE.Vector3()).z).toBeLessThan(0);
+  });
+
+  it("turns round the other way where the way it began to turn is shut", () => {
+    // The corner of a table: a drop on the left of the cat and dead ahead, and table to its right.
+    const environment = new BoxEnvironment().addBox(-0.06, 0, -2, 1.2, 0.6, 0.34);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0, 0.6, 0.15), 0);
+    // Back the way it came, and a shade to the left: so that is the way round it tries first.
+    const trace = run(cat, 3, () => cat.locomotion.desiredVelocity.set(-0.08, 0, -0.8));
+    expect(trace.finite).toBe(true);
+    expect(cat.locomotion.centre(new THREE.Vector3()).z, "got away from the corner").toBeLessThan(-0.6);
+    expect(Math.abs(angleDelta(cat.locomotion.yaw, Math.PI))).toBeLessThan(0.4);
+    expect(cat.locomotion.frontPoint.y).toBeCloseTo(0.6, 2);
+    expect(cat.locomotion.rearPoint.y).toBeCloseTo(0.6, 2);
+  });
+
+  it("backs out of somewhere too narrow to turn round in", () => {
+    // A slot between two walls, shut at the far end: room for the cat and nothing to spare.
+    const environment = new BoxEnvironment()
+      .addBox(-0.3, 0, 0.2, -0.08, 1, 0.75)
+      .addBox(0.08, 0, 0.2, 0.3, 1, 0.75)
+      .addBox(-0.3, 0, 0.62, 0.3, 1, 0.75);
+    const cat = new Cat(environment);
+    run(cat, 2, () => cat.locomotion.desiredVelocity.set(0, 0, 0.8));
+    expect(cat.locomotion.frontPoint.z, "went in").toBeGreaterThan(0.45);
+    let backwards = false;
+    const trace = run(cat, 5, () => {
+      cat.locomotion.desiredVelocity.set(0, 0, -0.8);
+      // Going back while still facing the way it went in is what backing out is.
+      if (cat.locomotion.velocity.z < -0.1 && Math.abs(cat.locomotion.yaw) < 0.3) backwards = true;
+    });
+    expect(trace.finite).toBe(true);
+    expect(backwards, "stepped back before it turned").toBe(true);
+    expect(cat.locomotion.centre(new THREE.Vector3()).z, "got out and away").toBeLessThan(-0.5);
+    expect(Math.abs(angleDelta(cat.locomotion.yaw, Math.PI))).toBeLessThan(0.4);
+  });
+});
+
+describe("BoxEnvironment", () => {
+  it("knows how much room there is over a point", () => {
+    const environment = new BoxEnvironment().addBox(-1, 0.08, -1, 1, 0.1, 1).addBox(-1, 0.32, -1, 1, 0.36, 1);
+    expect(environment.headroom(3, 0, 0, 0.5), "nothing overhead").toBe(0.5);
+    expect(environment.headroom(0, 0, 0, 0.5), "under the shelf").toBeCloseTo(0.08, 6);
+    expect(environment.headroom(0, 0.1, 0, 0.5), "standing on the shelf, under the top").toBeCloseTo(0.22, 6);
+    expect(environment.headroom(0, 0.09, 0, 0.5), "inside the shelf").toBe(0);
+    expect(environment.headroom(0, 0.36, 0, 0.5), "standing on the top").toBe(0.5);
+  });
 });

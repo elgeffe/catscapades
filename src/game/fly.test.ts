@@ -111,6 +111,41 @@ describe("the fly", () => {
     expect(caught).toBe(0);
   });
 
+  it("is chattered at where it cannot be got at: in volleys, the mouth barely opening, the teeth meeting on each click", async () => {
+    const sim = await flat();
+    const fly = sim.fly;
+    if (!fly) throw new Error("No fly.");
+    // On the ceiling over the middle of the room, and going nowhere.
+    fly.perchAt(new THREE.Vector3(0.6, 2.2, 0.4), 3600, new THREE.Vector3(0, -1, 0));
+    // Time is counted in steps: a burst is told of in the step it starts in, which is its moment nought.
+    let step = 0;
+    const bursts: { at: number; beats: readonly number[] }[] = [];
+    sim.listen({ chatter: (beats) => bursts.push({ at: step, beats }) });
+    const jaw: { time: number; open: number }[] = [];
+    play(sim, [0.6, 0, -0.4, 0], "idle:14", () => {
+      if (sim.controller.chattering) jaw.push({ time: step, open: sim.cat.mouthOpen });
+      step += 1;
+    });
+    expect(fly.state).toBe("perched");
+    // Not all the time: a burst, a wait, another.
+    expect(bursts.length).toBeGreaterThanOrEqual(2);
+    expect(bursts.length).toBeLessThanOrEqual(5);
+    expect(bursts[0]?.beats).not.toEqual(bursts[1]?.beats);
+    const widest = Math.max(...jaw.map((sample) => sample.open));
+    expect(widest).toBeGreaterThan(0.15);
+    expect(widest).toBeLessThan(0.22);
+    for (const burst of bursts) {
+      expect(burst.beats.length).toBeGreaterThanOrEqual(6);
+      for (const beat of burst.beats) {
+        // What is heard and what is seen keep time: at each click the sound was promised, the mouth is all but shut.
+        const off = (sample: { time: number }): number => Math.abs((sample.time - burst.at) * STEP - beat);
+        const nearest = jaw.reduce((best, sample) => (off(sample) < off(best) ? sample : best));
+        expect(off(nearest)).toBeLessThan(STEP * 0.51);
+        expect(nearest.open).toBeLessThan(0.1);
+      }
+    }
+  });
+
   it("takes off at a meow, and at a crash", async () => {
     const sim = await flat();
     const fly = sim.fly;
