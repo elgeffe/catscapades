@@ -395,13 +395,14 @@ what it is made of: `nudge:ceramic` is a mug being pushed along a table,
 played, which is how the meow and the chatter were looked at as
 spectrograms.
 
-A meter earns its keep. Of sixteen meows recorded one after another, two were
-silent and two came out on one flat note at twice the level: Chrome, told at
-the same instant what value to be at and what curve to follow from there,
-now and then keeps the value and never starts on the curve (6 times in 120,
-tried by itself). The cat's voice is now set going a thirtieth of a second
-ahead, with the curve alone: tried by itself 480 times with none lost, and
-the next thirty meows and chatters recorded all came out as written.
+A meter earns its keep. Of sixteen meows recorded one after another, three
+were silent and three came out at twice the level, the one of those that was
+looked into being on a single flat note: Chrome, told at the same instant
+what value to be at and what curve to follow from there, now and then keeps
+the value and never starts on the curve (6 times in 120, tried by itself).
+The cat's voice is now set going a thirtieth of a second ahead, with the
+curve alone: tried by itself 480 times with none lost, and the next thirty
+meows and chatters recorded all came out as written.
 
 ## Tests
 
