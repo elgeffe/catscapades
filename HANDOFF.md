@@ -1,12 +1,13 @@
 # Handover
 
 First written on 30 November 2026, when work on this branch was stopped
-part-way at the owner's request, and brought up to date later the same day
-after they said to carry on and the cat's movement and shape were done. It
-says what is built, how it stands, what is known to be wrong and what is
-still to do, for whoever picks it up next and has seen none of it. Read `AGENTS.md` first (the rules of the house) and use the
-`README.md` as the long description of everything that exists; this file
-only says where the work had got to.
+part-way at the owner's request, and brought up to date twice later the same
+day after they said to carry on: once when the cat's movement and shape were
+done, and again when the person could pick the cat up. It says what is
+built, how it stands, what is known to be wrong and what is still to do, for
+whoever picks it up next and has seen none of it. Read `AGENTS.md` first
+(the rules of the house) and use the `README.md` as the long description of
+everything that exists; this file only says where the work had got to.
 
 ## Where it stands
 
@@ -14,7 +15,7 @@ only says where the work had got to.
   not merged. Pull request 7 (the cat's purr, meow and chatter, rebuilt) was
   merged into this branch and is part of it.
 - At the commit that last changed this file: `npm run typecheck` passes,
-  `npm test` passes (272 tests in 30 files, about 40 seconds), `npm run
+  `npm test` passes (292 tests in 32 files, about 40 seconds), `npm run
   build` passes.
 - What has been looked at and what has only been tested is said in each
   section below. Nothing here has been played by hand: every picture was
@@ -28,9 +29,10 @@ thing, in a game of mischief in the manner of *Untitled Goose Game*, with
 full freedom over how. It stays an original game: nothing is copied from
 either, and no asset files are added.
 
-The last feedback, which is what the unfinished work below comes from:
+The last feedback, and what became of it:
 
-1. "I got stuck in the bed for some reason." Done; see the next section.
+1. "I got stuck in the bed for some reason." Done; see "A cat that cannot
+   be left stuck".
 2. "I also still think the locomotion of the cat can be improved
    significantly, and the body shape." It is good now, they said, but the
    model in *Stray* was so much better that they wonder how close this can
@@ -42,8 +44,9 @@ The last feedback, which is what the unfinished work below comes from:
    back.
 
 The piece under way when the first two arrived was the person picking the
-cat up. Nobody asked for it: it was the next thing planned under the brief.
-It is part built, was set aside for them, and is what is left to do.
+cat up. Nobody asked for it by name: it was the next thing planned under the
+brief. It was set aside for them, and finished afterwards when the owner
+said to continue. See "The person picks the cat up".
 
 ## What is built
 
@@ -56,12 +59,149 @@ ground at a walk, trot and gallop, turning on the spot, stepping up and down
 that hunts, pounces, swats, pushes things off tables, washes, sleeps and
 chatters (`src/cat/controller.ts`, `leisure.ts`, `chatter.ts`); a flat with
 furniture and props (`src/world/`); a person with a day of their own, hands
-that take hold of things, a lap, and a hand to stroke the cat with
-(`src/human/`); a to-do list of mischief (`src/game/tasks.ts`); coats and
-builds that change while the cat is drawn; sound made from nothing
-(`src/audio/`); a title screen, settings and a pause menu (`src/ui/`).
+that take hold of things, a lap, a hand to stroke the cat with and two to
+pick it up with (`src/human/`); a to-do list of mischief
+(`src/game/tasks.ts`); coats and builds that change while the cat is drawn;
+sound made from nothing (`src/audio/`); a title screen, settings and a pause
+menu (`src/ui/`).
 
-## The last thing done: how the cat moves, and its shape
+## The last thing done: the person picks the cat up
+
+**What it is.** A cat that will not be shooed is lifted off what it is on,
+told off, carried to open floor and put down, and can fight or bite its way
+out of that. The README says how it plays ("Being picked up", and the
+paragraph on being held under "Controls") and how it is made ("Hanging from
+a pair of hands" for the cat's side, "A cat" for the person's).
+
+**When it happens** (`mayLift`, `beginLift` and the chase in `think`, all
+in `src/human/human.ts`). In the chase that shoos it, a cat on one of
+`PERCHES` (the desk, the laptop, the kitchen worktops, the dining table),
+with the person's hands empty, nothing in its mouth and no go at it in the
+last `LIFT_REST` seconds, is given `LIFT_BEAT` to show what it means to do.
+Sat down, or still for `LIFT_STILL`, it is lifted. Otherwise it is flapped
+at as it always was. The `lift` activity goes through `go`, `take`, `scold`
+(held up for 1.7 seconds), `carry`, `put` and `after`, and the moments the
+simulation reports are `lift`, `putdown`, `slip` (it fought its way out) and
+`bite`. Either of the last two does the to-do item `escape`.
+
+**Where each part of it lives.**
+
+- `src/cat/hang.ts`, `CatHang`: the cat's side, and all of it. `take`, then
+  `carry` every step with where the hands have got to; `struggle` (0 to 1),
+  `bite(side)`, `look` and `letGo`. The pelvis is a ball (`RUMP`) on a
+  string as long as the back, swept against the house and against whoever
+  has it. `TIP` is how far the chest will tip either way, `CRUMPLE` and
+  `STRETCH` how short and how long the back will go.
+- `src/cat/jump.ts`, `CatJump.drop()`: let go of with nothing under it, it
+  falls, turns over and lands.
+- `src/cat/controller.ts`: `pickUp`, `holdAt`, `putDown`, and `inHands`,
+  which is what the stick and the buttons do while it is held.
+- `src/human/lift.ts`: `Liftable`, the door the person reaches the cat
+  through, and `Lift`, what the two hands do with it (`reach`, `have`,
+  `lower`, `done`). `shown` holds it up in front of their face, `close` in
+  against their chest.
+- `src/human/human-body.ts`: nothing here knows about cats. What was added
+  is for anything had by its sides in two hands. Both wrists follow one
+  point between them (`between`) and come down from above onto a thing that
+  is turned across them (`FROM_ABOVE`); the thing can be held up (`raise`)
+  or up and in (`high`); and something `heavy` is moved slowly, and stays
+  where it has got to in the room while it is being put down (`handWas`).
+- `src/human/human.ts`: the activity itself (`liftCat`), where the cat is
+  taken (`carryOff`), which way round they turn with it (`wayRound`,
+  `roundClear`), and what is said.
+- `src/world/level.ts`: `setDowns`, the three places a cat is put down.
+- `src/game/simulation.ts` is what answers to `Liftable`. While the cat is
+  held the person is moved before it each step, so that it is posed where
+  their hands are and not where they were.
+- `src/game/tasks.ts` and `src/game/game.ts`: the to-do item and the two
+  prompts.
+- `src/lab/lab.ts`: `scene=held`, the two of them alone with a box.
+
+**How it is tested.** Three ways, each with less left out than the one
+before. `src/cat/hang.test.ts` (six tests) plays the cat alone, in hands
+that are only a point and a turn. `src/human/hands.test.ts` (four of its
+25) plays the body alone, with a stand-in for the cat that goes where it is
+taken. `src/human/lift.test.ts` (eight) plays the two of them in the flat:
+off the desk from either end, off the worktop face to face, a cat that
+walks off, one that walks out from between the hands, fighting,
+half-hearted fighting, and a bite. `src/world/level.test.ts` and
+`src/human/human.test.ts` hold the places a cat is put down to open floor
+that the person can get to. `src/game/tasks.test.ts` only holds the to-do
+item to getting away and not to being put down: it is told the moments and
+plays none of it, so the item is done for real in `lift.test.ts`.
+
+**How it measures.** Played from seven places with a cat that does nothing
+about it. The times are seconds into the day.
+
+| where the cat is | told off | lifted | put down |
+| --- | --- | --- | --- |
+| stood on the desk, east end (4.75, 0.74, 3.95) | 0.0 | 4.1 | 9.9 |
+| stood on the desk, west end (3.9, 0.74, 3.95) | 0.0 | 1.9 | 7.8 |
+| sat on the laptop (4.3, 0.76, 3.93) | 0.0 | 1.9 | 8.3 |
+| sat on the worktop (-1.2, 0.9, 3.95) | 28.2 | 31.9 | 38.5 |
+| stood at the worktop's east end (0.2, 0.9, 3.9) | 28.4 | 31.5 | 37.8 |
+| stood on the worktop's west arm (-3.62, 0.9, 3.0) | 28.0 | 32.4 | 41.2 |
+| stood at the edge of the dining table (-0.4, 0.78, 1.5) | 27.5 | 30.7 | 36.6 |
+
+Carried, the cat hangs within 42 degrees of upright at all seven. Lowering
+it takes 1.3 to 1.5 seconds, and it is let go of with its ribs about 36 cm
+off the floor and its hind paws on it. Fighting flat out gets it out in 1.3
+seconds, and a bite at once.
+
+**Three faults found on the way, and what found them.**
+
+- Fingertips came through the far side of a cat that stood across the
+  person, because each hand made its own way to its side of it. Seen in
+  pictures from the lab. The two now follow one point between them, and
+  come down onto such a cat from above.
+- The cat dipped 6 cm too low as it was put down. The hands are steered in
+  the frame of the shoulders, and the shoulders came down a second time
+  when the person went from bowing to squatting. Found by the test of the
+  hands alone, the first time it was run: the test in the flat had passed.
+  Something heavy that is on its way down is now kept where it is in the
+  room.
+- Off the desk, the cat was dragged level across the back of the desk
+  chair. They set off while they were still turning, as they do with empty
+  hands, and what they held out in front of them went sideways through
+  whatever stood next to them. Seen in the first pictures from the game,
+  with every test passing. Now they bring it in against their chest, turn
+  round where they stand, the long way if the chair is in the short way,
+  and only then set off; and the tests measure how upright it hangs while
+  it is carried.
+
+**What was looked at, and what was not.** Looked at, in pictures from the
+headless renderer. In the lab: strips of the whole of it in clay and in
+fur, from the side, from three-quarters, from in front and from above,
+with the cat square to the person, across them either way, facing them and
+at angles between, standing and sat; a cat fighting, biting, and let go of
+in mid-air; and the put-down and the turn against the chest again after
+each was changed. In the game: six moments of a cat being taken off the
+desk, one fighting, one biting, and the turn and the put-down in the
+kitchen. Not looked at: anything moving. Being held up face to face in the
+kitchen was only seen from behind. The prompts were seen with the
+keyboard's names on them and not a gamepad's. What the cat says about being
+picked up is its ordinary meow at 0.7 of its level and 0.42 seconds long,
+and was not metered by itself.
+
+**Known to be still wrong.**
+
+- The palms go about a centimetre into the cat's sides while one taken
+  side-on is brought round square (`TURN_RATE` in `src/human/lift.ts`).
+- Only the pelvis is kept out of things, as a ball (`RUMP` in
+  `src/cat/hang.ts`). A hanging hind foot or the tail can pass through the
+  edge of something, and the tip of the tail dips a centimetre or two into
+  the floor for a frame as the cat is put down.
+- Where neither way round is clear they turn the short way, and the cat's
+  hindquarters ride up over whatever is there. The east end of the worktop
+  is the worst of the seven places: that is where it tips to 42 degrees.
+- Sat back on its hind paws as it is put down, its hocks are not laid on
+  the floor as a sitting cat's are (`heel` is 0 all through `hang.ts`).
+- To get both hands to a cat at the back of a worktop they bow a long way
+  over it, where a person would step in closer.
+- It hangs from two hands by its ribs all the way. Anybody carrying a cat
+  further than across a room has a hand under its hindquarters.
+
+## Before that: how the cat moves, and its shape
 
 **What was wrong.** Found by measuring, frame by frame, before anything was
 changed. The numbers are for the commit before this work (`8d1a9f8`).
@@ -201,7 +341,7 @@ that is the test that counts.
   at equal Froude numbers, for scaling to this cat's legs. Recalled, not
   looked up again: check them before leaning on them further.
 
-## Before that: a cat that cannot be left stuck
+## And before that: a cat that cannot be left stuck
 
 **What was wrong.** The bed's frame stood 3 cm proud of the mattress all
 round, as ground, 22 cm below the mattress top. Beside the pillows, where the
@@ -282,44 +422,35 @@ stood on it with its paws on it. Nobody has played it.
 
 ## Still to do
 
-### The person picking the cat up
+Nothing is part-built. What is left is what nobody has done yet, what is
+known to be wrong, and what was meant to come next.
 
-Part built, never run, and nothing uses it yet.
+**Nobody has played it.** Every picture was taken by the headless renderer,
+of one moment, and every sound was metered. Whether the cat moves well,
+whether being picked up feels like being picked up and whether any of it
+sounds right wants a person with a keyboard, a gamepad and ears. That comes
+before building anything more, because it will say what to build.
 
-What is in the tree:
+**What is known to be wrong** is listed at the end of each of the three
+sections above.
 
-- `src/cat/hang.ts`, `CatHang`: the cat's side of being held. Two hands have
-  it round the ribs (`take`, then `carry` each step); the chest goes where
-  the hands go; the hindquarters hang from the back as a weight on a string
-  and swing; a paw stays on what it stands on until its leg runs out and
-  then hangs; it can kick (`struggle`), snap at a hand (`bite`), and be let
-  go of (`letGo`) to come down onto its forepaws or, with nothing under it,
-  to fall. **This file has never been executed.** Treat it as a careful
-  draft.
-- `CatJump.drop()` in `src/cat/jump.ts`: a cat let go of in mid-air falls,
-  turns over and lands on its feet. Written with `landing()` split out of
-  the leap for it to share. Not tested.
-- `ribs` among the landmarks in `src/cat/anatomy.ts` and `Cat.ribs()` in
-  `src/cat/cat.ts`: where the hands go and how wide the cat is there.
-  `Cat.heading` now answers sensibly for a cat that is up on end.
+**What was meant to come next.**
 
-What is not there, and was the plan:
-
-- A door for it in `HumanWorld`, like `Strokable` in `src/human/fuss.ts`:
-  the person knows the cat only through that interface, and `AGENTS.md`
-  says anything else laid on the cat comes through the same door. Call it
-  `Liftable`, in a new `src/human/lift.ts`.
-- An activity for the person: walk up, get down to it, two hands round its
-  ribs, lift, carry, put down, let go. When they do it is still to be
-  decided; lifting a cat off the worktop or the table instead of shooing it
-  was the first idea.
-- Somewhere to put it down, which only `src/world/level.ts` may know.
-- A held state in `src/cat/controller.ts`: what the stick and the buttons
-  do in somebody's hands (wriggle, bite, be dropped).
-- While it is held, the person has to be moved before the cat in
-  `src/game/simulation.ts`, so that the hands are where they are this step.
-- A test that plays it in the flat (`src/game/carry.test.ts` was the name
-  meant for it) and a scene in the lab to look at it (`scene=held`).
+- Picking a cat up off the floor: one that is under their feet in the
+  kitchen, or one that has the fish in its mouth. `mayLift` in
+  `src/human/human.ts` only looks at `PERCHES`, and will not have a cat
+  with something in its mouth. `CatHang` does not mind what it is lifted
+  off: its tests lift it off a floor. Whether the body can get two hands
+  down to a cat at its feet has not been tried.
+- A hand under its hindquarters once it is being carried, and the cat
+  settling onto it.
+- A figure of its own on the card at the end of the day. Being lifted is
+  counted with being shooed (`src/game/game.ts`).
+- More places to be put down than three, and one chosen for a reason and
+  not only for being the nearest: out of the room it was in, or on its bed.
+- From the list under how the cat moves: a head carried lower at a walk, a
+  step across a gap narrower than the cat, paws in one line on a ledge, a
+  walk that breaks into a trot gradually.
 
 ## Things that cost time, so that they need not again
 
@@ -359,3 +490,24 @@ What is not there, and was the plan:
 - Anything that goes through a spring arrives late. What has to keep time
   with the legs (the rise and fall of a stride) is read off the legs and
   added after the spring.
+- The person's hands are steered in the frame of their shoulders and
+  low-passed there. When the trunk moves (a bow becoming a squat) whatever
+  they hold moves with it, and comes to rest late. What has to stay where
+  it is in the room has to be held there in the room's frame (`handWas` in
+  `src/human/human-body.ts`).
+- Two hands on one thing cannot each find their own way to it. One arrives
+  first and goes through the thing. Steer the point between them.
+- A person who sets off while still turning swings what they hold out
+  through whatever is beside them. Their way across the flat is found for
+  their feet, not for what is in their hands.
+- A cat let go of in mid-air is not `jump.airborne` until its own next
+  step. For that one step it was a cat standing at the feet of whoever let
+  go of it, and they tripped over it. Ask `Simulation.catAirborne`.
+- `day()`, `carried()` and `until()` in `src/human/lift.test.ts` are the
+  instruments for anything about being picked up: copy them into a script,
+  run it with `npx vite-node`, and print what the tests only compare. The
+  person does not get to the kitchen until about 28 seconds into the day,
+  so anything played there is slow.
+- A camera placed by hand for a picture in the game (`cam=`, `look=`) is as
+  often as not inside a wall the first time. Look at every picture before
+  believing it shows anything.
