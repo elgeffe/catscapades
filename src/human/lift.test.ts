@@ -100,6 +100,12 @@ interface Carried {
   onItsBack: number;
   /** Seconds of it that its nose was below its tail. */
   headFirst: number;
+  /** The same at its worst while it was being carried off: turned round with, and walked away with. */
+  swung: number;
+  /** How far round they turned with it before they set off, radians: more than half a turn is the long way round. */
+  round: number;
+  /** How far they had got from where they stood to take it before they were facing the way they were going, metres. */
+  crabbed: number;
   /** True if it had a hind paw on something when the hands opened. */
   stoodAtTheEnd: boolean;
 }
@@ -115,8 +121,11 @@ function carried(today: Day, seconds: number, command: () => CatCommand = create
   const hang = sim.controller.hang;
   const pose = sim.cat.rig.pose;
   const was = human.position.clone();
-  const out: Carried = { time: 0, stages: [], highest: -Infinity, lowest: Infinity, walked: 0, noseDown: Infinity, onItsBack: Infinity, headFirst: 0, stoodAtTheEnd: false };
+  const out: Carried = { time: 0, stages: [], highest: -Infinity, lowest: Infinity, walked: 0, noseDown: Infinity, onItsBack: Infinity, headFirst: 0, swung: Infinity, round: 0, crabbed: 0, stoodAtTheEnd: false };
   const stretched: Record<LegId, number> = { FL: 0, FR: 0, HL: 0, HR: 0 };
+  let facing = human.body.yaw;
+  let off = 0;
+  let underWay = false;
   expect(sim.catHeld).toBe(true);
   while (sim.catHeld && out.time < seconds) {
     out.stoodAtTheEnd = sim.catStanding;
@@ -126,7 +135,18 @@ function carried(today: Day, seconds: number, command: () => CatCommand = create
     if (!sim.catHeld) break;
     const now = stage(human);
     if (out.stages[out.stages.length - 1] !== now) out.stages.push(now);
-    out.walked += human.position.distanceTo(was);
+    const stride = human.position.distanceTo(was);
+    out.walked += stride;
+    if (now === "carry" && !underWay) {
+      // Turning round with it: until they are going at something like a walk, the way they face.
+      out.round += Math.atan2(Math.sin(human.body.yaw - facing), Math.cos(human.body.yaw - facing));
+      off += stride;
+      if (human.body.speed > 0.6) {
+        underWay = true;
+        out.crabbed = off;
+      }
+    }
+    facing = human.body.yaw;
     was.copy(human.position);
     // They have hold of it, and it knows it.
     expect(human.body.grasp).not.toBeNull();
@@ -166,6 +186,7 @@ function carried(today: Day, seconds: number, command: () => CatCommand = create
     // Its hindquarters hang in front of them or beside them, not through them.
     expect(Math.hypot(pose.pelvisPosition.x - human.position.x, pose.pelvisPosition.z - human.position.z)).toBeGreaterThan(0.2);
     out.noseDown = Math.min(out.noseDown, nose.set(0, 0, 1).applyQuaternion(pose.chestRotation).y);
+    if (now === "carry") out.swung = Math.min(out.swung, nose.y);
     if (nose.y < -0.15) out.headFirst += STEP;
     out.onItsBack = Math.min(out.onItsBack, nose.set(0, 1, 0).applyQuaternion(pose.chestRotation).y);
   }
@@ -220,11 +241,16 @@ describe("a cat that stays where it has been told not to be", () => {
     expect(rest.walked).toBeGreaterThan(1);
     expect(Math.max(trip.highest, rest.highest)).toBeGreaterThan(1.15);
     expect(rest.lowest).toBeLessThan(0.36);
-    // The right way up all the way: never stood on its head, never laid on its back, and hung by its ribs for all but a moment of it
-    // (its hindquarters ride up over the back of the desk chair as it is swung past that).
-    expect(Math.min(trip.noseDown, rest.noseDown)).toBeGreaterThan(-0.65);
+    // The right way up all the way: never stood on its head, never laid on its back.
+    expect(Math.min(trip.noseDown, rest.noseDown)).toBeGreaterThan(-0.1);
     expect(Math.min(trip.onItsBack, rest.onItsBack)).toBeGreaterThan(-0.42);
-    expect(trip.headFirst + rest.headFirst).toBeLessThan(0.3);
+    expect(trip.headFirst + rest.headFirst).toBe(0);
+    // They turned round with it where they stood, the short way, and only then set off: it hung from their hands by its ribs
+    // the whole way, and its hindquarters went nowhere near the back of the desk chair.
+    expect(Math.abs(rest.round)).toBeGreaterThan(1.5);
+    expect(Math.abs(rest.round)).toBeLessThan(Math.PI);
+    expect(rest.crabbed).toBeLessThan(0.12);
+    expect(rest.swung).toBeGreaterThan(0.6);
     // Its hind paws were on the floor before the hands opened.
     expect(rest.stoodAtTheEnd).toBe(true);
     expect(moments).toEqual(["scold", "lift", "putdown"]);
@@ -250,6 +276,23 @@ describe("a cat that stays where it has been told not to be", () => {
     expect(until(today, 12, () => human.activity.kind === "station" && human.activity.stage === "use")).toBeGreaterThan(0);
     expect(moments).toEqual(["scold", "lift", "putdown"]);
     expect(human.body.gesture).not.toBe("hold");
+  });
+
+  it("is turned round with the long way if the back of the chair is in the way of the short one", async () => {
+    const today = await day();
+    const { sim, moments } = today;
+    // At the other end of the desk: they come round the other side of their chair for it, and the chair is then between them and the way out.
+    sim.teleport(new THREE.Vector3(3.9, 0.7425, 3.95), -HALF);
+    expect(until(today, 8, () => sim.catHeld)).toBeGreaterThan(0);
+    const trip = carried(today, 15);
+    expect(trip.stages).toEqual(["scold", "carry", "put"]);
+    expect(moments).toEqual(["scold", "lift", "putdown"]);
+    // More than half a turn, on the spot, and the cat hanging straight down from their hands all the way round.
+    expect(Math.abs(trip.round)).toBeGreaterThan(Math.PI);
+    expect(Math.abs(trip.round)).toBeLessThan(4.1);
+    expect(trip.crabbed).toBeLessThan(0.12);
+    expect(trip.swung).toBeGreaterThan(0.6);
+    expect(trip.headFirst).toBe(0);
   });
 
   it("is taken face to face off the kitchen worktop, if that is how it is sat, and put down by its bowls", async () => {
@@ -280,8 +323,10 @@ describe("a cat that stays where it has been told not to be", () => {
     const rest = carried(today, 15);
     expect(rest.stages).toEqual(["scold", "carry", "put"]);
     expect(rest.walked).toBeGreaterThan(1.5);
-    // Stood on end is as far over as it ever went.
+    // Stood on end is as far over as it ever went, and carried off it hung from their hands.
     expect(Math.min(trip.onItsBack, rest.onItsBack)).toBeGreaterThan(-0.42);
+    expect(rest.swung).toBeGreaterThan(0.6);
+    expect(rest.crabbed).toBeLessThan(0.12);
     expect(rest.stoodAtTheEnd).toBe(true);
     expect(moments).toEqual(["scold", "lift", "putdown"]);
 
@@ -377,7 +422,7 @@ describe("a cat in their hands", () => {
 
   it("takes twice as long to get out if it only half means it", async () => {
     const today = await day();
-    const { tasks, moments } = today;
+    const { sim, tasks, moments } = today;
     takenOffDesk(today);
     carried(today, 0.8);
     const half = (): CatCommand => {
@@ -390,6 +435,11 @@ describe("a cat in their hands", () => {
     expect(trip.time).toBeLessThan(3);
     expect(moments).toEqual(["scold", "lift", "slip"]);
     expect(tasks.get("escape").done).toBe(true);
+    // By then they were walking off with it. It comes down in front of their feet, and they have stopped by the time it does: nobody goes over it.
+    expect(trip.stages).toContain("carry");
+    expect(until(today, 2, () => onItsFeet(sim))).toBeGreaterThan(0);
+    until(today, 1, () => false);
+    expect(moments).toEqual(["scold", "lift", "slip"]);
   });
 
   it("gets out by biting: one snap at a hand and both of them open", async () => {

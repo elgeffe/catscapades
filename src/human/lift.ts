@@ -107,6 +107,13 @@ export class Lift {
   phase: LiftPhase = "done";
   /** Whether it is held up in front of their face while they have it, or down where it is carried. */
   shown = false;
+  /**
+   * Whether it is held up against their chest instead: as high, but in
+   * close. That is how they turn round with it. Held out, or let down to
+   * where it is carried, its hindquarters are swung through whatever is
+   * next to them: the thing it was taken off, or the back of a chair.
+   */
+  close = false;
   /** Seconds the hands have had it. */
   time = 0;
   /** True once it has been put down where it was being taken and let go of there: not dropped, and not lost. */
@@ -190,9 +197,11 @@ export class Lift {
     this.active = true;
     this.phase = "reach";
     this.shown = false;
+    this.close = false;
     this.timer = 0;
     this.time = 0;
     this.body.raise = 0;
+    this.body.high = 0;
   }
 
   /**
@@ -207,6 +216,7 @@ export class Lift {
     this.timer = 0;
     this.phase = "lower";
     this.shown = false;
+    this.close = false;
   }
 
   /** Opens the hands, wherever they have got to with it. */
@@ -221,10 +231,12 @@ export class Lift {
     this.active = false;
     this.phase = "done";
     this.shown = false;
+    this.close = false;
     const body = this.body;
     body.grasp = null;
     body.graspTurn = 0;
     body.raise = 0;
+    body.high = 0;
     if (body.gesture === "reach" || body.gesture === "hold" || body.gesture === "place") body.gesture = "swing";
   }
 
@@ -273,6 +285,7 @@ export class Lift {
     if (this.phase === "have") {
       body.gesture = "hold";
       body.raise = this.shown || this.clear < CLEAR_FOR ? 1 : 0;
+      body.high = this.close ? 1 : 0;
       return true;
     }
     // Down to the floor, and no faster at the end of it than at the start.
@@ -280,6 +293,7 @@ export class Lift {
     const along = clamp01(this.timer / this.length);
     body.gesture = "place";
     body.raise = 0;
+    body.high = 0;
     body.reach.lerpVectors(this.from, this.to, along * along * (3 - 2 * along));
     if (along < 1) return true;
     body.held(at, hands);
