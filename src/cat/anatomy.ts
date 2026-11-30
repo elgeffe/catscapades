@@ -161,7 +161,11 @@ const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 // rather than a re-measure of forty muscle insertions.
 const LOIN_FRONT = 0.060;
 const LOIN_BACK = -0.085;
-const LOIN_SCALE = 0.70;
+// How far to either side of the middle of the back the skin is asked which bones carry it, and how much each side's
+// answer counts for, when the line down the back is drawn.
+const BACK_ACROSS = 0.014;
+const BACK_ACROSS_SHARE = 0.25;
+const LOIN_SCALE = 0.76;
 const bodyZ = (z: number): number => {
   if (z >= LOIN_FRONT) return z;
   if (z >= LOIN_BACK) return LOIN_FRONT + (z - LOIN_FRONT) * LOIN_SCALE;
@@ -174,7 +178,7 @@ const B = (p: V3): V3 => [p[0], p[1], bodyZ(p[2])];
  * cage is, and how far along the cat, which is just behind its elbows and
  * forward of the loin, where there are ribs under the hands and not belly.
  */
-const RIBS_HEIGHT = 0.172;
+const RIBS_HEIGHT = 0.185;
 const RIBS_Z = 0.062;
 
 // ---- joints (left side where paired) -----------------------------------------
@@ -259,18 +263,25 @@ const TAIL_SEGMENT_LENGTH = 0.0178;
 
 // The hind leg stands as a cat's does: thigh sloping forward at about 60 degrees,
 // shin back at just under 40, the long foot near upright. Thigh and shin are
-// 0.44 and 0.47 of the hip's height, which leaves the stifle open at close to a
-// right angle with room to fold in the swing and to straighten in a leap.
-const HIP: V3 = B([0.036, 0.197, -0.150]);
-const KNEE: V3 = B([0.047, 0.123, -0.107]);
-const HOCK: V3 = B([0.040, 0.0665, -0.180]);
-const HIND_KNUCKLE: V3 = B([0.038, 0.016, -0.161]);
+// 0.43 and 0.46 of the hip's height, which leaves the stifle open at close to a
+// right angle with room to fold in the swing and to straighten in a leap. The
+// hock stands a good third of the way up to the hip, and the feet stand nearer
+// together than the hips are wide: a cat walks on a narrow track.
+const HIP: V3 = B([0.034, 0.197, -0.150]);
+const KNEE: V3 = B([0.043, 0.124, -0.107]);
+const HOCK: V3 = B([0.034, 0.071, -0.181]);
+const HIND_KNUCKLE: V3 = B([0.033, 0.016, -0.163]);
 
-const SCAPULA: V3 = [0.040, 0.236, 0.090];
-const SHOULDER: V3 = [0.049, 0.172, 0.132];
-const ELBOW: V3 = [0.046, 0.106, 0.072];
-const WRIST: V3 = [0.037, 0.038, 0.096];
-const FRONT_KNUCKLE: V3 = [0.036, 0.015, 0.106];
+// The foreleg hangs from a shoulder blade that lies flat against a narrow
+// chest, the top of it beside the spine. Upper arm and forearm are the same
+// length, and the elbow is level with the bottom of the chest, half-way up the
+// cat: all of the forearm shows under the body, which is what makes a cat's
+// forelegs look as long as they do.
+const SCAPULA: V3 = [0.028, 0.238, 0.088];
+const SHOULDER: V3 = [0.036, 0.184, 0.128];
+const ELBOW: V3 = [0.038, 0.124, 0.066];
+const WRIST: V3 = [0.032, 0.040, 0.084];
+const FRONT_KNUCKLE: V3 = [0.031, 0.015, 0.094];
 
 const PAD_HEIGHT = 0.015;
 
@@ -494,20 +505,24 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   };
 
   // ---- trunk ---------------------------------------------------------------------
-  // Cross-sections along the body: z, centre height, half-width, half-height.
-  const belly = 0.004 + chonk * 0.016;
+  // Cross-sections along the body: z, the top of it, the bottom of it, and half
+  // its width. A cat is narrow and deep in the chest, widest at the last ribs
+  // and drawn up and in at the loin; its back dips a little behind the
+  // shoulders and is highest over the hips. What hangs under that is fat, and
+  // goes by `chonk`: the lean cat is as much of it as is bone and muscle.
+  const belly = 0.001 + chonk * 0.019;
   const girth = 1 + chonk * 0.16;
   const stations: readonly (readonly [number, number, number, number])[] = [
-    [-0.192, 0.203, 0.030, 0.033],
-    [-0.150, 0.193, 0.050 * girth, 0.052],
-    [-0.095, 0.186 - belly * 0.4, 0.050 * girth, 0.053 + belly * 0.5],
-    [-0.040, 0.182 - belly * 0.5, 0.054 * girth, 0.058 + belly * 0.6],
-    [0.025, 0.179 - belly * 0.3, 0.057 * girth, 0.063 + belly * 0.4],
-    [0.085, 0.178, 0.055 * (1 + chonk * 0.08), 0.066],
-    [0.130, 0.184, 0.047, 0.059],
-    [0.162, 0.198, 0.033, 0.041],
+    [-0.192, 0.236, 0.172, 0.026],
+    [-0.150, 0.247, 0.150, 0.043 * girth],
+    [-0.095, 0.245, 0.147 - belly * 0.9, 0.040 * girth],
+    [-0.040, 0.241, 0.139 - belly * 1.1, 0.045 * girth],
+    [0.025, 0.239, 0.130 - belly * 0.7, 0.048 * girth],
+    [0.085, 0.241, 0.126, 0.044 * (1 + chonk * 0.08)],
+    [0.130, 0.241, 0.136, 0.034],
+    [0.162, 0.238, 0.162, 0.027],
   ];
-  part("trunk", new Loft(stations.map(([z, y, rx, ry]) => ({ at: B([0, y, z]), radii: [rx, ry] })), [1, 0, 0], 0.75), {
+  part("trunk", new Loft(stations.map(([z, top, bottom, rx]) => ({ at: B([0, (top + bottom) / 2, z]), radii: [rx, (top - bottom) / 2] })), [1, 0, 0], 0.75), {
     relax: 1,
     bind: trunkBind,
     k: 0.02,
@@ -515,8 +530,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     fur: 0.015,
     falloff: 0.036,
   });
-  // Withers: the muscle that fills the saddle between the shoulder blades.
-  part("withers", new Ellipsoid([0, 0.2265, 0.100], [0.029, 0.017, 0.046]), {
+  // Withers: the muscle that fills the saddle between the shoulder blades. It
+  // lies a little lower than the tops of them, so that they show when they rise.
+  part("withers", new Ellipsoid([0, 0.2235, 0.098], [0.021, 0.016, 0.044]), {
     relax: 1,
     bind: trunkBind,
     k: 0.02,
@@ -525,7 +541,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     falloff: 0.03,
   });
   // Deep chest keel between the forelegs.
-  part("sternum", Ellipsoid.euler([0, 0.137, 0.098], [0.031, 0.027, 0.062], [0.16, 0, 0]), {
+  part("sternum", Ellipsoid.euler([0, 0.150, 0.096], [0.025, 0.025, 0.058], [0.16, 0, 0]), {
     relax: 1,
     bind: trunkBind,
     k: 0.022,
@@ -538,8 +554,8 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   softMass("bellyMid", {
     relax: 1,
     host: wall("spine3"),
-    centre: B([0, 0.131 - belly * 0.8, -0.004]),
-    radii: [0.036 * girth, 0.017 + belly * 0.6, 0.046],
+    centre: B([0, 0.150 - belly * 0.9, -0.004]),
+    radii: [0.032 * girth, 0.014 + belly * 0.6, 0.044],
     region: Region.Belly,
     fur: 0.016,
     soft: 0.74,
@@ -554,8 +570,8 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   softMass("bellyPouch", {
     relax: 1,
     host: wall("spine1"),
-    centre: B([0, 0.131 - belly * 1.1, -0.066]),
-    radii: [0.031 * girth, 0.017 + belly * 0.8, 0.042],
+    centre: B([0, 0.157 - belly * 1.2, -0.066]),
+    radii: [0.026 * girth, 0.013 + belly * 0.8, 0.038],
     region: Region.Belly,
     fur: 0.017,
     soft: 0.82,
@@ -570,8 +586,8 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   softMass("breast", {
     relax: 0.8,
     host: wall("chest"),
-    centre: [0, 0.156, 0.150],
-    radii: [0.028, 0.031, 0.021],
+    centre: [0, 0.167, 0.140],
+    radii: [0.023, 0.028, 0.018],
     region: Region.Chest,
     fur: 0.019,
     soft: 0.55,
@@ -584,10 +600,10 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
 
   // ---- neck ------------------------------------------------------------------------
   part("neck", new Loft([
-    { at: [0, 0.188, 0.122], radii: [0.046, 0.053] },
-    { at: [0, 0.208, 0.146], radii: [0.043, 0.048] },
-    { at: [0, 0.229, 0.168], radii: [0.040, 0.042] },
-    { at: [0, 0.251, 0.190], radii: [0.037, 0.036] },
+    { at: [0, 0.194, 0.122], radii: [0.034, 0.045] },
+    { at: [0, 0.211, 0.146], radii: [0.033, 0.040] },
+    { at: [0, 0.230, 0.168], radii: [0.032, 0.036] },
+    { at: [0, 0.251, 0.190], radii: [0.032, 0.033] },
   ], [1, 0, 0], 0.6), {
     relax: 0.6,
     bind: neckBind,
@@ -600,7 +616,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     relax: 0.6,
     host: "neck1",
     centre: [0, 0.2405, 0.1430],
-    radii: [0.031, 0.014, 0.034],
+    radii: [0.025, 0.012, 0.032],
     euler: [-0.6, 0, 0],
     region: Region.Neck,
     fur: 0.015,
@@ -614,8 +630,8 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   softMass("throat", {
     relax: 0.5,
     host: "neck2",
-    centre: [0, 0.2040, 0.1730],
-    radii: [0.027, 0.017, 0.027],
+    centre: [0, 0.2070, 0.1730],
+    radii: [0.022, 0.015, 0.025],
     euler: [-0.75, 0, 0],
     region: Region.Chest,
     fur: 0.015,
@@ -872,20 +888,20 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   for (let index = 0; index < TAIL_SEGMENTS; index += 1) {
     const t0 = index / TAIL_SEGMENTS;
     const t1 = (index + 1) / TAIL_SEGMENTS;
-    const radius = (t: number): number => 0.0155 - 0.0045 * t - 0.003 * t * t * t;
+    const radius = (t: number): number => 0.0112 - 0.0034 * t - 0.0022 * t * t * t;
     const z0 = TAIL_BASE[2] - index * TAIL_SEGMENT_LENGTH;
     const z1 = z0 - TAIL_SEGMENT_LENGTH;
     part(`tail${index}`, new Limb([0, TAIL_BASE[1], z0], [0, TAIL_BASE[1], z1], radius(t0), radius(t1)), {
       bind: `tail${index}`,
       k: 0.01,
       region: Region.Tail,
-      fur: 0.019 * (1 - 0.25 * t1),
+      fur: 0.015 * (1 - 0.3 * t1),
       falloff: 0.02,
       lean: 0.55,
     });
   }
   // Root of the tail swells into the rump.
-  part("tailRoot", new Limb(B([0, 0.214, -0.172]), B([0, 0.221, -0.204]), [0.026, 0.024], [0.017, 0.017]), {
+  part("tailRoot", new Limb(B([0, 0.216, -0.172]), B([0, 0.221, -0.204]), [0.022, 0.022], [0.0135, 0.0135]), {
     relax: 1,
     bind: "pelvis",
     k: 0.016,
@@ -904,7 +920,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     const hind = side > 0 ? "HL" : "HR";
 
     // -- foreleg: scapula rides free on the rib cage --
-    part(`scapulaBlade.${s}`, Ellipsoid.along(m([0.0235, 0.2390, 0.0900]), m([0.0490, 0.1740, 0.1310]), [0.0105, 0.0265], sideHint, 1.05), {
+    part(`scapulaBlade.${s}`, Ellipsoid.along(m([0.0195, 0.2415, 0.0875]), m([0.0370, 0.1850, 0.1275]), [0.0085, 0.0240], sideHint, 1.05), {
       relax: 1,
       bind: `scapula.${s}`,
       k: 0.02,
@@ -917,8 +933,8 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     muscle(`neckStrap.${s}`, {
       relax: 0.6,
       from: ["head", m(H(1.9, -0.9, -2.3))],
-      to: [`scapula.${s}`, m([0.0460, 0.1830, 0.1370])],
-      radii: [0.0150, 0.0190],
+      to: [`scapula.${s}`, m([0.0350, 0.1900, 0.1320])],
+      radii: [0.0110, 0.0165],
       host: "neck2",
       channel: "none",
       region: Region.Neck,
@@ -934,9 +950,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`deltoid.${s}`, {
       relax: 1,
-      from: [`scapula.${s}`, m([0.051, 0.214, 0.100])],
-      to: [`humerus.${s}`, m([0.051, 0.142, 0.112])],
-      radii: [0.0145, 0.023],
+      from: [`scapula.${s}`, m([0.036, 0.222, 0.097])],
+      to: [`humerus.${s}`, m([0.040, 0.156, 0.106])],
+      radii: [0.0105, 0.0200],
       host: `scapula.${s}`,
       channel: `${front}.ext`,
       region: Region.LegFront,
@@ -946,7 +962,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       tenseHz: 12,
       sideHint,
     });
-    part(`upperArm.${s}`, new Limb(m(SHOULDER), m(ELBOW), [0.0185, 0.0255], [0.0155, 0.0195], sideHint), {
+    part(`upperArm.${s}`, new Limb(m(SHOULDER), m(ELBOW), [0.0135, 0.0215], [0.0120, 0.0170], sideHint), {
       relax: 0.8,
       bind: `humerus.${s}`,
       k: 0.015,
@@ -955,9 +971,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`triceps.${s}`, {
       relax: 0.8,
-      from: [`scapula.${s}`, m([0.050, 0.198, 0.084])],
-      to: [`radius.${s}`, m([0.047, 0.111, 0.058])],
-      radii: [0.0155, 0.0215],
+      from: [`scapula.${s}`, m([0.036, 0.206, 0.080])],
+      to: [`radius.${s}`, m([0.039, 0.131, 0.051])],
+      radii: [0.0115, 0.0190],
       host: `humerus.${s}`,
       channel: `${front}.ext`,
       region: Region.LegFront,
@@ -970,9 +986,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`biceps.${s}`, {
       relax: 0.7,
-      from: [`scapula.${s}`, m([0.048, 0.178, 0.141])],
-      to: [`radius.${s}`, m([0.045, 0.096, 0.085])],
-      radii: [0.0115, 0.0125],
+      from: [`scapula.${s}`, m([0.036, 0.190, 0.136])],
+      to: [`radius.${s}`, m([0.037, 0.114, 0.078])],
+      radii: [0.0090, 0.0110],
       host: `humerus.${s}`,
       channel: `${front}.flex`,
       region: Region.LegFront,
@@ -984,9 +1000,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`pectoral.${s}`, {
       relax: 1,
-      from: [wall("chest"), m([0.010, 0.137, 0.126])],
-      to: [`humerus.${s}`, m([0.045, 0.140, 0.114])],
-      radii: [0.0165, 0.021],
+      from: [wall("chest"), m([0.008, 0.150, 0.122])],
+      to: [`humerus.${s}`, m([0.035, 0.153, 0.106])],
+      radii: [0.0130, 0.0180],
       host: wall("chest"),
       channel: `${front}.flex`,
       region: Region.Chest,
@@ -999,9 +1015,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`latissimus.${s}`, {
       relax: 1,
-      from: [wall("spine4"), h([0.030, 0.203, 0.016])],
-      to: [`humerus.${s}`, m([0.046, 0.136, 0.094])],
-      radii: [0.011, 0.026],
+      from: [wall("spine4"), h([0.028, 0.205, 0.016])],
+      to: [`humerus.${s}`, m([0.038, 0.150, 0.090])],
+      radii: [0.0085, 0.0220],
       host: wall("spine5"),
       channel: `${front}.ext`,
       region: Region.Torso,
@@ -1011,7 +1027,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       tenseHz: 9,
       sideHint,
     });
-    part(`forearm.${s}`, new Limb(m(ELBOW), m(WRIST), [0.0150, 0.0180], [0.0114, 0.0124], sideHint), {
+    part(`forearm.${s}`, new Limb(m(ELBOW), m(WRIST), [0.0125, 0.0155], [0.0100, 0.0108], sideHint), {
       relax: 0.2,
       bind: `radius.${s}`,
       k: 0.01,
@@ -1021,9 +1037,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`forearmFlexor.${s}`, {
       relax: 0.2,
-      from: [`humerus.${s}`, m([0.046, 0.112, 0.066])],
-      to: [`metacarpus.${s}`, m([0.037, 0.040, 0.092])],
-      radii: [0.0105, 0.0115],
+      from: [`humerus.${s}`, m([0.038, 0.129, 0.060])],
+      to: [`metacarpus.${s}`, m([0.032, 0.042, 0.080])],
+      radii: [0.0090, 0.0105],
       host: `radius.${s}`,
       channel: `${front}.ext`,
       region: Region.LegFront,
@@ -1038,7 +1054,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       falloff: 0.016,
       sideHint,
     });
-    part(`metacarpus.${s}`, new Limb(m(WRIST), m(FRONT_KNUCKLE), 0.0120, 0.0132), {
+    part(`metacarpus.${s}`, new Limb(m(WRIST), m(FRONT_KNUCKLE), 0.0106, 0.0124), {
       bind: `metacarpus.${s}`,
       k: 0.008,
       region: Region.LegFront,
@@ -1048,7 +1064,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     addPaw(part, `F.${s}`, `toesF.${s}`, m(FRONT_KNUCKLE), side, 1.14);
 
     // -- hind leg: the haunch is mostly muscle --
-    part(`thigh.${s}`, new Limb(m(HIP), m(KNEE), [0.0245, 0.044], [0.0185, 0.0255], sideHint), {
+    part(`thigh.${s}`, new Limb(m(HIP), m(KNEE), [0.0200, 0.0400], [0.0150, 0.0225], sideHint), {
       relax: 1,
       bind: `femur.${s}`,
       k: 0.018,
@@ -1057,9 +1073,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`gluteus.${s}`, {
       relax: 1,
-      from: ["pelvis", h([0.030, 0.224, -0.124])],
-      to: [`femur.${s}`, h([0.046, 0.184, -0.162])],
-      radii: [0.0185 + chonk * 0.004, 0.027],
+      from: ["pelvis", h([0.026, 0.227, -0.124])],
+      to: [`femur.${s}`, h([0.040, 0.186, -0.162])],
+      radii: [0.0150 + chonk * 0.005, 0.025],
       host: "pelvis",
       channel: `${hind}.ext`,
       region: Region.Torso,
@@ -1075,9 +1091,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`bicepsFemoris.${s}`, {
       relax: 1,
-      from: ["pelvis", h([0.036, 0.206, -0.192])],
-      to: [`tibia.${s}`, h([0.051, 0.104, -0.1225])],
-      radii: [0.0175 + chonk * 0.004, 0.034],
+      from: ["pelvis", h([0.031, 0.207, -0.192])],
+      to: [`tibia.${s}`, h([0.045, 0.106, -0.1225])],
+      radii: [0.0145 + chonk * 0.005, 0.031],
       host: `femur.${s}`,
       channel: `${hind}.ext`,
       region: Region.LegHind,
@@ -1092,9 +1108,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`quadriceps.${s}`, {
       relax: 1,
-      from: ["pelvis", h([0.036, 0.212, -0.118])],
-      to: [`tibia.${s}`, h([0.048, 0.113, -0.105])],
-      radii: [0.0155, 0.0205],
+      from: ["pelvis", h([0.031, 0.213, -0.118])],
+      to: [`tibia.${s}`, h([0.043, 0.114, -0.103])],
+      radii: [0.0130, 0.0190],
       host: `femur.${s}`,
       channel: `${hind}.ext`,
       region: Region.LegHind,
@@ -1108,9 +1124,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     // The flank fold: a web of loose skin from stifle to belly.
     muscle(`flank.${s}`, {
       relax: 1,
-      from: [wall("spine2"), h([0.038, 0.146, -0.036])],
-      to: [`femur.${s}`, h([0.046, 0.134, -0.107])],
-      radii: [0.0075, 0.0165],
+      from: [wall("spine2"), h([0.033, 0.160, -0.036])],
+      to: [`femur.${s}`, h([0.041, 0.140, -0.105])],
+      radii: [0.0065, 0.0150],
       host: wall("spine1"),
       channel: "none",
       region: Region.Belly,
@@ -1124,7 +1140,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       span: [0, 1],
       sideHint,
     });
-    part(`gaskin.${s}`, new Limb(m(KNEE), m(HOCK), [0.0165, 0.0235], [0.0098, 0.0116], sideHint), {
+    part(`gaskin.${s}`, new Limb(m(KNEE), m(HOCK), [0.0140, 0.0210], [0.0088, 0.0105], sideHint), {
       relax: 0.25,
       bind: `tibia.${s}`,
       k: 0.012,
@@ -1134,9 +1150,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     });
     muscle(`gastrocnemius.${s}`, {
       relax: 0.25,
-      from: [`femur.${s}`, h([0.046, 0.130, -0.124])],
-      to: [`metatarsus.${s}`, h([0.040, 0.0725, -0.187])],
-      radii: [0.0098, 0.0128],
+      from: [`femur.${s}`, h([0.042, 0.131, -0.124])],
+      to: [`metatarsus.${s}`, h([0.034, 0.077, -0.188])],
+      radii: [0.0088, 0.0118],
       host: `tibia.${s}`,
       channel: `${hind}.ext`,
       region: Region.LegHind,
@@ -1151,7 +1167,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       falloff: 0.016,
       sideHint,
     });
-    part(`metatarsus.${s}`, new Limb(m(HOCK), m(HIND_KNUCKLE), 0.0112, 0.0128), {
+    part(`metatarsus.${s}`, new Limb(m(HOCK), m(HIND_KNUCKLE), 0.0100, 0.0120), {
       bind: `metatarsus.${s}`,
       k: 0.008,
       region: Region.LegHind,
@@ -1164,8 +1180,8 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     softMass(`rump.${s}`, {
       relax: 1,
       host: "pelvis",
-      centre: h([0.034, 0.214, -0.168]),
-      radii: [0.021 + chonk * 0.006, 0.022 + chonk * 0.004, 0.028 + chonk * 0.004],
+      centre: h([0.029, 0.217, -0.168]),
+      radii: [0.0165 + chonk * 0.009, 0.020 + chonk * 0.005, 0.026 + chonk * 0.005],
       region: Region.Torso,
       fur: 0.013,
       soft: 0.6,
@@ -1408,7 +1424,25 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       if (evaluateOps(skin, 0, middle, z) < 0) inside = middle;
       else outside = middle;
     }
-    const bones = skinBinding(parts, boneCount, 0, inside, z).map((entry) => ({ bone: boneNames[entry.bone] as string, weight: entry.weight }));
+    // A hand is wider than a line, and the hide across the top of a cat is loose: what the hand lies on goes with
+    // the skin a finger's width to either side as much as with the strip down the middle. That matters over the
+    // shoulders, where the blades stand up either side of the spine when the cat crouches and take the skin
+    // between them up too.
+    const share = new Map<string, number>();
+    for (const [x, part] of [[0, 1 - 2 * BACK_ACROSS_SHARE], [BACK_ACROSS, BACK_ACROSS_SHARE], [-BACK_ACROSS, BACK_ACROSS_SHARE]] as const) {
+      let under = joint[1];
+      let over = inside + 0.01;
+      for (let step = 0; step < 20; step += 1) {
+        const middle = (under + over) / 2;
+        if (evaluateOps(skin, x, middle, z) < 0) under = middle;
+        else over = middle;
+      }
+      for (const entry of skinBinding(parts, boneCount, x, under, z)) {
+        const name = boneNames[entry.bone] as string;
+        share.set(name, (share.get(name) ?? 0) + entry.weight * part);
+      }
+    }
+    const bones = [...share].map(([name, weight]) => ({ bone: name, weight })).sort((a, b) => b.weight - a.weight);
     if (bones.length === 0) throw new Error(`Nothing carries the skin over "${bone}".`);
     return { point: [0, inside, z], bones };
   };
@@ -1463,7 +1497,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     skull: SKULL,
     headScale: HEAD_SCALE,
     backLine,
-    ribs: { at: [0, RIBS_HEIGHT, RIBS_Z], half: lerp(0.057 * girth, 0.055 * (1 + chonk * 0.08), (RIBS_Z - 0.025) / 0.06), deep: 0.064 + belly * 0.15 },
+    ribs: { at: [0, RIBS_HEIGHT, RIBS_Z], half: lerp(0.048 * girth, 0.044 * (1 + chonk * 0.08), (RIBS_Z - 0.025) / 0.06), deep: 0.057 + belly * 0.15 },
   };
 
   return {

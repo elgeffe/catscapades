@@ -86,4 +86,58 @@ describe("CatRig", () => {
     rig.solve();
     expect(rig.scapulaLift.L).toBeGreaterThan(0.01);
   });
+
+  it("carries the shoulder blade higher under a leg that is bearing weight than over one that is hanging", () => {
+    const { rig } = build();
+    rig.pose.legs.FL.weight = 2;
+    rig.pose.legs.FR.weight = 0;
+    rig.pose.legs.FR.position.y += 0.03;
+    rig.solve();
+    expect(rig.scapulaLift.L - rig.scapulaLift.R).toBeGreaterThan(0.008);
+  });
+
+  it("can say where the top of a leg will be for a paw that has not been put there yet", () => {
+    // Whoever plans the steps has to know how far a leg will reach before it is asked to, and the shoulder is no
+    // fixed point: the blade swings and slides with the leg. So the answer has to be the rig's own.
+    const { rig, skeleton } = build();
+    const pose = rig.pose;
+    const said = new THREE.Vector3();
+    const found = new THREE.Vector3();
+    const poses: (() => void)[] = [
+      () => undefined,
+      () => {
+        pose.chestPosition.y -= 0.04;
+        pose.pelvisPosition.y -= 0.025;
+        pose.legs.FL.position.z += 0.07;
+        pose.legs.FR.position.z -= 0.08;
+        pose.legs.HL.position.z -= 0.09;
+        pose.legs.HR.position.z += 0.06;
+      },
+      () => {
+        pose.chestRotation.setFromEuler(new THREE.Euler(0.14, 0.25, -0.1));
+        pose.pelvisRotation.setFromEuler(new THREE.Euler(-0.08, -0.2, 0.07));
+        pose.chestPosition.x += 0.01;
+        pose.legs.FL.position.set(pose.legs.FL.position.x + 0.02, 0.03, pose.legs.FL.position.z + 0.05);
+        pose.legs.FL.weight = 0;
+        pose.legs.FR.weight = 1.7;
+        pose.legs.HR.position.x += 0.02;
+      },
+    ];
+    for (const [index, arrange] of poses.entries()) {
+      rig.setRestPose();
+      arrange();
+      rig.solve();
+      for (const id of LEG_IDS) {
+        const front = id[0] === "F";
+        const target = pose.legs[id];
+        rig.limbTop(id, front ? pose.chestPosition : pose.pelvisPosition, front ? pose.chestRotation : pose.pelvisRotation, target.position, target.weight, said);
+        found.setFromMatrixPosition(skeleton.bone(`${front ? "humerus" : "femur"}.${id[1]}`).matrixWorld);
+        expect(said.distanceTo(found), `${id} in pose ${index}`).toBeLessThan(0.0005);
+        // And a paw within the length of the leg from there is one the leg reaches.
+        const away = Math.hypot(target.position.x - found.x, target.position.y + rig.anatomy.landmarks.padHeight - found.y, target.position.z - found.z);
+        expect(away, `${id} in pose ${index}`).toBeLessThan(rig.limbLength[id]);
+        expect(rig.reachError[id], `${id} in pose ${index}`).toBe(0);
+      }
+    }
+  });
 });

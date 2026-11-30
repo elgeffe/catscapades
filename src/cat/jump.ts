@@ -72,10 +72,16 @@ export interface JumpTarget {
   boost: number;
   /** How low the cat finishes: 0 on its feet .. 1 belly to the floor. */
   crouch: number;
+  /**
+   * How far it rears up to spring, 0..1. None for a jump there is room to
+   * lean into; all the way for a cat sat right at the foot of what it wants
+   * to be on top of, which goes straight up off its haunches.
+   */
+  rear: number;
 }
 
 export function createJumpTarget(): JumpTarget {
-  return { point: new THREE.Vector3(), yaw: 0, kind: "hop", clearY: 0, boost: 0, crouch: 0 };
+  return { point: new THREE.Vector3(), yaw: 0, kind: "hop", clearY: 0, boost: 0, crouch: 0, rear: 0 };
 }
 
 export function copyJumpTarget(from: JumpTarget, to: JumpTarget): JumpTarget {
@@ -85,6 +91,7 @@ export function copyJumpTarget(from: JumpTarget, to: JumpTarget): JumpTarget {
   to.clearY = from.clearY;
   to.boost = from.boost;
   to.crouch = from.crouch;
+  to.rear = from.rear;
   return to;
 }
 
@@ -116,6 +123,11 @@ const SCAN_COUNT = 54;
 const EDGE = 0.13;
 const SAME = 0.05;
 const BOOSTS = [0, 0.14, 0.3] as const;
+/** How far it rears up to spring when leaning into it would put its shoulders into something: by halves, then right up. */
+const REARS = [0.5, 1] as const;
+/** The steepest it leans into a jump, and how nearly upright it stands reared right up, radians above level. */
+const STEEPEST = 1.35;
+const REARED = 1.5;
 /** How much higher a jump held to full power goes than one tapped, metres. */
 const POWER_LIFT = 0.1;
 /** Sideways offsets of the lines `plan` looks along, metres; straight ahead first. */
@@ -551,34 +563,58 @@ export class CatJump {
 
   /** Finds the lowest arc to `target` that touches nothing. */
   private fit(target: JumpTarget, power: number): boolean {
+    target.rear = 0;
+    let cramped = false;
     for (const boost of BOOSTS) {
       target.boost = boost;
       this.solve(target, power);
-      if (this.arcClear()) return true;
+      const clear = this.arcClear();
+      if (clear === "clear") return true;
+      // No arc is any use to a cat that cannot get its shoulders up to where it would leave the ground from.
+      if (clear === "cramped") {
+        cramped = true;
+        break;
+      }
+    }
+    // A cat sat at somebody's knees, or at the foot of a cupboard, has no room to lean into a jump onto them. It
+    // does what a cat does: stands up on its haunches under the thing and goes straight up.
+    if (cramped && target.kind === "up") {
+      for (const rear of REARS) {
+        target.rear = rear;
+        for (const boost of BOOSTS) {
+          target.boost = boost;
+          this.solve(target, power);
+          const clear = this.arcClear();
+          if (clear === "clear") return true;
+          if (clear === "cramped") break;
+        }
+      }
+      target.rear = 0;
     }
     // Nothing as high as was asked for fits. Under a low ceiling the way out is a flatter jump than a held
     // button calls for: a cat that got on top of the cupboards has to be able to get down again.
     if (power > 0) {
       target.boost = -power * POWER_LIFT;
       this.solve(target, power);
-      if (this.arcClear()) return true;
+      if (this.arcClear() === "clear") return true;
     }
     return false;
   }
 
-  private arcClear(): boolean {
+  /** Whether the body can get to where it leaves the ground from ("cramped" if not), and from there to where it lands. */
+  private arcClear(): "clear" | "cramped" | "blocked" {
     const environment = this.cat.environment;
     const radius = 0.055;
     this.cat.centre(va);
-    if (environment.sweep(va, this.centre0, radius) < 1) return false;
+    if (environment.sweep(va, this.centre0, radius) < 1) return "cramped";
     va.copy(this.centre0);
     const steps = 8;
     for (let index = 1; index <= steps; index += 1) {
       this.arcPoint(index / steps, vb);
-      if (environment.sweep(va, vb, radius) < 1) return false;
+      if (environment.sweep(va, vb, radius) < 1) return "blocked";
       va.copy(vb);
     }
-    return true;
+    return "clear";
   }
 
   /** Centre of the body at flight time `s` (0..1). */
@@ -649,6 +685,7 @@ export class CatJump {
     target.clearY = target.point.y;
     target.boost = 0;
     target.crouch = 0;
+    target.rear = 0;
 
     const length = locomotion.restLength;
     this.bodyLength = length;
@@ -766,9 +803,11 @@ export class CatJump {
 
     // Guess the launch from the straight line, then place the take-off pose on it.
     const estimateRun = Math.hypot(this.centre1.x - (hindX + fx * half), this.centre1.z - (hindZ + fz * half));
-    const steep = clamp(Math.atan2(Math.max(rise, 0) + obstacle + 0.12 + estimateRun * 0.22, Math.max(estimateRun, 0.05)), 0.25, 1.35);
-    this.pitchTakeoff = down && obstacle < 0.05 ? 0.05 : steep * 0.85;
-    const legAngle = lerp(steep, Math.PI / 2, 0.45) - running * 0.25;
+    const lean = clamp(Math.atan2(Math.max(rise, 0) + obstacle + 0.12 + estimateRun * 0.22, Math.max(estimateRun, 0.05)), 0.25, STEEPEST);
+    // Reared up, its back is all but upright and its hips are over its heels or behind them.
+    const steep = lerp(lean, Math.max(lean, REARED), target.rear);
+    this.pitchTakeoff = down && obstacle < 0.05 ? 0.05 : steep * lerp(0.85, 0.9, target.rear);
+    const legAngle = lerp(steep, Math.PI / 2, 0.45) - running * 0.25 + target.rear * 0.14;
     // The hind legs leave the ground all but straight.
     const extension = this.cat.rig.legReach.HL * 0.955;
     this.takeoffPelvis.set(

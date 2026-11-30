@@ -48,6 +48,14 @@ const RANGE = 4.8;
 const REACH = [0.9, 4.2] as const;
 /** How far round to either side of the way they are facing it is pointed, radians. */
 const SECTOR = 1.3;
+/** A hand is never quite steady: how far the light wanders about where it is pointed, metres. */
+const TREMBLE = 0.003;
+/**
+ * How much room there has to be round a spot for it to be chosen: nothing
+ * within the width of a paw. The light will wander by the tremble once it is
+ * there, so the room is asked for that much wider than it is promised.
+ */
+const CLEAR = 0.03 + 2 * TREMBLE;
 
 const AXES = [
   [1, 0],
@@ -208,7 +216,7 @@ export class Dot {
     if (physics.raycast(spot, UP, 0.5, "solid") < 0.5) return false;
     for (const [dx, dz] of AXES) {
       vb.set(x + dx * 0.2, spot.y, z + dz * 0.2);
-      if (physics.sweepBall(spot, vb, 0.03, "solid") < 1) return false;
+      if (physics.sweepBall(spot, vb, CLEAR, "solid") < 1) return false;
     }
     this.goal.set(x, y + 0.004, z);
     return true;
@@ -216,9 +224,7 @@ export class Dot {
 
   /** Works out where the light falls: on the first thing between the hand and where it is pointed. */
   private fall(): void {
-    // A hand is never quite steady.
-    const tremble = 0.003;
-    va.set(this.aim.x + Math.sin(this.time * 31) * tremble, this.aim.y, this.aim.z + Math.cos(this.time * 27) * tremble);
+    va.set(this.aim.x + Math.sin(this.time * 31) * TREMBLE, this.aim.y, this.aim.z + Math.cos(this.time * 27) * TREMBLE);
     const beam = vb.subVectors(va, this.hand);
     const length = beam.length();
     if (length < 1e-4) return;

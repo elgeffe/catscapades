@@ -215,6 +215,53 @@ describe("jumping", () => {
     expectStandingOn(cat, 0.9);
   });
 
+  it("rears up on its haunches to spring onto something it is sat at the foot of", () => {
+    // A seat on legs, and a cat sat with its forepaws under the edge of it, as a cat sits at somebody's knees. How
+    // steep its back gets before its hind paws leave the floor, and whether the middle of it kept out of the seat.
+    const spring = (edge: number): { found: boolean; rear: number; steepest: number; inside: number; cat: Cat } => {
+      const environment = new BoxEnvironment().addBox(-0.5, 0.3, edge, 0.5, 0.45, edge + 0.9);
+      const cat = new Cat(environment);
+      cat.locomotion.sit = 1;
+      for (let index = 0; index < 90; index += 1) cat.update(STEP);
+      const jump = new CatJump(cat);
+      const target = createJumpTarget();
+      const found = jump.plan(0, 0, target);
+      let steepest = 0;
+      let inside = 0;
+      if (found) {
+        jump.begin(target, 0);
+        cat.locomotion.sit = 0;
+        const pose = cat.rig.pose;
+        const centre = new THREE.Vector3();
+        for (let index = 0; index < 400 && jump.active; index += 1) {
+          cat.update(STEP, () => jump.update(STEP));
+          const chest = pose.chestPosition;
+          const hips = pose.pelvisPosition;
+          if (!jump.airborne) steepest = Math.max(steepest, Math.atan2(chest.y - hips.y, Math.hypot(chest.x - hips.x, chest.z - hips.z)));
+          cat.centre(centre);
+          if (centre.z > edge && centre.y > 0.3 && centre.y < 0.45) inside += 1;
+        }
+        for (let index = 0; index < 40; index += 1) cat.update(STEP);
+      }
+      return { found, rear: target.rear, steepest, inside, cat };
+    };
+
+    // With room to lean into it, it leans into it.
+    const open = spring(0.3);
+    expect(open.found).toBe(true);
+    expect(open.rear).toBe(0);
+    expectStandingOn(open.cat, 0.45);
+
+    // Hard up against it, leaning would put its shoulders into the edge. It stands up on its hind legs under the
+    // edge instead and goes straight up, which is what a cat does.
+    const close = spring(0.14);
+    expect(close.found).toBe(true);
+    expect(close.rear).toBeGreaterThan(0);
+    expect(close.steepest).toBeGreaterThan(open.steepest + 0.15);
+    expect(close.inside, "frames with the middle of it inside the seat").toBe(0);
+    expectStandingOn(close.cat, 0.45);
+  });
+
   it("picks up running again out of a landing", () => {
     const environment = new BoxEnvironment();
     const cat = new Cat(environment);

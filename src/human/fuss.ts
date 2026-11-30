@@ -110,12 +110,23 @@ export class Fuss {
     let start = -1;
     span[0] = 0;
     span[1] = 0;
+    const within = (along: number): boolean => this.cat.catBack(along, point, normal).distanceTo(shoulder) <= limit;
+    // Where between a place the arm will reach and one it will not it gives out, near enough: a cat sat up on a
+    // lap has the root of its tail right at the end of an arm, and a tenth of its back is a lot to go without.
+    const edge = (inside: number, outside: number): number => {
+      for (let pass = 0; pass < 3; pass += 1) {
+        const middle = (inside + outside) / 2;
+        if (within(middle)) inside = middle;
+        else outside = middle;
+      }
+      return inside;
+    };
     for (let step = 0; step <= 10; step += 1) {
       const along = step / 10;
-      const within = this.cat.catBack(along, point, normal).distanceTo(shoulder) <= limit;
-      if (within && start < 0) start = along;
-      if (start >= 0 && (!within || step === 10)) {
-        const end = within ? along : along - 0.1;
+      const here = within(along);
+      if (here && start < 0) start = step > 0 ? edge(along, along - 0.1) : along;
+      if (start >= 0 && (!here || step === 10)) {
+        const end = here ? along : edge(along - 0.1, along);
         if (end - start > best) {
           best = end - start;
           span[0] = start;

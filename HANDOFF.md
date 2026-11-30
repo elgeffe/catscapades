@@ -1,9 +1,10 @@
 # Handover
 
-Written on 30 November 2026, when work on this branch was stopped part-way
-at the owner's request. It says what is built, how it stands, what is known
-to be wrong and what is still to do, for whoever picks it up next and has
-seen none of it. Read `AGENTS.md` first (the rules of the house) and use the
+First written on 30 November 2026, when work on this branch was stopped
+part-way at the owner's request, and brought up to date later the same day
+after they said to carry on and the cat's movement and shape were done. It
+says what is built, how it stands, what is known to be wrong and what is
+still to do, for whoever picks it up next and has seen none of it. Read `AGENTS.md` first (the rules of the house) and use the
 `README.md` as the long description of everything that exists; this file
 only says where the work had got to.
 
@@ -12,8 +13,9 @@ only says where the work had got to.
 - Branch `claude/project-thread-2sgweq`, pull request 6 into `main`, open and
   not merged. Pull request 7 (the cat's purr, meow and chatter, rebuilt) was
   merged into this branch and is part of it.
-- At the commit that added this file: `npm run typecheck` passes, `npm test`
-  passes (260 tests in 30 files, about 40 seconds), `npm run build` passes.
+- At the commit that last changed this file: `npm run typecheck` passes,
+  `npm test` passes (272 tests in 30 files, about 40 seconds), `npm run
+  build` passes.
 - What has been looked at and what has only been tested is said in each
   section below. Nothing here has been played by hand: every picture was
   taken by the headless renderer and every sound was metered, not heard.
@@ -30,13 +32,18 @@ The last feedback, which is what the unfinished work below comes from:
 
 1. "I got stuck in the bed for some reason." Done; see the next section.
 2. "I also still think the locomotion of the cat can be improved
-   significantly, and the body shape." Not started. It is good now, they
-   said, but the model in *Stray* was so much better that they wonder how
-   close this can get.
+   significantly, and the body shape." It is good now, they said, but the
+   model in *Stray* was so much better that they wonder how close this can
+   get. Done; see "How the cat moves, and its shape".
+3. Later: "the physics of the goose in untitled goose game was also
+   remarkable for such a simple game". Taken as what to aim the movement at:
+   a body with weight that leans and gives, a head that stays steady, and
+   legs put down on the real ground, all worked out and none of it played
+   back.
 
-The piece under way when that arrived was the person picking the cat up.
-Nobody asked for it: it was the next thing planned under the brief. It is
-part built and was set aside for the two items above.
+The piece under way when the first two arrived was the person picking the
+cat up. Nobody asked for it: it was the next thing planned under the brief.
+It is part built, was set aside for them, and is what is left to do.
 
 ## What is built
 
@@ -54,7 +61,147 @@ that take hold of things, a lap, and a hand to stroke the cat with
 builds that change while the cat is drawn; sound made from nothing
 (`src/audio/`); a title screen, settings and a pause menu (`src/ui/`).
 
-## The last thing done: a cat that cannot be left stuck
+## The last thing done: how the cat moves, and its shape
+
+**What was wrong.** Found by measuring, frame by frame, before anything was
+changed. The numbers are for the commit before this work (`8d1a9f8`).
+
+- Steered the way keys steer, which is full speed in one of eight directions
+  and a new one every half second, a running cat's standing paws slid by up
+  to 61 mm, its hips fell 131 mm in a single frame and were as low as 44 mm
+  off the floor; trotting, its hips fell 50 mm in a frame. The cause was one
+  thing: a paw was put down, or kept down by the rule that a paw only just
+  planted stays a moment, further off than its leg could reach, and the rule
+  that a cat stands no taller than its legs are long then pulled the body
+  down to it. The keyboard plays a trot (1.9 m/s) and sprint a gallop
+  (3.7 m/s), so this is most of what a player saw.
+- Pulling up from a trot dropped the chest 23 mm in a frame.
+- The walk was a shuffle: 34 cm to a stride at 0.85 m/s, where a cat of this
+  size takes 45 to 50, and each end of it rose less than a millimetre over
+  its standing leg.
+- The shoulder blades went the wrong way: the one over the standing leg sat
+  17 mm lower than the one over the leg in the air.
+- The rise and fall of the body went through a spring and so came after the
+  legs that caused it. At a trot it was a sawtooth.
+- The body was a barrel: nearly as wide as it was deep, with short thick
+  forelegs set wide apart. It sat hunched, with its chest down over its
+  forepaws, and lay with its forepaws drawn back and its elbows up.
+
+**What was changed.**
+
+- `src/cat/anatomy.ts`: the shape. Narrow and deep in the chest, drawn up
+  behind the ribs, elbows level with the bottom of the chest, a narrower
+  track, a thinner neck and tail, shoulder blades whose tops lie beside the
+  spine. The trunk is now given as a top line, a bottom line and a width at
+  each station, which is how it is measured off a photograph. The line a
+  hand strokes along is sampled a little to either side of the middle.
+- `src/cat/rig.ts`: a shoulder blade rides up under a leg that carries
+  weight and hangs over one that does not (`LegTarget.weight`,
+  `scapulaLift`). `limbLength` is how long each leg really is, and
+  `limbTop()` says where the top of a leg will be for a paw that has not
+  been put there yet, blade and all. It agrees with what `solve()` then does
+  to within half a millimetre (there is a test), and that is what makes
+  planning steps within reach possible at all: reckoned from a fixed
+  shoulder, reach was out by up to 16 mm in a sharp turn.
+- `src/cat/locomotion.ts`, most of it:
+  - `strideLength` and `dutyFactor` keep a real cat's time for its size.
+  - `withinReach()`: every frame of a swing, touchdown included, the landing
+    is brought inside `LAND_WITHIN` of the leg's length from where the top
+    of the leg will be. `ahead()` and `back()` carry points forward and back
+    round the curve the cat is turning on (`veer`).
+  - A leg about to be stretched past `LET_GO` lets go at once, whatever the
+    clock says and however lately it was put down (`spent`); and if that
+    leaves both paws of a pair in the air, the other is hurried down
+    (`CATCH`).
+  - `Girdle.bounce`: the rise and fall of each end is read straight off how
+    far through their swing its paws are (`strideBounce`), and added after
+    the spring that carries the posture, not put through it.
+  - The back's give along its length (`spineGive`, `lengthen`) is worked out
+    from where the paws are, and the hind paws' homes move with it.
+  - Weight: `surge`, the squat and the nod of the head on setting off and
+    pulling up; the lean out over the standing leg; hips that swing more
+    than shoulders; a head that takes little of any of it (`HEAD_SWING`,
+    `HEAD_SWAY`, `HEAD_ROLL`).
+  - `footing()`: a paw goes down a deep step only where there is room for
+    that end of the cat when it gets there. The test with the bed rail
+    caught a paw aimed at the rail for one frame while the cat was slowing.
+  - Sat or lying, hind paws are squared up to within `STRAY_FOLDED`. A hind
+    leg folded that tight turns 2 cm of difference at the paw into a knee
+    stuck out on one side.
+- `src/cat/jump.ts`: `JumpTarget.rear`. A cat with no room to lean into a
+  jump up (sat at somebody's knees, or under the edge of a seat) stands up
+  on its haunches and goes straight up. `arcClear()` now says whether the
+  way to the take-off or the flight itself was what was blocked.
+- `src/human/fuss.ts`: `reach()` finds the far end of what a hand can get to
+  by halving, so the hand reaches the root of the tail on the new back.
+- Two faults that the cat's new path through the flat turned up, both mended
+  where they were and not in their tests. `src/game/dot.ts`: the red dot
+  asked for room round where it was aimed, and then wandered 3 mm with the
+  hand's tremble; it now asks for that much more (`CLEAR`).
+  `src/human/human.ts`: a mug they watched go over the edge was only tidied
+  up if they happened to stop where they could see it on the floor; now
+  having watched it go is enough (`defied`).
+
+**How it measures now.** Sixteen ways of being steered (setting off and
+stopping at four paces, a corner and an about turn at three, circles, a
+zigzag, and the eight keys at a trot and a run): no standing paw slides at
+all and no leg is ever asked for more than its length. The most either end
+of the body moves in one frame is 4 mm walking, 8 mm trotting and 10 mm
+running, and running that is the gallop's own bounce (21 mm at the
+shoulders, 31 mm at the hips, four and a half times a second). The lowest
+the hips get in any of it is 171 mm.
+
+| | walk 0.85 m/s | trot 1.9 m/s | gallop 3.7 m/s |
+| --- | --- | --- | --- |
+| stride | 0.45 m | 0.63 m | 0.82 m |
+| strides a second | 1.9 | 3.0 | 4.5 |
+| share of the time a paw is down | 0.53 to 0.58 | 0.38 to 0.40 | 0.25 to 0.28 |
+| rise and fall at the shoulders | 4 mm | 7 mm | 21 mm |
+| the two ends | turn about | together | turn about |
+| head: up and down | 3 mm | 2 mm | 14 mm |
+
+At a walk the hips swing 18 degrees and the shoulders 12 while the head
+turns 1.4; the hips go 20 mm from side to side, the shoulders 13 and the
+head 3. The blade over a standing foreleg rides 17 mm higher than the other.
+
+**How to measure it again.** `steady()` and `ride()` in
+`src/cat/locomotion.test.ts` are the instruments: copy one into a script,
+run it with `npx vite-node`, and print what the tests only compare. The
+seven tests under "the gaits of a cat" and "a cat that is steered about"
+all fail against the code as it was.
+
+**What was looked at, and what was not.** Looked at, in pictures from the
+headless renderer: the bare model and the furred one from the side, the
+front, above and behind; the walk, trot and gallop as strips of eight
+successive moments from the side and from above, in clay and in fur; the
+sit, the lie, the crouch, the stretch and the wash; and in the game itself
+a trot, a run, five successive moments of a corner taken at a trot, one of
+a corner at a run, a cat pulling up, and a cat sat on the floor. Not looked
+at: anything moving. Nobody has watched it walk or steered it by hand, and
+that is the test that counts.
+
+**Known to be still wrong, or worth doing next.**
+
+- At the most gathered moment of a gallop the breast bunches up between the
+  elbows (the `breast` fat pad and the pectorals, probably).
+- In a jump only a ball at the middle of the cat is kept out of things.
+  Rearing up under the edge of a seat, its nose and shoulders pass through
+  the edge.
+- A walking cat carries its head lower and further forward than this one
+  does: about level with its back when it is going somewhere.
+- A cat that sits down leaves its forepaws where they stood, which can be
+  3 cm behind where the sit would best have them.
+- The change from walk to trot comes at a set speed and all at once.
+- A cat should step across a gap narrower than itself (pillow to pillow),
+  and on a ledge narrower than its stance should put its paws in one line.
+  Neither is done.
+- The reading behind the numbers: Halbertsma (1983) for how the length of a
+  cat's stride goes with its speed; Hildebrand for which paws are down when
+  in each gait; Alexander's rule that animals of different sizes move alike
+  at equal Froude numbers, for scaling to this cat's legs. Recalled, not
+  looked up again: check them before leaning on them further.
+
+## Before that: a cat that cannot be left stuck
 
 **What was wrong.** The bed's frame stood 3 cm proud of the mattress all
 round, as ground, 22 cm below the mattress top. Beside the pillows, where the
@@ -133,95 +280,9 @@ stood on it with its paws on it. Nobody has played it.
   drop". That is safe only because `slide()` now stops a body going further
   into anything. If `slide()` is loosened, look at this again.
 
-## Still to do, in the order it was asked for
+## Still to do
 
-### 1. How the cat moves
-
-Not started. The owner's words are in "What the owner asked for". The aim is
-a walk, a trot and a gallop that could be set beside film of a real cat.
-
-Where it lives: the stride clock, footfalls, the two girdles and their
-heights in `src/cat/locomotion.ts` (`strideLength`, `dutyFactor`, the phase
-lags in the section headed "stride clock", `solve`); the spine, neck,
-shoulder blades and legs in `src/cat/rig.ts`; the paces in `SPEED` in
-`src/cat/controller.ts` (sneak 0.45, walk 0.85, trot 1.9, run 3.7 m/s).
-
-Start by looking, before changing anything:
-
-```bash
-npm run shot -- "lab.html?scene=walk&speed=0.85&t=2&strip=8&interval=0.05&views=side" walk.png
-npm run shot -- "lab.html?scene=walk&speed=1.9&t=2&strip=8&interval=0.04&views=side" trot.png
-npm run shot -- "lab.html?scene=walk&speed=3.7&t=2&strip=8&interval=0.03&views=side" gallop.png
-```
-
-and the same with `views=top`, `views=front` and `mat=clay`. Then set each
-strip beside what a real cat does. What follows is from memory of the
-literature and is a list of things to check, not of faults found: none of it
-has been compared with the model yet.
-
-- **Walk.** Four beats in lateral sequence: left hind, left fore, right hind,
-  right fore. Two or three paws on the ground at any moment. The hind paw
-  comes down in or just behind the print the forepaw on its side has left.
-  The shoulder blades rise in turn above the line of the back, which is most
-  of what makes a walking cat look like one. The hips sway and roll a
-  little, the back bends from side to side, and the head is carried almost
-  level: it neither bobs nor swings with the shoulders.
-- **Trot.** Diagonal pairs, two beats, the back held nearly straight.
-- **Gallop.** At speed a rotary gallop: the hind paws land one after the
-  other, then the forepaws in the same order round. The back does much of
-  the work: it rounds as the hind legs come under and through past the
-  forepaws, and straightens as they drive, and there is a moment in the air
-  after each. The head still stays level while the body works under it.
-- **Weight.** The body is carried over the paws that are down, so it moves
-  from side to side and fore and aft through a stride, and the legs that
-  carry it give a little as they take the load.
-- **Sources to start from**, to be verified before they are relied on:
-  Hildebrand's gait diagrams for footfall timing, and Goslow, Reinking and
-  Stuart (1973), "The cat step cycle", for joint angles through a stride.
-
-Also noted while fixing the bed: a cat should step across a gap narrower
-than itself (pillow to pillow, nightstand to bed), and on a ledge narrower
-than its stance it should put its paws in one line.
-
-Rules that hold: motion is solved from goals and never played back; a paw in
-stance does not move (there are tests for both, and they must keep
-passing); say what was seen in pictures and what was only tested.
-
-### 2. The cat's shape
-
-Not started. The owner thinks the body shape can be improved a good deal.
-
-Where it lives: `src/cat/anatomy.ts` and nowhere else. The rule in
-`AGENTS.md` is to fix a shape by changing the anatomy (where a bone is, how
-big a muscle or a fat pad is), never by moving vertices afterwards. Skin
-weights, fur, the coat's regions and the wobble all follow from it, and so
-do the builds the sliders offer.
-
-Start by looking:
-
-```bash
-npm run shot -- "lab.html?views=side,quarter,front,top" shape.png
-npm run shot -- "lab.html?views=side,quarter,front,face&mat=clay" clay.png
-```
-
-and measure the model before changing it (the lab draws a grid of 10 cm
-squares; the skeleton's rest pose and `anatomy.landmarks` have the
-numbers), then set it
-beside photographs of a real cat from the side, the front and above. Things
-to compare, again as a list to check and not as faults found: how long the
-body is against how tall it stands at the shoulder; how deep the chest is
-against the tuck of the belly behind it; the size of the head against the
-body and the length of the neck; how far the shoulder blades and the hips
-show; the angles of the hind leg and how high the hock is; the size of the
-paws; the set and size of the ears; the length and thickness of the tail.
-
-A change of shape has to survive everything that is derived from it. The
-tests that will say so are `src/cat/cat-model.test.ts`, `grower.test.ts`,
-`back.test.ts`, `mouth.test.ts`, `breath.test.ts` and `rig.test.ts`; the
-line a hand strokes along (`src/human/fuss.test.ts`) is held to the skin to
-within millimetres and will move with it.
-
-### 3. The person picking the cat up
+### The person picking the cat up
 
 Part built, never run, and nothing uses it yet.
 
@@ -283,3 +344,18 @@ What is not there, and was the plan:
   running and starts one if not. The renderer is in software and slow.
 - Run one file with `npx vitest run src/cat/locomotion.test.ts`. After a
   failure, run only what failed until it passes.
+- The keyboard is not a stick. It asks for full speed in one of eight
+  directions and changes its mind at once, which is far harder on a planner
+  of steps than any smooth path, and it is how the game is mostly played.
+  Measure movement with `keys()` in `src/cat/locomotion.test.ts` before
+  believing a straight line.
+- A change to how the cat moves changes where it is at every later moment,
+  and so what the fly, the red dot and the person do about it. Tests a long
+  way from the cat fail. Both that did this time had found a real fault of
+  their own that the old path happened to miss.
+- A shoulder is not a fixed point on the chest: the blade swings and slides
+  with the leg. Reach reckoned from a fixed point is out by more than a
+  centimetre in a sharp turn. Ask `rig.limbTop()`.
+- Anything that goes through a spring arrives late. What has to keep time
+  with the legs (the rise and fall of a stride) is read off the legs and
+  added after the spring.

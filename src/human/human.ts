@@ -1160,6 +1160,8 @@ export class Human {
     this.defiedProp = prop;
     this.defiedAt.copy(prop.position);
     this.hushUntil = this.time + DEFY_HUSH;
+    // They saw where it went, so it does not have to be come across again before it is picked up: from where they stop to shout, it may well be out of sight behind what it fell off.
+    this.noticed.add(prop);
     this.world.humanMoment("defy");
     this.scold("defiance");
   }
