@@ -89,7 +89,11 @@ npm run dev        # then open the address Vite prints
 - **A voice, and a tune.** The cat says "meow" the way it is spelt: an "m"
   down its nose, an "ee" as the mouth opens, an "ah" with it wide and an
   "ow" as it closes. At a fly out of reach it chatters, in short volleys
-  with its teeth meeting on every click. Under all of it a small band plays
+  with its teeth meeting on every click and a thin twitter squeezed out
+  between. It purrs on the breath in and the breath out, about 25 beats a
+  second. All three are worked out sample by sample the way a speech
+  synthesiser does it: a voice box that never repeats a beat exactly, and a
+  throat, mouth and nose for it to ring through (`src/audio/voice.ts`). Under all of it a small band plays
   a tiptoe for plucked bass, marimba and glockenspiel, which stops now and
   then for a rest and comes back in another key. It can be switched off.
 - **A to-do list.** Nineteen small ambitions, from "Knock the mug off the
@@ -327,7 +331,7 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat |
 | `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
-| `src/audio/` | Every sound, synthesised. `audio.ts` is the room and the cat's voice, `tune.ts` the music as it is written down and the conductor that hands it out, `music.ts` the band |
+| `src/audio/` | Every sound, synthesised. `audio.ts` is the room and plays the cat's voice, `voice.ts` works the purr, meow and chatter out sample by sample, `tune.ts` the music as it is written down and the conductor that hands it out, `music.ts` the band |
 | `src/ui/` | The heads-up display, in plain DOM and CSS |
 | `src/lab/lab.ts`, `lab.html` | The creature lab: the cat or the human alone on a contact sheet |
 | `scripts/shot.mjs` | Headless screenshots of either page |
@@ -400,9 +404,8 @@ were silent and three came out at twice the level, the one of those that was
 looked into being on a single flat note: Chrome, told at the same instant
 what value to be at and what curve to follow from there, now and then keeps
 the value and never starts on the curve (6 times in 120, tried by itself).
-The cat's voice is now set going a thirtieth of a second ahead, with the
-curve alone: tried by itself 480 times with none lost, and the next thirty
-meows and chatters recorded all came out as written.
+The cat's voice has since been taken off Web Audio's curves altogether: it
+is worked out into a buffer and played as it is, so there is no curve to lose.
 
 ## Tests
 
@@ -495,7 +498,11 @@ and a scripted cat gets through every item on the to-do list.
   either feels on a real graphics card has not been measured.
 - Sound has been metered, not heard: its levels and timing are checked with
   `npm run listen`, and whether a yawn sounds like a yawn still needs ears.
-  The meow and the chatter were shaped against spectrograms of themselves.
+  The purr, meow and chatter are built on published measurements of real
+  cats (Schötz & Eklund 2011 for the purr; Herbst et al. 2023 on how the
+  larynx makes it) and checked against spectrograms, but chattering has
+  never been measured by anyone, and none of the three has been compared
+  with a recording here.
   The tune was written on paper: every note of it has been found in a
   recording at the pitch and the moment it is written, and its level set a
   good way under the meow, but nobody has heard whether it is any good.
