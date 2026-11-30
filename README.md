@@ -164,9 +164,14 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 1. **Anatomy** (`src/cat/anatomy.ts`). Joints at real feline proportions, then
    the masses that hang on them: rib cage, shoulder blades, the long thigh
    muscles, the belly pouch, rump fat. Each mass is a signed-distance shape
-   that knows which bone, muscle or fat pad owns it. The mouth is grown ajar,
-   with the upper lip carved to fit the jaw that shuts into it, and the rig
-   holds it closed.
+   that knows which bone, muscle or fat pad owns it. The cat underneath is a
+   lean one: narrow and deep in the chest, drawn up behind its ribs, its
+   elbows level with the bottom of its chest so that the whole forearm shows
+   under it, standing on a track narrower than its hips, with shoulder blades
+   whose tops lie beside the spine and show when they rise. What the build
+   slider adds to that is fat, and it takes nothing away. The mouth is grown
+   ajar, with the upper lip carved to fit the jaw that shuts into it, and the
+   rig holds it closed.
 2. **Skin** (`src/creature/`). The smooth union of those shapes is skinned with
    Surface Nets into one watertight mesh. Every vertex asks which masses it is
    the surface of and inherits their bone weights, fur length, groom direction
@@ -179,23 +184,51 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
 4. **Rig** (`src/cat/rig.ts`). The pose is a few world-space goals: where the
    hips and shoulders are, where each paw stands, what the head looks at. The
    rig solves the rest: spline spine and neck, two-bone leg chains with
-   digitigrade feet, shoulder blades that ride free on the rib cage. The body
-   wall hangs on bones of its own along the spine, which swell with the breath
-   and carry the belly and the muscles slung from them out with it.
+   digitigrade feet, shoulder blades that ride free on the rib cage. A blade
+   swings with its leg, slides up past the spine as the leg under it folds or
+   takes the weight, and hangs when its paw is in the air. Because of that a
+   shoulder is no fixed point, and whoever plans the steps can ask the rig
+   where the top of a leg will be for a paw that has not been put down yet
+   (`limbTop`). The body wall hangs on bones of its own along the spine, which
+   swell with the breath and carry the belly and the muscles slung from them
+   out with it.
 5. **Soft tissue** (`src/creature/soft-tissue.ts`). Once the bones are posed,
    each muscle is re-hung between its attachments, stretches, swells as it
    shortens and stiffens when its group fires; each fat pad is a looser sprung
    mass that sags, lags and squashes. Slack tissue ripples on a landing and a
    driving haunch does not.
 6. **Locomotion and jumping** (`src/cat/locomotion.ts`, `src/cat/jump.ts`).
-   A stride clock decides when a paw may lift; a lifted paw is aimed at real
-   ground under where its hip will be. A cat asked to face another way
-   without going anywhere turns about its own middle: the shoulders step
-   round one way and the hips the other, and it ends up standing where it
-   was. Jumps are planned arcs to a landing found by reading the scene, with
-   crouch, thrust, flight and landing all solved by the same rig; a shelf a
-   little to one side of where the cat is looking is preferred to a drop dead
-   ahead.
+   A stride clock decides when a paw may lift, and it keeps a real cat's time
+   for its size: half a second and 45 cm to a stride at a walk, in the order
+   left hind, left fore, right hind, right fore; three strides a second at a
+   trot, on diagonal pairs with a moment in the air between them; four and a
+   half at a gallop, hind paws and then forepaws. A lifted paw is aimed at
+   real ground under where its hip or shoulder will be half-way through its
+   next stance, round the curve the cat is turning on, and it is never put
+   down further off than its leg is long. A leg that is about to run out of
+   length lets go at once. So nothing ever has to drag the body down to a
+   paw, and a cat steered with keys, which ask for full speed one way and the
+   next moment full speed another, keeps its feet under it.
+
+   What the body does on top of its legs is read off them, not added. Each
+   end rises over its standing leg at a walk, and the two ends take it in
+   turns; both sink together onto each pair of legs at a trot; at a gallop
+   they rock against one another while the back bunches as the hind paws
+   come under and stretches as the forepaws reach. Weight goes over to the
+   side that is standing, the hips swing after each hind leg, and the head is
+   carried level and still over all of it. The body has weight too: setting
+   off it hangs back and sits down on its hind legs, pulling up it carries on
+   over its forepaws, and its head goes a little further than the rest of it
+   both times. Sat or lying, it squares up its hind paws under it.
+
+   A cat asked to face another way without going anywhere turns about its
+   own middle: the shoulders step round one way and the hips the other, and
+   it ends up standing where it was. Jumps are planned arcs to a landing
+   found by reading the scene, with crouch, thrust, flight and landing all
+   solved by the same rig; a shelf a little to one side of where the cat is
+   looking is preferred to a drop dead ahead. A cat sat right at the foot of
+   what it wants to be on, with no room to lean into the jump, stands up on
+   its haunches under the edge and goes straight up.
 7. **Leisure** (`src/cat/leisure.ts`). What the cat does when nothing is asked
    of it, as goals for the same rig: a paw held up in front of a head that
    leans into it, forepaws walked out ahead of a chest that goes down to the
@@ -410,12 +443,23 @@ is worked out into a buffer and played as it is, so there is no curve to lose.
 ## Tests
 
 `npm test` plays the game without a renderer: the rig returns the rest pose for
-the rest goals, paws do not slide in stance, the belly swings when the cat
+the rest goals and says where a shoulder will be before the paw is put
+there, paws do not slide in stance, a walk, a trot and a gallop take a real
+cat's strides and keep its time, each end of the cat rises over its standing
+leg at a walk, sinks onto each pair of legs at a trot and rocks against the
+other at a gallop, its head stays still while its shoulders and hips swing,
+each shoulder blade rides up as the leg under it takes the weight, a cat
+steered with keys has a new heading every half second and keeps its feet
+under it, with no paw sliding, no leg asked for more than its length and
+neither end of it snatched up or down, it sets off and pulls up without a
+lurch, sits square and upright on its haunches, lies with its forearms laid
+out in front of it, the belly swings when the cat
 brakes and then settles, the mouth shuts with neither lining nor a tooth left
 showing, a breath moves the skin of the flank by millimetres and the paws not
 at all, a cat left alone sits, washes, yawns, sleeps, wakes and stretches and
 drops any of it when asked, the jump planner reaches the worktop but not the
-top of the wardrobe, a cat about to spring swings its hips over paws that
+top of the wardrobe, a cat sat at the foot of a seat rears up on its
+haunches to spring onto it, a cat about to spring swings its hips over paws that
 tread without sliding while its head stays where it is, both forepaws come
 down on what it sprang at, a cat turns on the spot without its middle
 straying a centimetre or a planted paw sliding, one that loses what it was
@@ -544,6 +588,16 @@ and a scripted cat gets through every item on the to-do list.
   vase on top of the bookcase is thirty centimetres of plain cheating.
 - The person's mouth opens and shuts for as long as a line takes to say. It
   does not shape the words.
+- How the cat moves was set against measurements of real cats (how long a
+  stride is and how often it comes for an animal of its size, which paws are
+  down when) and looked at as still pictures and strips of successive
+  moments. It has been measured frame by frame, but nobody has watched it
+  move or steered it by hand.
+- At the most gathered moment of a gallop the breast bunches up between the
+  elbows more than a real cat's does.
+- In a jump only the middle of the cat is kept out of things. Springing onto
+  a seat from right under its edge, its nose and shoulders pass through the
+  edge on the way up.
 - The cat puts a paw a long way down only where the rest of it can follow.
   So it does not step down into the gap between the two pillows, or off the
   side of one onto the strip of mattress beside it: it turns away, or is

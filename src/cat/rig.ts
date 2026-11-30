@@ -36,8 +36,15 @@ export class LegTarget {
   flex = 0;
   /** 0 toes flat on the surface .. 1 paw hanging limp. */
   droop = 0;
-  /** Hind legs only: 1 lays the hock on the ground, as when sitting. */
+  /** 1 lays the hock on the ground, as when sitting, or the wrist, as when lying with the forearms out in front. */
   heel = 0;
+  /**
+   * How much of the cat this paw is carrying: 0 none, in the air; 1 its share
+   * of a cat stood square; 2 its own and its pair's. The ribs hang between
+   * the shoulder blades, so a foreleg with weight on it has its blade pushed
+   * up past the spine, and one with none lets it down.
+   */
+  weight = 1;
 }
 
 export class CatPose {
@@ -104,6 +111,11 @@ const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const SCAPULA_SWING = 0.85;
 /** How much of a shortened foreleg the scapula absorbs by sliding up the ribs. */
 const SCAPULA_LIFT = 0.5;
+/** How far a blade is pushed up past the spine by a foreleg carrying the other one's share of the cat as well as its own, and how far one carrying nothing is let down, metres. */
+const SCAPULA_BEAR = 0.012;
+const SCAPULA_HANG = 0.005;
+/** How much longer than it stands a foreleg has to be stretched before its blade is not pushed up at all, metres. */
+const SCAPULA_SLACK = 0.012;
 /**
  * How far a wrist or hock folds at full flex, radians. The two joints bend
  * opposite ways: a wrist folds the paw back under the forearm, a hock draws
@@ -116,6 +128,21 @@ const FRONT_FOLLOW = 0.34;
 const HIND_FOLLOW = 0.95;
 
 const SPLINE_SAMPLES = 20;
+
+/**
+ * How far up the ribs a shoulder blade stands, metres, on a foreleg `shorter`
+ * than it is at rest from the top of the blade to the knuckles and carrying
+ * `weight`. Folded up under the cat the leg pushes its blade up the ribs;
+ * folded up in the air it does not. And with more than its share of the cat
+ * on it, the ribs sink between the blades and this one stands proud. A leg at
+ * full stretch has no length to spare for that: the blade only stands proud
+ * of one with some bend in it.
+ */
+function scapulaLift(shorter: number, weight: number): number {
+  const carried = clamp(weight, 0, 2);
+  const folded = clamp(shorter * SCAPULA_LIFT, -0.006, 0.026);
+  return folded * Math.min(1, carried) + (carried < 1 ? (carried - 1) * SCAPULA_HANG : (carried - 1) * SCAPULA_BEAR * clamp(1 + shorter / SCAPULA_SLACK, 0, 1));
+}
 
 const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
@@ -257,6 +284,8 @@ export class CatRig {
   };
   /** Scapula lift above its rest position, metres (for the soft-tissue pass and debugging). */
   readonly scapulaLift = { L: 0, R: 0 };
+  /** How long each leg is from its top joint, the shoulder or the hip, to its knuckles, laid out straight. */
+  readonly limbLength: Record<LegId, number> = { FL: 0, FR: 0, HL: 0, HR: 0 };
 
   private readonly rest: readonly THREE.Vector3[];
   private readonly parents: number[] = [];
@@ -398,6 +427,7 @@ export class CatRig {
     };
     this.legReach[id] = chain.shoulderOffset.length() * 0.9 + chain.upperLength + chain.lowerLength + chain.metaLength;
     this.legPivot[id].copy(chain.rootOffset);
+    this.limbLength[id] = chain.upperLength + chain.lowerLength + chain.metaLength;
     return chain;
   }
 
@@ -572,6 +602,26 @@ export class CatRig {
     }
   }
 
+  /**
+   * Where the top joint of a leg would be with the chest or pelvis that
+   * carries it at `position` and turned as `rotation`, its paw on the ground
+   * at `paw` and carrying `weight` (as `LegTarget.weight`). A hip is wherever
+   * the pelvis puts it; a shoulder is on the end of a blade that swings
+   * after the paw and slides on the ribs, which is why whoever plans what a
+   * paw can reach asks here and does not guess.
+   */
+  limbTop(id: LegId, position: THREE.Vector3, rotation: THREE.Quaternion, paw: THREE.Vector3, weight: number, out: THREE.Vector3): THREE.Vector3 {
+    const chain = this.legs[LEG_IDS.indexOf(id)] as LegChain;
+    const head = out.copy(chain.rootOffset).applyQuaternion(rotation).add(position);
+    if (!chain.front) return head;
+    const local = vf.copy(paw);
+    local.y += chain.knuckleHeight;
+    local.sub(head).applyQuaternion(qc.copy(rotation).invert());
+    const angle = clamp(-SCAPULA_SWING * (Math.atan2(local.z, -local.y) - chain.restSwing), -0.5, 0.5);
+    head.addScaledVector(vg.copy(Y_AXIS).applyQuaternion(rotation), scapulaLift(chain.restReach - local.length(), weight));
+    return head.add(vg.copy(chain.shoulderOffset).applyQuaternion(qc.copy(rotation).multiply(qb.setFromAxisAngle(X_AXIS, angle))));
+  }
+
   private solveLeg(chain: LegChain): void {
     const pose = this.pose;
     const P = this.positions;
@@ -590,7 +640,7 @@ export class CatRig {
       const local = vb.subVectors(knuckle, scapulaHead).applyQuaternion(qa.copy(girdleRotation).invert());
       const swing = Math.atan2(local.z, -local.y);
       const angle = clamp(-SCAPULA_SWING * (swing - chain.restSwing), -0.5, 0.5);
-      const lift = clamp((chain.restReach - local.length()) * SCAPULA_LIFT, -0.006, 0.026);
+      const lift = scapulaLift(chain.restReach - local.length(), target.weight);
       this.scapulaLift[key] = lift;
       const scapulaRotation = (Q[chain.scapula] as THREE.Quaternion)
         .copy(girdleRotation)
@@ -616,7 +666,7 @@ export class CatRig {
       const lateral = vc.copy(X_AXIS).applyQuaternion(heading);
       metaUp.applyAxisAngle(lateral, target.flex * (chain.front ? FRONT_FLEX : HIND_FLEX));
     }
-    if (!chain.front && target.heel > 0) {
+    if (target.heel > 0) {
       const back = vc.set(0, 0.1, -1).normalize().applyQuaternion(surfaceQuaternion(qa, target.normal, target.yaw));
       metaUp.lerp(back, clamp(target.heel, 0, 1)).normalize();
     }
