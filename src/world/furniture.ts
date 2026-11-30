@@ -301,8 +301,9 @@ export function bed(b: Builder, x: number, z: number, yaw: number): void {
   const width = 1.6;
   const length = 2.05;
   b.at(x, 0, z, yaw);
-  // Frame; the headboard is at -z.
-  b.box("wood", COLOURS.walnut, [0, 0.2, 0], [width + 0.06, 0.2, length + 0.04], { round: 0.02, grain: "z" });
+  // Frame; the headboard is at -z. It stands a little proud of the mattress all round, and that rail is no place for
+  // a paw: a cat that steps down onto it from the mattress has its paws a hand's breadth lower than its chest can go.
+  b.box("wood", COLOURS.walnut, [0, 0.2, 0], [width + 0.06, 0.2, length + 0.04], { round: 0.02, grain: "z", collide: "obstacle" });
   for (const fx of [-1, 1]) {
     for (const fz of [-1, 1]) b.box("wood", COLOURS.walnutDark, [fx * (width / 2 - 0.06), 0.05, fz * (length / 2 - 0.06)], [0.07, 0.1, 0.07], { collide: "obstacle" });
   }

@@ -1,5 +1,5 @@
 import { Cut, Ellipsoid, evaluateOps, Feather, Fused, Limb, Loft, Moved, RadialFlow, spanBasis, type SdfOp, type SdfShape, type V3 } from "../creature/sdf";
-import { smoothstep } from "../core/math";
+import { lerp, smoothstep } from "../core/math";
 import { skinBinding, type BindFunction, type BodyPart, type BoneWeight } from "../creature/body-builder";
 import {
   SkeletonBuilder,
@@ -129,6 +129,12 @@ export interface CatLandmarks {
    * however the cat bends.
    */
   readonly backLine: readonly { readonly point: V3; readonly bones: readonly { readonly bone: string; readonly weight: number }[] }[];
+  /**
+   * Where a cat is taken hold of to be picked up: the middle of its rib cage
+   * just behind the forelegs, in the rest pose, with half how wide it is
+   * there and half how deep, skin to skin. The chest carries it.
+   */
+  readonly ribs: { readonly at: V3; readonly half: number; readonly deep: number };
 }
 
 export interface CatAnatomy extends CreatureDefinition {
@@ -163,6 +169,13 @@ const bodyZ = (z: number): number => {
 };
 /** Reference-cat coordinates to rest space. */
 const B = (p: V3): V3 => [p[0], p[1], bodyZ(p[2])];
+/**
+ * Where two hands go round it to pick it up: how high the middle of the rib
+ * cage is, and how far along the cat, which is just behind its elbows and
+ * forward of the loin, where there are ribs under the hands and not belly.
+ */
+const RIBS_HEIGHT = 0.172;
+const RIBS_Z = 0.062;
 
 // ---- joints (left side where paired) -----------------------------------------
 
@@ -1450,6 +1463,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     skull: SKULL,
     headScale: HEAD_SCALE,
     backLine,
+    ribs: { at: [0, RIBS_HEIGHT, RIBS_Z], half: lerp(0.057 * girth, 0.055 * (1 + chonk * 0.08), (RIBS_Z - 0.025) / 0.06), deep: 0.064 + belly * 0.15 },
   };
 
   return {

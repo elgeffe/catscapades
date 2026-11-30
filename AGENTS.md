@@ -85,7 +85,11 @@ be added. The README has the map of the source tree.
    `src/audio/tune.ts`, where a test holds it to its chords.
 3. If it changes what can happen in the game, add or extend a test that plays
    it. `src/game/tasks.test.ts` proves every item on the to-do list can be
-   done by a scripted cat; keep that true. The items that need the person
+   done by a scripted cat; keep that true. `src/game/roam.test.ts` lets a
+   cat loose with orders at random and expects that it can always walk or
+   jump on from wherever that leaves it: when a cat gets stuck somewhere,
+   make that test find the place (a wider patch, another seed) before
+   mending it, and do not write a test for the one spot. The items that need the person
    there to do their part are played for real beside what they belong to:
    being told not to in `src/game/nudge.test.ts`, being stroked and biting
    the hand in `src/human/fuss.test.ts`. What the person's hands do is

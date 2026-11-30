@@ -6,7 +6,7 @@ import { buildCatAnatomy, LEG_IDS, type CatAnatomy } from "./anatomy";
 import type { CatModel } from "./cat-model";
 import type { CatEnvironment } from "./environment";
 import { CatLocomotion, type Foot } from "./locomotion";
-import { CatRig } from "./rig";
+import { CatRig, headingOf } from "./rig";
 import { TailSim } from "./tail";
 
 /** How the cat is feeling; it colours the ears, tail, eyes and whiskers. */
@@ -316,7 +316,25 @@ export class Cat {
   /** Heading of the body as posed, radians about +Y. */
   get heading(): number {
     const pose = this.rig.pose;
-    return Math.atan2(pose.chestPosition.x - pose.pelvisPosition.x, pose.chestPosition.z - pose.pelvisPosition.z);
+    const dx = pose.chestPosition.x - pose.pelvisPosition.x;
+    const dz = pose.chestPosition.z - pose.pelvisPosition.z;
+    // Up on end, as it is hanging from somebody's hands, it is not pointing anywhere: it is facing the way its belly is.
+    if (dx * dx + dz * dz < (this.locomotion.restLength * 0.35) ** 2) return headingOf(pose.chestRotation);
+    return Math.atan2(dx, dz);
+  }
+
+  /**
+   * Where it is taken hold of to be picked up: the middle of its rib cage,
+   * just behind its forelegs, as it is posed. `turn`, if it is given, is set
+   * to how its chest is turned: x to its left, y the way its back faces and z
+   * the way it faces. Returns half how wide it is there.
+   */
+  ribs(out: THREE.Vector3, turn?: THREE.Quaternion): number {
+    const pose = this.rig.pose;
+    const ribs = this.anatomy.landmarks.ribs;
+    out.set(ribs.at[0], ribs.at[1], ribs.at[2]).sub(this.skeleton.rest("chest")).applyQuaternion(pose.chestRotation).add(pose.chestPosition);
+    turn?.copy(pose.chestRotation);
+    return ribs.half;
   }
 
   /** Puts the cat somewhere, standing, with no momentum anywhere. */

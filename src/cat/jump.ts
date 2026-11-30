@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { angleDelta, clamp, clamp01, lerp, smoothstep } from "../core/math";
+import { angleDelta, clamp, clamp01, lerp, smootherstep, smoothstep } from "../core/math";
 import { LEG_IDS, type LegId } from "./anatomy";
 import type { Cat } from "./cat";
 import type { GroundSample } from "./environment";
+import { BODY_RADIUS } from "./locomotion";
 
 /**
  * Jumping.
@@ -29,6 +30,10 @@ import type { GroundSample } from "./environment";
  * but only the centre of the body is on rails: every joint is still solved
  * by the rig, and the landing hands its momentum to the springs in the
  * locomotion and to the soft tissue.
+ *
+ * `drop` is the last two beats without the first two: a cat let go of in
+ * mid-air, by somebody who had it in their hands. It falls from however it
+ * was hanging, turns over on the way, and lands the same way as from a leap.
  */
 
 const GRAVITY = 9.81;
@@ -115,6 +120,14 @@ const BOOSTS = [0, 0.14, 0.3] as const;
 const POWER_LIFT = 0.1;
 /** Sideways offsets of the lines `plan` looks along, metres; straight ahead first. */
 const SHIFTS = [0, 0.1, -0.1, 0.2, -0.2] as const;
+/**
+ * Room to stand where it lands: how far over its paws the middle of its body
+ * is, how far beyond its shoulders its nose is, and how far behind its hips
+ * its rump is, for a ball the thickness of its body.
+ */
+const STAND_HEIGHT = 0.2;
+const NOSE_ROOM = 0.08;
+const RUMP_ROOM = 0.02;
 
 interface Candidate {
   x: number;
@@ -134,6 +147,11 @@ const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
 const vc = new THREE.Vector3();
 const planOrigin = new THREE.Vector3();
+const blendTurn = new THREE.Quaternion();
+/** How far from under where it hung a dropped cat tries to land, in turn, as shares of what was asked. */
+const DROP_REACH = [1, 0, 2] as const;
+/** How much of a fall is over before a dropped cat is in the air as a leaping one would be, and no longer as it hung. */
+const DROP_BLEND = 0.34;
 const euler = new THREE.Euler(0, 0, 0, "YXZ");
 const bodyRotation = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -204,6 +222,20 @@ export class CatJump {
   private readonly footAir: Record<LegId, THREE.Vector3>;
   private readonly key = { x: 0, y: 0, z: 0, flex: 0, droop: 0 };
   private readonly tailPose = { lift: 0, curl: 0, sway: 0, hook: 0 };
+  /**
+   * True for a fall that began in somebody's hands and not with a spring; and
+   * how the cat hung when it began: where its chest and its hips were from
+   * the middle of it, how they and its head were turned, where its head was
+   * from its chest, and how its legs were folded.
+   */
+  private dropped = false;
+  private readonly dropChest = new THREE.Vector3();
+  private readonly dropPelvis = new THREE.Vector3();
+  private readonly dropChestTurn = new THREE.Quaternion();
+  private readonly dropPelvisTurn = new THREE.Quaternion();
+  private readonly dropHead = new THREE.Vector3();
+  private readonly dropHeadTurn = new THREE.Quaternion();
+  private readonly dropFold: Record<LegId, { flex: number; droop: number }> = { FL: { flex: 0, droop: 0 }, FR: { flex: 0, droop: 0 }, HL: { flex: 0, droop: 0 }, HR: { flex: 0, droop: 0 } };
 
   constructor(private readonly cat: Cat) {
     const make = (): Record<LegId, THREE.Vector3> => ({
@@ -277,6 +309,12 @@ export class CatJump {
     out.yaw = yaw;
     out.kind = "hop";
     out.clearY = base;
+    if (!this.roomToStand(out)) {
+      // Nowhere to come down facing that way, as with its side to a wall and asked to jump at it: it hops as it stands.
+      out.point.set(origin.x, base, origin.z);
+      out.yaw = locomotion.yaw;
+      if (!this.roomToStand(out)) return false;
+    }
     return this.fit(out, power);
   }
 
@@ -473,9 +511,42 @@ export class CatJump {
       out.yaw = candidate.yaw;
       out.kind = candidate.kind;
       out.clearY = candidate.clearY;
-      if (this.fit(out, power)) return true;
+      if (this.roomToStand(out) && this.fit(out, power)) return true;
     }
     return false;
+  }
+
+  /**
+   * Somewhere to land has floor for four paws. It has to have room for the
+   * cat as well: a shelf against a wall is as deep as a cat is long, and a
+   * cat that lands in the middle of it has its head in the wall. So it lands
+   * as far short of what is in front of it as it needs to, `target` being
+   * moved back; false if then there is no floor under its hind paws, or
+   * something behind it as well.
+   */
+  private roomToStand(target: JumpTarget): boolean {
+    const environment = this.cat.environment;
+    const half = this.cat.locomotion.restLength / 2;
+    const lx = Math.sin(target.yaw);
+    const lz = Math.cos(target.yaw);
+    const height = target.point.y + STAND_HEIGHT;
+    const ahead = half + NOSE_ROOM;
+    const behind = half + RUMP_ROOM;
+    va.set(target.point.x, height, target.point.z);
+    vb.set(va.x + lx * ahead, height, va.z + lz * ahead);
+    const clear = environment.room(va, vb, BODY_RADIUS);
+    if (clear < 1) {
+      const short = (1 - clear) * ahead + 0.01;
+      target.point.x -= lx * short;
+      target.point.z -= lz * short;
+      if (!environment.sampleGround(target.point.x - lx * half, target.point.z - lz * half, target.point.y + 0.12, target.point.y - 0.12, sample)) return false;
+      va.set(target.point.x, height, target.point.z);
+      vb.set(va.x + lx * ahead, height, va.z + lz * ahead);
+      // Moved back out of one thing, it may be in another: a pane of glass down the middle of a sill.
+      if (environment.room(va, vb, BODY_RADIUS) < 1) return false;
+    }
+    vb.set(va.x - lx * behind, height, va.z - lz * behind);
+    return environment.room(va, vb, BODY_RADIUS) >= 1;
   }
 
   /** Finds the lowest arc to `target` that touches nothing. */
@@ -532,16 +603,108 @@ export class CatJump {
     this.solve(this.target, power);
     this.exitSpeed = 0;
     this.time = 0;
+    this.dropped = false;
     this.phase = "crouch";
     locomotion.suspended = true;
     for (const id of LEG_IDS) locomotion.feet[id].held = false;
+  }
+
+  /**
+   * Let go of in mid-air. From however it is posed it falls, turning over
+   * as it goes, and lands on its feet facing `yaw`: `away` metres that way
+   * from under where it was, if there is somewhere there to land, and
+   * failing that straight down. Returns false if a jump is under way.
+   */
+  drop(yaw: number, away = 0.16): boolean {
+    if (this.active) return false;
+    const cat = this.cat;
+    const locomotion = cat.locomotion;
+    const environment = cat.environment;
+    const pose = cat.rig.pose;
+    const centre = cat.centre(planOrigin);
+    const half = locomotion.restLength / 2;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    const target = this.target;
+    // Nothing above the lowest of it is anywhere to land.
+    const top = Math.min(centre.y, pose.pelvisPosition.y + 0.04, pose.chestPosition.y + 0.04);
+    let found = false;
+    for (const reach of DROP_REACH) {
+      const x = centre.x + sin * away * reach;
+      const z = centre.z + cos * away * reach;
+      if (!environment.sampleGround(x, z, top, top - MAX_JUMP_DOWN - 1, sample)) continue;
+      const y = sample.y;
+      // With something under both ends of it, and nothing in the way of getting there.
+      if (!environment.sampleGround(x + sin * half, z + cos * half, y + 0.12, y - 0.12, sample)) continue;
+      if (!environment.sampleGround(x - sin * half, z - cos * half, y + 0.12, y - 0.12, sample)) continue;
+      va.set(x, Math.max(y + 0.1, centre.y - 0.05), z);
+      if (reach > 0 && environment.sweep(centre, va, 0.05) < 1) continue;
+      target.point.set(x, y, z);
+      found = true;
+      break;
+    }
+    if (!found) target.point.set(centre.x, environment.sampleGround(centre.x, centre.z, centre.y, centre.y - 6, sample) ? sample.y : centre.y - 0.3, centre.z);
+    target.yaw = yaw;
+    target.kind = "down";
+    target.clearY = target.point.y;
+    target.boost = 0;
+    target.crouch = 0;
+
+    const length = locomotion.restLength;
+    this.bodyLength = length;
+    this.yaw0 = cat.heading;
+    this.yaw1 = this.yaw0;
+    this.yaw2 = this.yaw1 + angleDelta(this.yaw1, yaw);
+    this.landing(target, sin, cos, false);
+    const fall = Math.max(0, centre.y - (this.standChest.y + this.standPelvis.y) / 2);
+    this.pitchLand = lerp(-0.2, -0.5, clamp01(fall));
+    this.gather = 1;
+    this.landChest.copy(this.standChest);
+    this.landChest.y -= 0.03;
+    this.landPelvis.set(
+      this.landChest.x - sin * Math.cos(this.pitchLand) * length,
+      this.landChest.y - Math.sin(this.pitchLand) * length,
+      this.landChest.z - cos * Math.cos(this.pitchLand) * length,
+    );
+    this.centre1.addVectors(this.landChest, this.landPelvis).multiplyScalar(0.5);
+    this.centre0.copy(centre);
+    // Free fall from where it is to there, with what push it can give itself off nothing at all.
+    const down = this.centre0.y - this.centre1.y;
+    this.launchSpeed = down < 0.04 ? Math.sqrt(2 * GRAVITY * (0.04 - down)) + 0.4 : 0.4;
+    this.flightTime = (this.launchSpeed + Math.sqrt(Math.max(0, this.launchSpeed * this.launchSpeed + 2 * GRAVITY * down))) / GRAVITY;
+    this.horizontalSpeed = Math.hypot(this.centre1.x - this.centre0.x, this.centre1.z - this.centre0.z) / this.flightTime;
+    this.horizontalEase = 1;
+    this.impact = GRAVITY * this.flightTime - this.launchSpeed;
+    this.landTime = lerp(0.17, 0.26, clamp01(this.impact / 4));
+    this.lookPoint.set(target.point.x + sin * half, target.point.y + 0.05, target.point.z + cos * half);
+    // As it hangs: that is where the fall starts from.
+    const flat = Math.hypot(pose.chestPosition.x - pose.pelvisPosition.x, pose.chestPosition.z - pose.pelvisPosition.z);
+    this.pitchTakeoff = Math.atan2(pose.chestPosition.y - pose.pelvisPosition.y, flat);
+    this.dropChest.subVectors(pose.chestPosition, centre);
+    this.dropPelvis.subVectors(pose.pelvisPosition, centre);
+    this.dropChestTurn.copy(pose.chestRotation);
+    this.dropPelvisTurn.copy(pose.pelvisRotation);
+    this.dropHead.subVectors(pose.headPosition, pose.chestPosition);
+    this.dropHeadTurn.copy(pose.headRotation);
+    for (const id of LEG_IDS) {
+      locomotion.feet[id].held = false;
+      this.dropFold[id].flex = pose.legs[id].flex;
+      this.dropFold[id].droop = pose.legs[id].droop;
+    }
+    this.snapshotAir();
+    this.dropped = true;
+    this.exitSpeed = 0;
+    this.time = 0;
+    this.phase = "flight";
+    locomotion.suspended = true;
+    cat.tailFloor = -1000;
+    return true;
   }
 
   /** Works out every key pose of the jump from where the cat is now. */
   private solve(target: JumpTarget, power: number): void {
     const cat = this.cat;
     const locomotion = cat.locomotion;
-    const environment = cat.environment;
     const pose = cat.rig.pose;
     const length = locomotion.restLength;
     const half = length / 2;
@@ -575,31 +738,8 @@ export class CatJump {
     );
 
     // ---- where it ends -------------------------------------------------------------
-    const frontGround = va.set(target.point.x + lx * half, target.point.y, target.point.z + lz * half);
-    const rearGround = vb.set(target.point.x - lx * half, target.point.y, target.point.z - lz * half);
-    for (const ground of [frontGround, rearGround]) {
-      if (environment.sampleGround(ground.x, ground.z, target.point.y + 0.12, target.point.y - 0.12, sample)) ground.y = sample.y;
-    }
     const pounce = target.kind === "pounce";
-    // The same carriage the locomotion will hold it at when it takes over again.
-    const carriage = 1 - 0.3 * clamp01(target.crouch);
-    this.standChest.set(frontGround.x, frontGround.y + locomotion.chestHeight * carriage, frontGround.z);
-    this.standPelvis.set(rearGround.x, rearGround.y + locomotion.pelvisHeight * carriage, rearGround.z);
-    for (const id of LEG_IDS) {
-      const foot = locomotion.feet[id];
-      const ground = foot.front ? frontGround : rearGround;
-      const land = this.footLand[id];
-      // Pouncing, the forepaws come down side by side on the one spot, out in front.
-      const across = foot.homeX * (pounce && foot.front ? POUNCE_PAWS : 1);
-      const along = foot.homeZ + (pounce && foot.front ? POUNCE_REACH : 0);
-      land.set(ground.x + lz * across + lx * along, ground.y, ground.z - lx * across + lz * along);
-      this.footLandNormal[id].set(0, 1, 0);
-      if (environment.sampleGround(land.x, land.z, ground.y + 0.1, ground.y - 0.1, sample)) {
-        land.y = sample.y;
-        this.footLandNormal[id].copy(sample.normal);
-      }
-    }
-    this.paws.addVectors(this.footLand.FL, this.footLand.FR).multiplyScalar(0.5);
+    this.landing(target, lx, lz, pounce);
 
     // ---- take-off ------------------------------------------------------------------
     const hindX = (this.footStart.HL.x + this.footStart.HR.x) / 2;
@@ -678,6 +818,37 @@ export class CatJump {
     this.landTime = lerp(0.17, 0.26, clamp01(this.impact / 4));
     if (pounce) this.lookPoint.copy(this.paws);
     else this.lookPoint.set(target.point.x + lx * half, target.point.y + 0.05, target.point.z + lz * half);
+  }
+
+  /** Where it will be standing when it has landed at `target`, facing (`lx`, `lz`), and where each paw comes down. */
+  private landing(target: JumpTarget, lx: number, lz: number, pounce: boolean): void {
+    const locomotion = this.cat.locomotion;
+    const environment = this.cat.environment;
+    const half = locomotion.restLength / 2;
+    const frontGround = va.set(target.point.x + lx * half, target.point.y, target.point.z + lz * half);
+    const rearGround = vb.set(target.point.x - lx * half, target.point.y, target.point.z - lz * half);
+    for (const ground of [frontGround, rearGround]) {
+      if (environment.sampleGround(ground.x, ground.z, target.point.y + 0.12, target.point.y - 0.12, sample)) ground.y = sample.y;
+    }
+    // The same carriage the locomotion will hold it at when it takes over again.
+    const carriage = 1 - 0.3 * clamp01(target.crouch);
+    this.standChest.set(frontGround.x, frontGround.y + locomotion.chestHeight * carriage, frontGround.z);
+    this.standPelvis.set(rearGround.x, rearGround.y + locomotion.pelvisHeight * carriage, rearGround.z);
+    for (const id of LEG_IDS) {
+      const foot = locomotion.feet[id];
+      const ground = foot.front ? frontGround : rearGround;
+      const land = this.footLand[id];
+      // Pouncing, the forepaws come down side by side on the one spot, out in front.
+      const across = foot.homeX * (pounce && foot.front ? POUNCE_PAWS : 1);
+      const along = foot.homeZ + (pounce && foot.front ? POUNCE_REACH : 0);
+      land.set(ground.x + lz * across + lx * along, ground.y, ground.z - lx * across + lz * along);
+      this.footLandNormal[id].set(0, 1, 0);
+      if (environment.sampleGround(land.x, land.z, ground.y + 0.1, ground.y - 0.1, sample)) {
+        land.y = sample.y;
+        this.footLandNormal[id].copy(sample.normal);
+      }
+    }
+    this.paws.addVectors(this.footLand.FL, this.footLand.FR).multiplyScalar(0.5);
   }
 
   /** Abandons a jump that has not left the ground yet. */
@@ -808,10 +979,13 @@ export class CatJump {
     const follow = clamp(Math.atan2(vy, Math.max(this.horizontalSpeed, 0.35)), -1.2, 1.3) * 0.8;
     let pitch = lerp(this.pitchTakeoff, follow, smoothstep(0, 0.35, s));
     pitch = lerp(pitch, this.pitchLand, smoothstep(0.5, 1, s));
+    // Dropped, there was no launch: it turns over from however it hung to how it lands, and takes most of the fall to do it.
+    const dropped = this.dropped;
+    if (dropped) pitch = lerp(this.pitchTakeoff, this.pitchLand, smootherstep(0.04, 0.88, s));
     // Any turn happens in the middle of the air, when nothing is touching anything.
-    const yaw = this.yaw1 + (this.yaw2 - this.yaw1) * smoothstep(0.2, 0.9, s);
+    const yaw = this.yaw1 + (this.yaw2 - this.yaw1) * (dropped ? smoothstep(0.08, 0.8, s) : smoothstep(0.2, 0.9, s));
     // Stretched at full flight, gathering again before the landing.
-    const stretch = (1 + 0.05 * Math.sin(Math.PI * s)) * lerp(1, this.gather, smoothstep(0.55, 1, s));
+    const stretch = dropped ? 1 : (1 + 0.05 * Math.sin(Math.PI * s)) * lerp(1, this.gather, smoothstep(0.55, 1, s));
     const half = (this.bodyLength * stretch) / 2;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
@@ -820,7 +994,15 @@ export class CatJump {
     pose.chestPosition.set(centre.x + fx * reach, centre.y + lift, centre.z + fz * reach);
     pose.pelvisPosition.set(centre.x - fx * reach, centre.y - lift, centre.z - fz * reach);
     const arch = lerp(-0.25, 0.15, s) + (1 - this.gather) * 1.6 * smoothstep(0.55, 1, s);
-    this.orient(pitch, yaw, arch, Math.sin(Math.PI * s) * (this.yaw2 - this.yaw1) * 0.12);
+    this.orient(pitch, yaw, dropped ? lerp(0.2, 0.15, s) : arch, Math.sin(Math.PI * s) * (this.yaw2 - this.yaw1) * 0.12);
+    // How much of it is a cat in the air by now, and no longer one hanging from a pair of hands.
+    const flown = dropped ? smoothstep(0, DROP_BLEND, s) : 1;
+    if (flown < 1) {
+      pose.chestPosition.sub(centre).lerp(this.dropChest, 1 - flown).add(centre);
+      pose.pelvisPosition.sub(centre).lerp(this.dropPelvis, 1 - flown).add(centre);
+      pose.chestRotation.copy(blendTurn.copy(this.dropChestTurn).slerp(pose.chestRotation, flown));
+      pose.pelvisRotation.copy(blendTurn.copy(this.dropPelvisTurn).slerp(pose.pelvisRotation, flown));
+    }
 
     const arriving = smoothstep(0.72, 1, s);
     for (const id of ["FL", "FR"] as const) {
@@ -832,19 +1014,28 @@ export class CatJump {
       target.flex = this.key.flex * (1 - arriving);
       target.droop = this.key.droop * (1 - arriving);
       target.heel = 0;
+      if (flown < 1) {
+        target.position.lerp(this.footAir[id], 1 - flown);
+        target.flex = lerp(this.dropFold[id].flex, target.flex, flown);
+        target.droop = lerp(this.dropFold[id].droop, target.droop, flown);
+      }
     }
-    const leaving = smoothstep(0, 0.1, s);
+    const leaving = dropped ? flown : smoothstep(0, 0.1, s);
     for (const id of ["HL", "HR"] as const) {
       const air = this.airGoal(id, HIND_KEYS, s, pose.pelvisPosition, vc);
       const target = pose.legs[id];
       target.position.lerpVectors(this.footAir[id], air, leaving);
       target.normal.copy(UP).applyQuaternion(bodyRotation);
       target.yaw = yaw;
-      target.flex = this.key.flex * leaving;
-      target.droop = this.key.droop * leaving;
+      target.flex = dropped ? lerp(this.dropFold[id].flex, this.key.flex, leaving) : this.key.flex * leaving;
+      target.droop = dropped ? lerp(this.dropFold[id].droop, this.key.droop, leaving) : this.key.droop * leaving;
       target.heel = 0;
     }
     this.head(1 - smoothstep(0.8, 1, s) * 0.5);
+    if (flown < 1) {
+      pose.headPosition.sub(pose.chestPosition).lerp(this.dropHead, 1 - flown).add(pose.chestPosition);
+      pose.headRotation.copy(blendTurn.copy(this.dropHeadTurn).slerp(pose.headRotation, flown));
+    }
   }
 
   private poseLand(u: number): void {
@@ -885,6 +1076,7 @@ export class CatJump {
     this.orient(0, this.yaw2, 0, 0);
     for (const id of LEG_IDS) this.plant(id, this.footLand[id], this.footLandNormal[id], this.yaw2);
     this.phase = "idle";
+    this.dropped = false;
     cat.tailOverride = null;
     cat.tailFloor = null;
     const locomotion = cat.locomotion;
