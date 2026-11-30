@@ -404,10 +404,12 @@ function simulateHeld(seconds: number): void {
     if (!hang.active) cat.locomotion.sit = params.get("catSit") === "1" && !held.begun ? Math.min(1, cat.locomotion.sit + STEP * 3) : Math.max(0, cat.locomotion.sit - STEP * 4);
     else cat.locomotion.sit = Math.max(0, cat.locomotion.sit - STEP * 4);
     lift.shown = lift.phase === "have" && clock >= number("showAt", Infinity) && clock < number("showAt", Infinity) + number("showFor", 1.5);
-    // Round with it, and off.
+    // Round with it, in against their chest for as long as that takes, and off.
+    lift.close = false;
     if (clock >= number("turnAt", Infinity)) {
       const to = THREE.MathUtils.degToRad(number("turnTo", 150));
-      human.yaw += Math.sign(to - human.yaw) * Math.min(Math.abs(to - human.yaw), 2.3 * STEP);
+      lift.close = lift.phase === "have" && Math.abs(to - human.yaw) > 1e-4;
+      human.yaw += Math.sign(to - human.yaw) * Math.min(Math.abs(to - human.yaw), 2.2 * STEP);
     }
     human.speed = clock >= number("walkAt", Infinity) && clock < number("walkAt", Infinity) + number("walkFor", 1.5) ? speed : 0;
     human.position.x += Math.sin(human.yaw) * human.speed * STEP;

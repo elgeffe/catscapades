@@ -455,7 +455,7 @@ describe("two hands for something that has to be had by its sides", () => {
     }
   });
 
-  it("hold it up in front of their face to have a word with it, carry it lower and nearer, and put it down on the floor without dropping it", () => {
+  it("hold it up in front of their face to have a word with it, in against their chest to turn round with, lower to carry, and put it down on the floor without dropping it", () => {
     const body = stand();
     const cat = new Liftee(0.93, 0.5, 90 * DEGREES);
     const lift = new Lift(body, cat);
@@ -471,7 +471,18 @@ describe("two hands for something that has to be had by its sides", () => {
     expect(eyes.y - cat.at.y).toBeLessThan(0.45);
     expect(cat.at.z).toBeGreaterThan(0.4);
     expect(body.crouching).toBeLessThan(0.05);
+    const shown = cat.at.clone();
+    // Against their chest it is as high as that, and no further out than it is carried.
     lift.shown = false;
+    lift.close = true;
+    for (let t = 0; t < 1; t += STEP) lifting(body, lift);
+    expect(Math.abs(cat.at.y - shown.y)).toBeLessThan(0.03);
+    expect(cat.at.z).toBeLessThan(shown.z - 0.08);
+    expect(cat.at.z).toBeLessThan(0.36);
+    expect(cat.at.z).toBeGreaterThan(0.25);
+    expect(apart(body)).toBeGreaterThan(RIBS);
+    expect(apart(body)).toBeLessThan(RIBS + 0.02);
+    lift.close = false;
     for (let t = 0; t < 1; t += STEP) lifting(body, lift);
     expect(cat.at.y).toBeLessThan(1.1);
     expect(cat.at.y).toBeGreaterThan(0.95);

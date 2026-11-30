@@ -313,7 +313,8 @@ export class Simulation implements HumanWorld {
   }
 
   get catAirborne(): boolean {
-    return this.controller.jump.airborne;
+    // Let go of with nothing under it, it is in the air from that moment, and not at the feet of whoever let go: not only once it has begun to fall.
+    return this.controller.jump.airborne || this.controller.hang.falling;
   }
 
   get catPosture(): Posture {

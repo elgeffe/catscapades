@@ -362,6 +362,8 @@ export class HumanBody {
   graspTurn = 0;
   /** How far up in front of their face what they carry in both hands is held, 0..1: to have a look at it, or a word with it. */
   raise = 0;
+  /** How far up against their chest it is held instead, 0..1: as high as that, but no further out than it is carried. For turning round with, where there are things to swing it into. */
+  high = 0;
   private headYaw = 0;
   private headPitch = 0;
   private readonly shoulderDrop: number;
@@ -1071,7 +1073,9 @@ export class HumanBody {
       const carry = CARRY.both;
       // It can be held up in front of their face.
       const shown = clamp01(this.raise);
-      const goal = holdGoal.set(carry[0], lerp(carry[1], SHOWN[0], shown), lerp(Math.max(carry[2], twoHanded.bulk + CARRY_CLEAR), SHOWN[1], shown));
+      // Or up against their chest: as high, and no further out than it is carried.
+      const up = Math.max(shown, clamp01(this.high));
+      const goal = holdGoal.set(carry[0], lerp(carry[1], SHOWN[0], up), lerp(Math.max(carry[2], twoHanded.bulk + CARRY_CLEAR), SHOWN[1], shown));
       if (!this.betweenHeld) {
         // From wherever the hands have it now: half-way between the wrists, and a palm's length on the way the fingers point.
         const to = holdTo.copy(forward);

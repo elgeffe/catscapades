@@ -302,6 +302,25 @@ const LIFT_FROM = 0.8;
 const LIFT_PACE = 1.6;
 /** With it in their hands they come round no faster than this, radians a second: swung round at arm's length as fast as they turn empty-handed, its hindquarters go out sideways like a flail. */
 const LIFT_TURN = 2.2;
+/**
+ * Nor do they set off with it until they are this near to facing the way
+ * they are going, radians, give or take: setting off sideways and coming
+ * round as they go, as they do with nothing in their hands, takes what
+ * they are holding out in front of them across whatever they were stood
+ * next to. And they are going at least this fast, m/s, before it is let
+ * down from against their chest to where it is carried.
+ */
+const LIFT_SQUARE = 0.4;
+const LIFT_UNDER_WAY = 0.3;
+/**
+ * Turning round with it against their chest, its hindquarters go round
+ * this far out from the middle of them and this far off the floor, metres,
+ * and are that big. If going round the short way would take them through
+ * the back of a chair, and the long way would not, the long way is how
+ * they go: unless it is longer than the last of these, radians.
+ */
+const LIFT_SWEPT = [0.33, 1.03, 0.09] as const;
+const LIFT_ROUND_MOST = 4.1;
 const LIFT_MOVED = 0.3;
 const LIFT_TRIES = 2;
 const LIFT_REST = 7;
@@ -594,6 +613,8 @@ export class Human {
   /** Picking the cat up: the hands that do it, and when they will next think of it. */
   private readonly lift: Lift;
   private liftAfter = 0;
+  /** Which way they are turning round with it, having thought about what is next to them: 1 for the way yaw goes up, 0 for whichever is shorter, and null if they have not thought yet. */
+  private roundWay: -1 | 0 | 1 | null = null;
   /** Until when they are patting their knee at the cat, and when they will next think of it. */
   private beckonUntil = 0;
   private beckonAfter = 0;
@@ -1596,12 +1617,17 @@ export class Human {
       // Held up where it has to look at them.
       lift.shown = true;
       if (activity.timer > LIFT_SCOLD) {
+        // In against their chest with it, and round to face the way they are taking it.
         lift.shown = false;
+        lift.close = true;
+        this.roundWay = null;
         this.carryOff(activity);
         activity.stage = "carry";
         activity.timer = 0;
       }
     } else if (activity.stage === "carry") {
+      // Down to where it is carried once they are on their way.
+      if (body.speed > LIFT_UNDER_WAY) lift.close = false;
       if (this.arrived || activity.timer > LIFT_CARRY) {
         this.path.length = 0;
         this.arrived = true;
@@ -2077,9 +2103,16 @@ export class Human {
         const heading = Math.atan2(dx, dz);
         const off = angleDelta(body.yaw, heading);
         const rate = (this.lift.has ? LIFT_TURN : this.pace > WALK ? 5.2 : 3.8) * dt;
-        body.yaw += clamp(off, -rate, rate);
+        let turn = clamp(off, -rate, rate);
+        if (this.lift.close) {
+          // Round with it whichever way does not swing it into something, if there is such a way.
+          if (this.roundWay === null) this.roundWay = this.wayRound(heading);
+          if (Math.abs(off) < LIFT_SQUARE) this.roundWay = 0;
+          else if (this.roundWay !== 0 && Math.sign(off) !== this.roundWay) turn = this.roundWay * rate;
+        }
+        body.yaw += turn;
         // Slow right down to turn, and into the last step.
-        wanted = this.pace * clamp01(1.25 - Math.abs(off) / 1.1) * (last ? clamp(distance / 0.6, 0.22, 1) : 1);
+        wanted = this.pace * clamp01(1.25 - Math.abs(off) / (this.lift.has ? LIFT_SQUARE : 1.1)) * (last ? clamp(distance / 0.6, 0.22, 1) : 1);
       }
     } else if (this.face !== null && ready) {
       const off = angleDelta(body.yaw, this.face);
@@ -2089,6 +2122,38 @@ export class Human {
     body.speed = moveToward(body.speed, wanted, (wanted > body.speed ? 3.2 : 6) * dt);
     here.x += Math.sin(body.yaw) * body.speed * dt;
     here.z += Math.cos(body.yaw) * body.speed * dt;
+  }
+
+  /**
+   * Which way round to `heading` they should go with what they have against
+   * their chest: 1 or -1 for the long way, if the short way would swing it
+   * into the house or its furniture and the long way would not, and 0 for
+   * the short way.
+   */
+  private wayRound(heading: number): -1 | 0 | 1 {
+    const off = angleDelta(this.body.yaw, heading);
+    const short = Math.abs(off);
+    const way = off < 0 ? -1 : 1;
+    if (short < LIFT_SQUARE || this.roundClear(short, way)) return 0;
+    const long = Math.PI * 2 - short;
+    return long < LIFT_ROUND_MOST && this.roundClear(long, -way) ? (way < 0 ? 1 : -1) : 0;
+  }
+
+  /** Whether there is nothing in the way of its hindquarters for `angle` round from the way they face, radians, going `way`. */
+  private roundClear(angle: number, way: number): boolean {
+    const here = this.body.position;
+    const yaw = this.body.yaw;
+    const physics = this.world.physics;
+    const [out, up, ball] = LIFT_SWEPT;
+    const steps = Math.max(1, Math.ceil(angle / 0.2));
+    for (let step = 0; step < steps; step += 1) {
+      const a = yaw + (way * angle * step) / steps;
+      const b = yaw + (way * angle * (step + 1)) / steps;
+      va.set(here.x + Math.sin(a) * out, here.y + up, here.z + Math.cos(a) * out);
+      vb.set(here.x + Math.sin(b) * out, here.y + up, here.z + Math.cos(b) * out);
+      if (physics.sweepBall(va, vb, ball, "solid") < 0.999) return false;
+    }
+    return true;
   }
 
   /** Cats get under feet. */
