@@ -37,6 +37,12 @@ be added. The README has the map of the source tree.
   is and tells the cat how far along it lies and how firmly. What the cat
   does about it is posture and soft tissue like everything else. Anything
   else that is to be laid on the cat comes through the same door.
+- The person's body (`src/human/human-body.ts`) knows nothing about the
+  flat. Where to stand to get a hand to something comes from `Nav.approach`,
+  and how much room there is in front of them once they are there is
+  measured by the brain and handed over as `body.room`. How a thing is held
+  is worked out from its shape (`handhold` in `src/human/human.ts`): the
+  prop catalogue does not say, and should not start to.
 - A lap is a `perch` in the physics: it holds up paws and whatever is put
   down on it, stops nobody and hides nothing. Only what is part of the house
   goes on the ground layer, because that layer blocks lines of sight and the
@@ -70,7 +76,10 @@ be added. The README has the map of the source tree.
    done by a scripted cat; keep that true. The items that need the person
    there to do their part are played for real beside what they belong to:
    being told not to in `src/game/nudge.test.ts`, being stroked and biting
-   the hand in `src/human/fuss.test.ts`.
+   the hand in `src/human/fuss.test.ts`. What the person's hands do is
+   played twice: by the body alone in `src/human/hands.test.ts`, and in the
+   flat, with things to fetch and furniture in the way, in
+   `src/human/handling.test.ts`.
 
 ## Before you commit
 

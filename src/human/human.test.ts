@@ -235,12 +235,16 @@ describe("the human", () => {
     expect(PLAY_LINES).toContain(diary.said.at(-1));
     expect(human.mood).toBe("fond");
     until(sim, 1.5, () => false);
-    // Still sat where they were, with the hand up that it comes from; and it is out on the floor in front of them.
+    // Still sat where they were, with the hand it comes from held out over their knee; and it is out on the floor in front of them.
     expect(human.body.sitting).toBeGreaterThan(0.9);
     expect(human.body.gesture).toBe("point");
+    // It comes from the pointer, which is pinched between the thumb and the first finger: out past the palm.
     const palm = human.body.palm("R", new THREE.Vector3());
-    expect(sim.dot.hand.distanceTo(palm)).toBeLessThan(0.05);
-    expect(palm.y).toBeGreaterThan(0.7);
+    const pinch = human.body.pointerGrip(new THREE.Vector3());
+    expect(sim.dot.hand.distanceTo(pinch)).toBeLessThan(0.01);
+    expect(pinch.distanceTo(palm)).toBeLessThan(0.1);
+    expect(palm.y).toBeGreaterThan(0.6);
+    expect(palm.x - human.body.seat!.position.x).toBeGreaterThan(0.2);
     expect(sim.dot.position.x - human.position.x).toBeGreaterThan(0.6);
     expect(sim.dot.position.y).toBeLessThan(0.03);
     // They are watching the cat.

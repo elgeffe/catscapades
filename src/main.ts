@@ -17,6 +17,7 @@ import { Hud, type Prompt } from "./ui/hud";
  *     skip=<seconds>               let this much of the day go by first, cat asleep where it lay
  *     at=x,y,z,yaw°                where the cat starts
  *     fly=x,y,z                    where the fly is sitting, and stays
+ *     put=kind:x,y,z,yaw°          one of those things, somewhere else: as often as wanted
  *     drive=<script>               what it does first (see game/script.ts)
  *     t=<seconds>                  how long to let things settle afterwards
  *     cam=x,y,z&look=x,y,z&fov=    a fixed camera instead of the one that follows
@@ -281,6 +282,15 @@ function runCapture(game: Game): void {
   if (at && at.length >= 3) simulation.teleport(new THREE.Vector3(at[0], at[1], at[2]), ((at[3] ?? 0) * Math.PI) / 180);
   const sat = numbers("fly");
   if (sat && sat.length >= 3) simulation.fly?.perchAt(new THREE.Vector3(sat[0], sat[1], sat[2]), 3600);
+  for (const entry of params.getAll("put")) {
+    // The first of that kind that has not been moved already.
+    const [kind, where] = entry.split(":");
+    const place = (where ?? "").split(",").map(Number);
+    const prop = simulation.props.all.find((candidate) => candidate.kind === kind && !candidate.disturbed);
+    if (!prop || place.length < 3 || !place.every((value) => Number.isFinite(value))) throw new Error(`Cannot put "${entry}".`);
+    simulation.props.place(prop, new THREE.Vector3(place[0], place[1], place[2]), ((place[3] ?? 0) * Math.PI) / 180);
+    prop.disturbed = true;
+  }
   const centre = cat.centre(new THREE.Vector3());
   const orbit = numbers("orbit");
   game.camera.snap(centre, cat.locomotion.yaw);

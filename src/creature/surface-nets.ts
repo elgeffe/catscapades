@@ -28,6 +28,15 @@ export interface SurfaceNetsOptions {
   readonly cell: number;
   /** Laplacian relaxation passes applied after extraction (volume preserving). */
   readonly smoothing?: number;
+  /**
+   * How many times each vertex is then put back on the surface it was sampled
+   * from, and whether the normals are taken from that surface instead of from
+   * the triangles. A vertex of Surface Nets is only near the surface, by an
+   * amount that depends on how the cell it is in happens to be cut; on
+   * anything as thin as a finger lying askew to the grid that shows as ribs.
+   * Bare skin wants this. Under fur nobody can tell.
+   */
+  readonly settle?: number;
 }
 
 const FAR = 1e3;
@@ -265,6 +274,58 @@ export function extractSurface(ops: readonly SdfOp[], options: SurfaceNetsOption
   const passes = options.smoothing ?? 0;
   if (passes > 0) relax(positionArray, indexArray, passes);
   const normals = computeNormals(positionArray, indexArray);
+  const settle = options.settle ?? 0;
+  if (settle > 0) {
+    // The field at any point near the surface, from the same shapes its bin was sampled with.
+    const fieldAt = (x: number, y: number, z: number): number => {
+      const a = Math.min(bx - 1, Math.max(0, Math.floor((x - originX) / cell / BIN)));
+      const b = Math.min(by - 1, Math.max(0, Math.floor((y - originY) / cell / BIN)));
+      const c = Math.min(bz - 1, Math.max(0, Math.floor((z - originZ) / cell / BIN)));
+      const list = bins[a + bx * (b + by * c)];
+      if (!list) return FAR;
+      let d = FAR;
+      for (let n = 0; n < list.length; n += 1) {
+        const op = ops[list[n] as number] as SdfOp;
+        const di = op.shape.distance(x, y, z);
+        d = op.subtract ? smoothSubtract(d, di, op.k) : smoothMin(d, di, op.k);
+      }
+      return d;
+    };
+    const e = cell * 0.2;
+    for (let v = 0; v < vertexCount; v += 1) {
+      let x = positionArray[v * 3] as number;
+      let y = positionArray[v * 3 + 1] as number;
+      let z = positionArray[v * 3 + 2] as number;
+      let gx = 0;
+      let gy = 0;
+      let gz = 0;
+      for (let pass = 0; pass <= settle; pass += 1) {
+        gx = fieldAt(x + e, y, z) - fieldAt(x - e, y, z);
+        gy = fieldAt(x, y + e, z) - fieldAt(x, y - e, z);
+        gz = fieldAt(x, y, z + e) - fieldAt(x, y, z - e);
+        const length = Math.hypot(gx, gy, gz);
+        if (length < 1e-12) break;
+        gx /= length;
+        gy /= length;
+        gz /= length;
+        // The last time round is only for the normal where it has come to rest.
+        if (pass === settle) break;
+        // Down the slope to the surface, and never further than a cell: the slope is only a guess that far away.
+        const step = Math.max(-cell, Math.min(cell, (fieldAt(x, y, z) * 2 * e) / length));
+        x -= gx * step;
+        y -= gy * step;
+        z -= gz * step;
+      }
+      positionArray[v * 3] = x;
+      positionArray[v * 3 + 1] = y;
+      positionArray[v * 3 + 2] = z;
+      if (gx !== 0 || gy !== 0 || gz !== 0) {
+        normals[v * 3] = gx;
+        normals[v * 3 + 1] = gy;
+        normals[v * 3 + 2] = gz;
+      }
+    }
+  }
   return { positions: positionArray, normals, indices: indexArray, vertexCount };
 }
 

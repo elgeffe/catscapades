@@ -1,12 +1,12 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import type { Posture } from "../cat/controller";
-import { angleDelta, clamp, clamp01, moveToward, Random } from "../core/math";
+import { angleDelta, clamp, clamp01, lerp, moveToward, Random, smoothstep } from "../core/math";
 import type { Physics } from "../physics/physics";
 import { inZone, type Level, type Station, type StationName } from "../world/level";
 import type { Prop, Props } from "../world/props";
 import { Fuss, type Strokable } from "./fuss";
-import { HumanBody, type Gesture, type Seat } from "./human-body";
+import { HumanBody, ONE_HAND, ROOM_HEIGHTS, TAKE_TIME, type Gesture, type Handhold, type Seat } from "./human-body";
 import type { Expression, HumanModel } from "./human-model";
 import { Nav } from "./nav";
 
@@ -19,6 +19,12 @@ import { Nav } from "./nav";
  * on the sofa with the cat about, they will get the red dot out for it. A paw
  * laid on something of theirs gets a warning, then another, and then they
  * come and take the thing away.
+ * What they tidy they take hold of where it lies and put back where it
+ * goes. They find somewhere to stand for each, and tell their body how much
+ * room there is in front of it there. A thing that cannot be taken straight
+ * to its place, because a shelf or the edge of one is in the way, is taken
+ * up in front of that and in over the edge as far as an arm will go, and
+ * goes the rest of the way by itself.
  * Everything they know about the world comes through `HumanWorld`, and
  * everything they do to it goes back the same way, so they can be run and
  * tested without a renderer.
@@ -67,7 +73,7 @@ type Activity =
   | { kind: "station"; name: StationName; stage: "go" | "settle" | "use" | "doze" | "play" | "fuss"; timer: number }
   | { kind: "investigate"; point: THREE.Vector3; hurry: boolean; stage: "go" | "look"; timer: number }
   | { kind: "shoo"; reason: Offence; stage: "chase" | "shoo" | "glare"; timer: number; replan: number; lost: number; done: boolean }
-  | { kind: "tidy"; prop: Prop; stage: "go" | "pick" | "carry" | "place"; timer: number }
+  | { kind: "tidy"; prop: Prop; stage: "go" | "pick" | "carry" | "place"; timer: number; again?: boolean; tries?: number }
   | { kind: "feed"; stage: "go" | "pour"; timer: number }
   | { kind: "rescue"; prop: Prop; stage: "go" | "flap"; timer: number; replan: number; done: boolean };
 
@@ -92,6 +98,66 @@ interface Warning {
   readonly face: number | null;
 }
 const WALK = 1.15;
+/**
+ * How near they stand to something they mean to pick up or put down,
+ * metres, if there is room to: near enough to get a hand to the floor. And
+ * the furthest off that is still worth standing, when furniture keeps them
+ * from that: to pick a thing up, which the hand has to get all the way to,
+ * and that is not as far for something down on the floor, which is
+ * anything lower than `LOW`; and to put one back, which can be let go of a
+ * little short of its place.
+ */
+const STAND_OFF = 0.42;
+const TAKE_FROM = 0.86;
+const TAKE_LOW = 0.65;
+const LOW = 0.3;
+const PUT_FROM = 1.08;
+/** How nearly they have to be facing a thing before they bend to it, radians. */
+const SQUARE_ON = 0.2;
+/** How long putting something down takes, seconds; and how long a thing takes to settle into a hand that has taken it, or out of one that is letting go. */
+const PLACE_TIME = 0.8;
+const SETTLE_TIME = 0.28;
+/**
+ * What cannot be put where it goes is tossed there. How far short of its
+ * place the hand has to be for it to count as a toss, metres, and how far
+ * short for it to be nothing but; how much longer it is in the air for each
+ * metre it has to go, seconds; and how high it goes on the way, for each
+ * metre.
+ */
+const TOSS_FROM = 0.1;
+const TOSS_AT = 0.4;
+const TOSS_TIME = 0.35;
+const TOSS_HEIGHT = 0.22;
+/**
+ * When what a thing's place is on is in the way of taking it straight
+ * there, it goes up in front of that, level with its place, and in over the
+ * edge: onto a shelf, as anybody puts a thing on one. How far above its
+ * place it comes in, metres; how near to somewhere a hand has to be able to
+ * get for it to count as getting there, which is what an arm has left when
+ * it has reached as far as is comfortable and a little more that nobody
+ * would notice; how far off what is in the way
+ * the thing is kept on its way up; and how far apart the places on the way
+ * up are that the hand is tried against, when it cannot get to the top of
+ * it. Then how long the hand has to get it up there, seconds, how long to
+ * take it in, and how long after that it lets go.
+ */
+const PUT_OVER = 0.03;
+const PUT_WITHIN = 0.05;
+const PUT_CLEAR = 0.03;
+const PUT_STEP = 0.04;
+const PUT_UP = 0.45;
+const PUT_IN = 0.3;
+const PUT_LET_GO = 0.12;
+/**
+ * How much room there is in front of them is found by pushing a post along
+ * at each of the heights their body asks about: how far ahead, metres; and
+ * how thick the post is, as half of that, with how far the middle of each
+ * of its rounded ends is from the middle of it.
+ */
+const ROOM_AHEAD = 0.9;
+const ROOM_POST = [0.1, 0.05] as const;
+/** A hand that ends up further than this from what it went for has not got it, metres. */
+const HAND_SHORT = 0.12;
 const HURRY = 2.3;
 /** The cat's own things: nobody minds where those end up. */
 const TOYS = new Set<string>(["toyMouse", "yarn", "paperBall"]);
@@ -261,9 +327,88 @@ const LINES = {
 const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
 const vc = new THREE.Vector3();
+const vd = new THREE.Vector3();
 const rotation = new THREE.Quaternion();
+const turned = new THREE.Quaternion();
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
+
+/** How a particular thing is picked up and carried. */
+export interface Carry {
+  readonly hold: Handhold;
+  /** Where on it the hand or hands have it, from its own origin: the middle of what `hold` describes. */
+  readonly at: readonly [number, number, number];
+  /**
+   * How far round its own upright it is turned in the hand, radians, for its
+   * long way to lie where the hold wants that; half a turn more does as
+   * well. Null if it is round, and any way will do.
+   */
+  readonly turn: number | null;
+}
+
+/** The widest thing that lies flat which one hand will take from above, as half its width, metres; and the thickest post one will go round. */
+const OVER_WIDTH = 0.055;
+const POST_WIDTH = 0.04;
+const NOWHERE = [0, 0, 0] as const;
+
+/** How somebody would take hold of something of that shape, taken by itself. */
+function holdOf(shape: Prop["spec"]["shapes"][number], fallback: number): Carry {
+  const at = shape.offset ?? NOWHERE;
+  if (shape.type === "box") {
+    const [x, y, z] = shape.half;
+    const narrow = Math.min(x, z);
+    const wide = Math.max(x, z);
+    // Lying flat and no wider than a hand: from above, across the width of it.
+    if (narrow <= OVER_WIDTH && y <= narrow * 1.6) return { hold: { grasp: "over", girth: narrow, depth: y, bulk: narrow }, at, turn: z >= x ? 0 : Math.PI / 2 };
+    // A post: a hand goes round it.
+    if (wide <= POST_WIDTH) return { hold: { grasp: "around", girth: wide, depth: y, bulk: wide }, at, turn: null };
+    // Anything else between two hands, the long way across from one to the other.
+    return { hold: { grasp: "both", girth: wide, depth: y, bulk: narrow }, at, turn: x >= z ? 0 : Math.PI / 2 };
+  }
+  const radius = shape.type === "hull" ? fallback : shape.radius;
+  const depth = shape.type === "cylinder" ? shape.halfHeight : shape.type === "capsule" ? shape.halfHeight + radius : radius;
+  return { hold: { grasp: radius <= ONE_HAND ? "around" : "both", girth: radius, depth, bulk: radius }, at, turn: null };
+}
+
+const carries = new Map<Prop["spec"], Carry>();
+const soles = new Map<Prop["spec"], number>();
+
+/** How far below its own origin the bottom of a thing is, metres, stood as it is made to stand. */
+function sole(prop: Prop): number {
+  let found = soles.get(prop.spec);
+  if (found === undefined) {
+    let lowest = Infinity;
+    for (const shape of prop.spec.shapes) {
+      const y = shape.offset?.[1] ?? 0;
+      if (shape.type === "box") lowest = Math.min(lowest, y - shape.half[1]);
+      else if (shape.type === "cylinder") lowest = Math.min(lowest, y - shape.halfHeight);
+      else if (shape.type === "capsule") lowest = Math.min(lowest, y - shape.halfHeight - shape.radius);
+      else if (shape.type === "ball") lowest = Math.min(lowest, y - shape.radius);
+      else for (const point of shape.points) lowest = Math.min(lowest, y + point[1]);
+    }
+    found = lowest === Infinity ? prop.spec.radius : -lowest;
+    soles.set(prop.spec, found);
+  }
+  return found;
+}
+
+/**
+ * How a thing is picked up and carried: by the first part of it that one
+ * hand can take, a lamp by its stem; and if there is none, by the bulk of
+ * it, in both.
+ */
+export function handhold(prop: Prop): Carry {
+  let found = carries.get(prop.spec);
+  if (!found) {
+    for (const shape of prop.spec.shapes) {
+      const carry = holdOf(shape, prop.spec.radius);
+      if (!found || (found.hold.grasp === "both" && carry.hold.grasp !== "both")) found = carry;
+    }
+    found ??= { hold: { grasp: "both", girth: prop.spec.radius, depth: prop.spec.radius, bulk: prop.spec.radius }, at: NOWHERE, turn: null };
+    carries.set(prop.spec, found);
+  }
+  return found;
+}
 
 export class Human {
   readonly body: HumanBody;
@@ -272,6 +417,33 @@ export class Human {
   mood: HumanMood = "calm";
   /** What they have in their hand. */
   held: Prop | null = null;
+  /** How it is held. */
+  private heldBy: Carry | null = null;
+  /** How it is to stand when they have put it down. */
+  private readonly heldFrom = { position: new THREE.Vector3(), rotation: new THREE.Quaternion() };
+  /** How it lay in the hand when the hand closed on it, against how a hand holds it: where it was from there, and how it was turned. */
+  private readonly heldOff = { position: new THREE.Vector3(), rotation: new THREE.Quaternion() };
+  /** How far it has settled into the hand from how it lay, 0..1, or has still to go to where it is being put; and whether it is on its way out. */
+  private heldIn = 1;
+  private heldLeaving = false;
+  /** How far it had to go to its place from where the hand let go of it, metres. */
+  private heldShort = 0;
+  /**
+   * How it gets to its place. Straight there, in the hand for as far as the
+   * hand can take it: or, when what its place is on is in the way of that,
+   * `putRound`, which is up in front of it to `putWay[0]`, level with a
+   * point just above its place; in over the edge to that point, `putWay[1]`;
+   * and down. `putAt` is how far along that a hand can take it, and
+   * `putLeg` which leg of it that is on: 0 the way up, 1 the way in, 2 the
+   * way down. `putFrom` is where the hand let go of it.
+   */
+  private readonly putAt = new THREE.Vector3();
+  private readonly putWay = [new THREE.Vector3(), new THREE.Vector3()] as const;
+  private putRound = false;
+  private putLeg = 2;
+  private readonly putFrom = new THREE.Vector3();
+  /** How far round its own upright it is turned in the hand, radians. */
+  private heldTurn = 0;
   /** Whether they can see the cat at the moment. */
   seesCat = false;
   dozing = false;
@@ -471,7 +643,7 @@ export class Human {
     this.breakages.push({ position: prop.position.clone(), seen: watched });
     if (this.breakages.length > 12) this.breakages.shift();
     this.noticed.delete(prop);
-    if (this.held === prop) this.held = null;
+    if (this.held === prop) this.letGo();
   }
 
   private heardMeow(position: THREE.Vector3, perceived: number, distance: number): void {
@@ -533,15 +705,44 @@ export class Human {
       this.moodTimer -= dt;
       if (this.moodTimer <= 0) this.mood = "calm";
     }
+    this.lookAhead();
     this.body.update(dt);
     if (this.model) {
       this.model.setExpression(this.expression());
       this.model.speaking = this.speaking;
+      this.model.showBook(this.body.book(va, rotation), va, rotation);
       this.model.update(dt);
     }
-    this.carry();
+    this.carry(dt);
     this.moveCapsule();
     if (this.speech && this.time > this.speech.until) this.speech = null;
+  }
+
+  /**
+   * Tells the body how much room there is in front of it, for as long as it
+   * has a hand going for something or putting something down: it is the
+   * body that decides how far to lean, and it does not know the house.
+   */
+  private lookAhead(): void {
+    const body = this.body;
+    if (body.gesture === "reach" || body.gesture === "place") this.roomAhead();
+    else body.room.fill(Infinity);
+  }
+
+  /** Finds how far in front of them the house or its furniture begins, at each height their body asks about. */
+  private roomAhead(): void {
+    const body = this.body;
+    const room = body.room;
+    const physics = this.world.physics;
+    const sin = Math.sin(body.yaw);
+    const cos = Math.cos(body.yaw);
+    for (let index = 0; index < ROOM_HEIGHTS.length; index += 1) {
+      va.set(body.position.x, body.position.y + (ROOM_HEIGHTS[index] as number), body.position.z);
+      vb.set(va.x + sin * ROOM_AHEAD, va.y, va.z + cos * ROOM_AHEAD);
+      const got = physics.sweepPost(va, vb, ROOM_POST[0], ROOM_POST[1]);
+      // Nothing that far ahead is nothing to worry about; and something they are stood in already tells them nothing.
+      room[index] = got >= 1 || got <= 0.001 ? Infinity : got * ROOM_AHEAD + ROOM_POST[0];
+    }
   }
 
   private expression(): Expression {
@@ -714,8 +915,8 @@ export class Human {
         break;
       }
       case "tidy":
-        if (next.stage === "carry") this.plan(next.prop.home, 0.85, WALK);
-        else if (!this.plan(next.prop.position, 0.75, WALK)) {
+        if (next.stage === "carry") this.bring(next.prop);
+        else if (!this.standBy(next.prop.position, this.takeFrom(next.prop))) {
           this.ignored.add(next.prop);
           this.noticed.delete(next.prop);
         }
@@ -733,6 +934,28 @@ export class Human {
     const reached = this.nav.route(here.x, here.z, target, within, this.path);
     this.go(pace);
     return reached;
+  }
+
+  /**
+   * Sets off for the nearest spot to something that a hand can get to it
+   * from, which may be round the other side of whatever it is on or by, and
+   * says whether there is one within `far` of it.
+   */
+  private standBy(target: THREE.Vector3, far: number): boolean {
+    const here = this.body.position;
+    const off = this.nav.approach(here.x, here.z, target, STAND_OFF, far, this.path);
+    this.go(WALK);
+    return off < Infinity;
+  }
+
+  /** The furthest off that a hand will get to something from, lying where it is. */
+  private takeFrom(prop: Prop): number {
+    return prop.position.y - this.body.position.y < LOW ? TAKE_LOW : TAKE_FROM;
+  }
+
+  /** Sets off with something to where it lives: to where a hand can put it there, or failing that as near as their rounds go. */
+  private bring(prop: Prop): void {
+    if (!this.standBy(prop.home, PUT_FROM)) this.plan(prop.home, 0.85, WALK);
   }
 
   private go(pace: number): void {
@@ -1112,7 +1335,7 @@ export class Human {
     const body = this.body;
     const world = this.world;
     body.gesture = "point";
-    world.shineDot(body.palm("R", va), body.yaw);
+    world.shineDot(body.pointerGrip(va), body.yaw);
     const dot = world.dotPoint;
     body.reach.copy(dot ?? this.catPoint);
     // They watch the cat, not the dot; unless the cat has gone, when the dot is all there is to watch.
@@ -1336,8 +1559,13 @@ export class Human {
         }
         if (activity.stage === "go") {
           if (!this.arrived) break;
-          if (Math.hypot(prop.position.x - body.position.x, prop.position.z - body.position.z) > 1.15) {
-            // Out of reach after all (under something, or it has rolled off).
+          const away = Math.hypot(prop.position.x - body.position.x, prop.position.z - body.position.z);
+          if (away > this.takeFrom(prop) + 0.1) {
+            // It has rolled off since they set out. They go after it once; and if it is out of reach then too, it stays there.
+            if (!activity.again && this.standBy(prop.position, this.takeFrom(prop))) {
+              activity.again = true;
+              break;
+            }
             this.ignored.add(prop);
             this.noticed.delete(prop);
             this.finish();
@@ -1346,18 +1574,36 @@ export class Human {
           activity.stage = "pick";
           activity.timer = 0;
         } else if (activity.stage === "pick") {
+          // The hand goes to the part of it that a hand takes it by, and the rest of them follows it down.
+          const by = handhold(prop);
           this.face = Math.atan2(prop.position.x - body.position.x, prop.position.z - body.position.z);
-          body.crouch = prop.position.y - body.position.y < 0.5 ? 1 : 0;
+          // Round to face it first: nobody turns once they are down on their heels.
+          if (activity.timer === 0 && Math.abs(angleDelta(body.yaw, this.face)) > SQUARE_ON) break;
           body.gesture = "reach";
-          body.reach.copy(prop.position);
+          body.grasp = by.hold;
+          body.reach.set(by.at[0], by.at[1], by.at[2]).applyQuaternion(prop.object.quaternion).add(prop.position);
           activity.timer += dt;
-          if (activity.timer > 0.8) {
-            world.props.hold(prop);
-            this.held = prop;
-            body.crouch = 0;
+          if (activity.timer > TAKE_TIME) {
+            body.held(va, rotation);
+            if (va.distanceTo(body.reach) > HAND_SHORT) {
+              // They could not get a hand to it. It may have rolled, so they go after it once more; and then leave it where it is.
+              body.grasp = null;
+              body.gesture = "swing";
+              activity.tries = (activity.tries ?? 0) + 1;
+              if (activity.tries < 2 && this.standBy(prop.position, this.takeFrom(prop))) {
+                activity.stage = "go";
+                activity.again = false;
+                break;
+              }
+              this.ignored.add(prop);
+              this.noticed.delete(prop);
+              this.finish();
+              break;
+            }
+            this.take(prop);
             body.gesture = "hold";
             this.say(LINES.tidy, "cross");
-            this.plan(prop.home, 0.85, WALK);
+            this.bring(prop);
             activity.stage = "carry";
           }
         } else if (activity.stage === "carry") {
@@ -1365,13 +1611,20 @@ export class Human {
           activity.stage = "place";
           activity.timer = 0;
         } else {
+          const by = this.heldBy ?? handhold(prop);
           this.face = Math.atan2(prop.home.x - body.position.x, prop.home.z - body.position.z);
-          body.crouch = prop.home.y - body.position.y < 0.5 ? 1 : 0;
-          body.gesture = "reach";
-          body.reach.copy(prop.home);
+          // Up off their heels and round to face where it goes, before it is put there.
+          if (activity.timer === 0 && (body.crouching > 0.3 || Math.abs(angleDelta(body.yaw, this.face)) > SQUARE_ON)) break;
+          if (activity.timer === 0) this.wayHome(prop, by);
+          body.gesture = "place";
+          // Up in front of a shelf first, and then in onto it.
+          const inward = this.putRound && this.putLeg > 0;
+          body.reach.set(by.at[0], by.at[1], by.at[2]).applyAxisAngle(AXIS_Y, prop.homeYaw).add(this.putVia(inward ? smoothstep(PUT_UP, PUT_UP + PUT_IN, activity.timer) : 1, vc));
           activity.timer += dt;
-          if (activity.timer > 0.7) {
-            this.held = null;
+          // Once the hand has brought it there, or as near as it can be brought, it is stood straight as the hand lets go of it.
+          if (activity.timer > (inward ? PUT_UP + PUT_IN + PUT_LET_GO : PLACE_TIME - SETTLE_TIME)) this.setDown(prop);
+          if (this.heldLeaving && this.heldIn <= 0) {
+            this.letGo();
             world.props.release(prop, va.set(0, 0, 0));
             world.props.place(prop, prop.home, prop.homeYaw);
             prop.fallen = false;
@@ -1444,8 +1697,8 @@ export class Human {
           activity.stage = "pour";
           activity.timer = 0;
         } else {
-          body.crouch = 1;
           body.gesture = "reach";
+          body.grasp = null;
           body.reach.copy(world.level.bowl);
           body.reach.y += 0.12;
           activity.timer += dt;
@@ -1532,7 +1785,7 @@ export class Human {
     const prop = this.held;
     if (prop) {
       // Whatever was in hand goes flying.
-      this.held = null;
+      this.letGo();
       world.props.release(prop, vb.set(Math.sin(body.yaw) * 1.6, 1.2, Math.cos(body.yaw) * 1.6));
       this.noticed.add(prop);
       if (this.activity.kind === "tidy") this.finish();
@@ -1553,24 +1806,192 @@ export class Human {
     }
     const activity = this.activity;
     if (activity.kind === "station" && activity.stage === "use") {
+      // What they are there to look at; unless they have a book open, which is what they look at then.
       const focus = this.world.level.stations[activity.name].focus;
-      body.lookAt = focus && activity.name !== "sofa" ? focus : null;
+      body.lookAt = focus && activity.name !== "sofa" && body.gesture !== "read" ? focus : null;
       return;
     }
     body.lookAt = null;
   }
 
-  private carry(): void {
+  /**
+   * Takes hold of something the hands have got to. From then on it goes
+   * where the hand goes. It does not jump to how a hand holds it, though:
+   * it is in the hand as it lay, and shifts in it over the next moment,
+   * turned whichever way round is nearest to how it lay.
+   */
+  private take(prop: Prop): void {
+    const by = handhold(prop);
+    this.world.props.hold(prop);
+    this.held = prop;
+    this.heldBy = by;
+    this.body.grasp = by.hold;
+    this.heldIn = 0;
+    this.heldLeaving = false;
+    this.heldShort = 0;
+    this.putRound = false;
+    this.body.held(va, rotation);
+    turned.copy(rotation).invert().multiply(prop.object.quaternion);
+    const lies = 2 * Math.atan2(turned.y, turned.w);
+    this.heldTurn = by.turn === null ? lies : by.turn + Math.PI * Math.round((lies - by.turn) / Math.PI);
+    // Where it is from where the hand would have it, and how it is turned from that, as the hand has them.
+    this.inHand(by, va, rotation);
+    turned.copy(rotation).invert();
+    this.heldOff.position.subVectors(prop.position, va).applyQuaternion(turned);
+    this.heldOff.rotation.copy(turned).multiply(prop.object.quaternion);
+  }
+
+  /**
+   * Works out how what they hold is to get to its place, and how much of
+   * that is in the hand. Straight there, if nothing is in the way. If what
+   * its place is on is, then up in front of that, as near to it as leaves
+   * the thing room, and in over the edge: with the hand taking it as far of
+   * that as it can, and the thing going the rest by itself. Fills `putAt`,
+   * `putWay`, `putRound` and `putLeg`.
+   */
+  private wayHome(prop: Prop, by: Carry): void {
+    const body = this.body;
+    const physics = this.world.physics;
+    const home = prop.home;
+    this.putAt.copy(home);
+    this.putRound = false;
+    this.putLeg = 2;
+    // What they can get a hand to depends on what there is in front of them to keep out of.
+    this.roomAhead();
+    // Is there anything between where it is and just above where it goes? A ball no bigger than clears its place tells.
+    const from = va;
+    this.inHand(by, from, rotation);
+    const over = this.putWay[1].copy(home);
+    over.y += PUT_OVER;
+    const round = clamp(Math.min(prop.spec.radius * 0.8, sole(prop) + PUT_OVER - 0.008), 0.012, 0.12);
+    if (physics.sweepBall(from, over, round, "solid") >= 0.999) return;
+    // There is. How near to its place can it go and still have a clear way up, or down, to the height of it?
+    const low = Math.min(from.y, over.y);
+    const high = Math.max(from.y, over.y);
+    const start = vb.set(from.x, (low + high) / 2, from.z);
+    const end = vc.set(over.x, start.y, over.z);
+    const along = start.distanceTo(end);
+    const got = along < 1e-4 ? 1 : Math.max(0, physics.sweepPost(start, end, round, Math.max(0.001, (high - low) / 2)) - PUT_CLEAR / along);
+    const edge = this.putWay[0].lerpVectors(start, end, got);
+    edge.y = over.y;
+    this.putRound = true;
+    // And how far along that can a hand take it?
+    const short = (at: THREE.Vector3): number => body.shortOf(vd.set(by.at[0], by.at[1], by.at[2]).applyAxisAngle(AXIS_Y, prop.homeYaw).add(at), by.hold);
+    if (short(home) <= PUT_WITHIN) return;
+    // Not all the way. As far in over the edge as it can, then.
+    this.putLeg = 1;
+    for (let step = 4; step >= 1; step -= 1) {
+      this.putAt.lerpVectors(edge, over, step / 4);
+      if (short(this.putAt) <= PUT_WITHIN) return;
+    }
+    // Or as far up in front of it.
+    this.putLeg = 0;
+    const height = from.y;
+    const steps = Math.max(1, Math.ceil(Math.abs(over.y - height) / PUT_STEP));
+    for (let step = 0; step <= steps; step += 1) {
+      this.putAt.set(edge.x, lerp(over.y, height, step / steps), edge.z);
+      if (short(this.putAt) <= PUT_WITHIN) return;
+    }
+  }
+
+  /**
+   * Where the hand is taking what it holds, `inward` of the way in from the
+   * top of the way up to as far as it takes it, 0..1.
+   */
+  private putVia(inward: number, out: THREE.Vector3): THREE.Vector3 {
+    if (!this.putRound || this.putLeg === 0 || inward >= 1) return out.copy(this.putAt);
+    const edge = this.putWay[0];
+    const over = this.putWay[1];
+    if (this.putLeg === 1) return out.lerpVectors(edge, this.putAt, inward);
+    const across = edge.distanceTo(over);
+    const gone = inward * (across + PUT_OVER);
+    return gone < across ? out.lerpVectors(edge, over, gone / across) : out.lerpVectors(over, this.putAt, (gone - across) / PUT_OVER);
+  }
+
+  /** Each place in turn that it goes by on its way from the hand to where it lives: `index` counts from 0, and the last of them is its home. */
+  private wayPoint(index: number, home: THREE.Vector3): THREE.Vector3 {
+    const at = this.putRound ? this.putLeg + index : 2;
+    return at < 2 ? (this.putWay[at] as THREE.Vector3) : home;
+  }
+
+  /**
+   * Starts what they hold on its way out of the hand, to stand at its home
+   * as it should: set down there, if that is where the hand has it, and
+   * tossed the rest of the way if the hand could not get that far.
+   */
+  private setDown(prop: Prop): void {
+    if (this.heldLeaving || !this.heldBy) return;
+    this.heldLeaving = true;
+    this.heldFrom.position.copy(prop.home);
+    this.heldFrom.rotation.setFromAxisAngle(AXIS_Y, prop.homeYaw);
+    this.inHand(this.heldBy, va, rotation);
+    this.putFrom.copy(va);
+    this.heldShort = 0;
+    for (let index = 0; ; index += 1) {
+      const to = this.wayPoint(index, prop.home);
+      this.heldShort += va.distanceTo(to);
+      if (to === prop.home) break;
+      va.copy(to);
+    }
+  }
+
+  /** They have nothing in their hands any more: whoever calls this says what becomes of the thing. */
+  private letGo(): void {
+    this.held = null;
+    this.heldBy = null;
+    this.body.grasp = null;
+  }
+
+  /** Where what they hold is, in the hand that holds it, in the world. */
+  private inHand(by: Carry, position: THREE.Vector3, turn: THREE.Quaternion): void {
+    this.body.held(position, turn);
+    turn.multiply(turned.setFromAxisAngle(AXIS_Y, this.heldTurn));
+    // The hand has it by a part of it that is not always its middle.
+    position.sub(vb.set(by.at[0], by.at[1], by.at[2]).applyQuaternion(turn));
+  }
+
+  private carry(dt: number): void {
     const prop = this.held;
-    if (!prop) return;
+    const by = this.heldBy;
+    if (!prop || !by) return;
     if (prop.broken) {
-      this.held = null;
+      this.letGo();
       return;
     }
-    const palm = this.body.palm("R", va);
-    rotation.setFromAxisAngle(AXIS_Y, this.body.yaw);
-    palm.y += prop.spec.radius * 0.3;
-    this.world.props.carry(prop, palm, rotation);
+    const short = this.heldLeaving ? this.heldShort : 0;
+    this.heldIn = clamp01(this.heldIn + (this.heldLeaving ? -dt : dt) / (SETTLE_TIME + short * TOSS_TIME));
+    this.inHand(by, va, rotation);
+    if (this.heldIn < 1 && !this.heldLeaving) {
+      // Just taken: it is in the hand, and still some of the way from how it lay there to how it is held.
+      const still = 1 - this.heldIn * this.heldIn * (3 - 2 * this.heldIn);
+      va.add(vb.copy(this.heldOff.position).multiplyScalar(still).applyQuaternion(rotation));
+      rotation.multiply(turned.identity().slerp(this.heldOff.rotation, still));
+    } else if (this.heldIn < 1) {
+      const eased = this.heldIn * this.heldIn * (3 - 2 * this.heldIn);
+      if (this.putRound) {
+        // The rest of the way up in front of what its place is on, in over the edge and down: from where the hand let go of it.
+        let left = (1 - eased) * short;
+        va.copy(this.putFrom);
+        for (let index = 0; ; index += 1) {
+          const to = this.wayPoint(index, this.heldFrom.position);
+          const leg = va.distanceTo(to);
+          if (left <= leg || to === this.heldFrom.position) {
+            va.lerp(to, leg > 1e-6 ? Math.min(1, left / leg) : 1);
+            break;
+          }
+          left -= leg;
+          va.copy(to);
+        }
+      } else {
+        // Set down, it eases out of the hand. Tossed, it goes at the one speed all the way, and up and over.
+        const tossed = smoothstep(TOSS_FROM, TOSS_AT, short);
+        const t = lerp(eased, this.heldIn, tossed);
+        va.lerpVectors(this.heldFrom.position, va, t);
+        va.y += Math.sin(Math.PI * this.heldIn) * short * TOSS_HEIGHT * tossed;
+      }
+      rotation.copy(turned.copy(this.heldFrom.rotation).slerp(rotation, eased));
+    }
+    this.world.props.carry(prop, va, rotation);
   }
 
   private moveCapsule(): void {

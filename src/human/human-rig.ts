@@ -1,11 +1,16 @@
 import * as THREE from "three";
 import type { CreatureSkeleton } from "../creature/creature-skeleton";
+import { DIGITS, END_JOINT, FINGERS, Fingers, HAND_SHAPES, THUMB_JOINTS, type Digit, type HandMarks } from "./hand";
 import { SIDES, type HumanAnatomy, type Side } from "./human-anatomy";
 
 /**
  * Poses the human's skeleton from a short description: where the hips are
  * and how they are turned, how the back is bent, where the head is looking,
- * and where each foot and hand should be. Legs and arms are solved for.
+ * where each foot and hand should be, which way each hand is to face and
+ * what shape it is folded into. Legs and arms are solved for; a forearm and
+ * a wrist turn the hand as far as they will go, and the fingers are bent
+ * joint by joint. It can also be asked where a shoulder, the chest or the
+ * head would be for a trunk held some other way, without holding it so.
  */
 
 export class FootGoal {
@@ -43,11 +48,14 @@ export class HumanPose {
   /** How far the elbows hang under the hands instead of trailing behind them, 0..1: a forearm held upright. */
   elbowDown = 0;
   /**
-   * How far each hand is turned at the wrist to lie flat on something, 0..1.
-   * 0 leaves it in line with the forearm. What it lies flat on is told to the
-   * rig with `layHand`.
+   * How each hand is to be turned, in the world (see the rig's `layHand` and
+   * `turnHand`), and how far it is: 0 leaves it in line with the forearm, 1
+   * turns it all the way, or as far as a forearm and a wrist will go.
    */
-  readonly palmFlat: Record<Side, number> = { L: 0, R: 0 };
+  readonly handGoal: Record<Side, THREE.Quaternion> = { L: new THREE.Quaternion(), R: new THREE.Quaternion() };
+  readonly handTurn: Record<Side, number> = { L: 0, R: 0 };
+  /** The shape each hand is in. */
+  readonly fingers: Record<Side, Fingers> = { L: new Fingers(HAND_SHAPES.relaxed), R: new Fingers(HAND_SHAPES.relaxed) };
 
   copy(other: HumanPose): this {
     this.pelvis.copy(other.pelvis);
@@ -63,7 +71,9 @@ export class HumanPose {
     this.elbowOut = other.elbowOut;
     this.elbowDown = other.elbowDown;
     for (const s of SIDES) {
-      this.palmFlat[s] = other.palmFlat[s];
+      this.handTurn[s] = other.handTurn[s];
+      this.handGoal[s].copy(other.handGoal[s]);
+      this.fingers[s].copy(other.fingers[s]);
       this.feet[s].position.copy(other.feet[s].position);
       this.feet[s].pitch = other.feet[s].pitch;
       this.feet[s].yaw = other.feet[s].yaw;
@@ -93,7 +103,11 @@ export class HumanPose {
     this.elbowOut = mix(this.elbowOut, other.elbowOut);
     this.elbowDown = mix(this.elbowDown, other.elbowDown);
     for (const s of SIDES) {
-      this.palmFlat[s] = mix(this.palmFlat[s], other.palmFlat[s]);
+      // A hand that is not being turned has no goal worth blending from.
+      if (this.handTurn[s] < 1e-3) this.handGoal[s].copy(other.handGoal[s]);
+      else if (other.handTurn[s] >= 1e-3) this.handGoal[s].slerp(other.handGoal[s], t);
+      this.handTurn[s] = mix(this.handTurn[s], other.handTurn[s]);
+      this.fingers[s].blend(other.fingers[s], t);
       this.feet[s].position.lerp(other.feet[s].position, t);
       this.feet[s].pitch = mix(this.feet[s].pitch, other.feet[s].pitch);
       this.feet[s].yaw = mix(this.feet[s].yaw, other.feet[s].yaw);
@@ -106,19 +120,43 @@ export class HumanPose {
 const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
+/** From the joint the head turns on to the middle of it, face and all, metres. */
+const HEAD_MIDDLE = new THREE.Vector3(0, 0.09, 0.03);
 const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
+const qc = new THREE.Quaternion();
 const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
 const vc = new THREE.Vector3();
 const vd = new THREE.Vector3();
 
-/** How far the palm's skin is from the middle of the hand, metres: half the thickness of a hand. */
-const PALM_DEPTH = 0.02;
-/** How far a wrist bends, radians. */
-const WRIST_LIMIT = 1.3;
+/** How far a wrist bends, radians; and how far a forearm turns a hand over, either way from how it hangs. */
+const WRIST_LIMIT = 1.25;
+const FOREARM_LIMIT = 1.6;
 const frame = new THREE.Matrix4();
 const across = new THREE.Vector3();
+const twist = new THREE.Quaternion();
+const swing = new THREE.Quaternion();
+
+/** Shortens a turn to at most `limit` radians, about the axis it was already about. */
+function limitTurn(turn: THREE.Quaternion, limit: number): THREE.Quaternion {
+  if (turn.w < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w);
+  const angle = 2 * Math.acos(Math.min(1, turn.w));
+  if (angle <= limit) return turn;
+  const s = Math.sin(limit / 2) / Math.max(1e-9, Math.sin(angle / 2));
+  return turn.set(turn.x * s, turn.y * s, turn.z * s, Math.cos(limit / 2));
+}
+
+/** One finger, or the thumb, as the rig holds it: its bones, and what they turn about. */
+interface DigitRig {
+  readonly bones: readonly [THREE.Bone, THREE.Bone, THREE.Bone];
+  readonly fold: THREE.Vector3;
+  readonly fan: THREE.Vector3;
+  readonly splay: number;
+  /** The middle of the tip, from the last of its joints. */
+  readonly tip: THREE.Vector3;
+  readonly pad: number;
+}
 
 /** The turn that takes the axes x, y, z to: the way a palm faces, across the hand, and along the fingers. */
 function handFrame(out: THREE.Quaternion, palm: THREE.Vector3, fingers: THREE.Vector3): THREE.Quaternion {
@@ -149,18 +187,20 @@ export class HumanRig {
   readonly headRotation = new THREE.Quaternion();
   readonly chestRotation = new THREE.Quaternion();
   readonly handRotation: Record<Side, THREE.Quaternion> = { L: new THREE.Quaternion(), R: new THREE.Quaternion() };
-  /** Where each shoulder joint ended up. */
+  /** Where each shoulder joint ended up; and each hip and knee. */
   readonly shoulder: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+  readonly hip: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+  readonly knee: Record<Side, THREE.Vector3> = { L: new THREE.Vector3(), R: new THREE.Vector3() };
   /** The longest reach from a shoulder to the wrist, metres. */
   readonly armReach: number;
 
-  /** How each hand would be turned to lie flat on what it was last laid on (see `layHand`). */
-  private readonly handGoal: Record<Side, THREE.Quaternion> = { L: new THREE.Quaternion(), R: new THREE.Quaternion() };
-  /** The hand as it was modelled: which way its palm faces, and its turn from the axes the rig lays hands down in. */
-  private readonly palmRest: Record<Side, THREE.Vector3>;
+  /** The hand as it was modelled: its turn from the axes the rig lays hands down in. */
   private readonly handRestInverse: Record<Side, THREE.Quaternion>;
   /** From the wrist to the middle of the palm, metres; and from there to the skin of it. */
-  private readonly palmAlong: number;
+  readonly palmAlong: number;
+  readonly palmDepth: number;
+  private readonly digits: Record<Side, Record<Digit, DigitRig>>;
+  private readonly oppose: Record<Side, THREE.Vector3>;
   private readonly bones: Record<string, THREE.Bone> = {};
   private readonly offsets: Record<string, THREE.Vector3> = {};
   private readonly armRest: Record<Side, THREE.Vector3>;
@@ -196,14 +236,27 @@ export class HumanRig {
     this.lengths = { thigh: marks.thigh, shin: marks.shin, upperArm: marks.upperArm, forearm: marks.forearm };
     this.armReach = (marks.upperArm + marks.forearm) * 0.985;
     this.palmAlong = Math.hypot(marks.palm.L[0] - marks.wrist.L[0], marks.palm.L[1] - marks.wrist.L[1], marks.palm.L[2] - marks.wrist.L[2]);
-    // A hand hangs with its palm to the thigh: square to the arm, and towards the body.
-    const palmOf = (s: Side): THREE.Vector3 => {
-      const along = this.armRest[s];
-      return new THREE.Vector3(s === "L" ? -1 : 1, 0, 0).addScaledVector(along, -(s === "L" ? -1 : 1) * along.x).normalize();
+    this.palmDepth = marks.hand.L.depth;
+    const vector = (v: readonly [number, number, number]): THREE.Vector3 => new THREE.Vector3(v[0], v[1], v[2]);
+    const restOf = (hand: HandMarks): THREE.Quaternion => handFrame(new THREE.Quaternion(), vector(hand.facing), vector(hand.along)).invert();
+    this.handRestInverse = { L: restOf(marks.hand.L), R: restOf(marks.hand.R) };
+    const digitsOf = (hand: HandMarks): Record<Digit, DigitRig> => {
+      const out = {} as Record<Digit, DigitRig>;
+      for (const name of DIGITS) {
+        const digit = hand.digits[name];
+        out[name] = {
+          bones: [skeleton.bone(digit.bones[0]), skeleton.bone(digit.bones[1]), skeleton.bone(digit.bones[2])],
+          fold: vector(digit.fold),
+          fan: vector(digit.fan),
+          splay: digit.splay,
+          tip: vector(digit.tip).sub(vector(digit.joints[2])),
+          pad: digit.pad,
+        };
+      }
+      return out;
     };
-    this.palmRest = { L: palmOf("L"), R: palmOf("R") };
-    const restOf = (s: Side): THREE.Quaternion => handFrame(new THREE.Quaternion(), this.palmRest[s], this.armRest[s]).invert();
-    this.handRestInverse = { L: restOf("L"), R: restOf("R") };
+    this.digits = { L: digitsOf(marks.hand.L), R: digitsOf(marks.hand.R) };
+    this.oppose = { L: vector(marks.hand.L.oppose), R: vector(marks.hand.R.oppose) };
   }
 
   /**
@@ -211,16 +264,89 @@ export class HumanRig {
    * middle of the palm is to touch it and `facing` the way the palm is to
    * face: into the thing, unit length. The fingers point away from `from`,
    * where the arm is coming from, as nearly as lying flat allows. Writes
-   * where that puts the wrist to `wrist`, and keeps the turn of the hand for
-   * the next solve, which uses it as far as `pose.palmFlat` says to.
+   * where that puts the wrist to `wrist`, and how the hand is turned to
+   * `turn`: a goal for `pose.handGoal`.
    */
-  layHand(side: Side, contact: THREE.Vector3, facing: THREE.Vector3, from: THREE.Vector3, wrist: THREE.Vector3): THREE.Vector3 {
+  layHand(side: Side, contact: THREE.Vector3, facing: THREE.Vector3, from: THREE.Vector3, wrist: THREE.Vector3, turn: THREE.Quaternion): THREE.Vector3 {
     const fingers = va.subVectors(contact, from);
     fingers.addScaledVector(facing, -fingers.dot(facing));
     if (fingers.lengthSq() < 1e-8) fingers.set(0, 0, 1).addScaledVector(facing, -facing.z);
     fingers.normalize();
-    handFrame(this.handGoal[side], facing, fingers).multiply(this.handRestInverse[side]);
-    return wrist.copy(contact).addScaledVector(facing, -PALM_DEPTH).addScaledVector(fingers, -this.palmAlong);
+    handFrame(turn, facing, fingers).multiply(this.handRestInverse[side]);
+    return wrist.copy(contact).addScaledVector(facing, -this.palmDepth).addScaledVector(fingers, -this.palmAlong);
+  }
+
+  /**
+   * Works out how a hand is turned when its palm faces `facing`, unit
+   * length, and its fingers point along `fingers` as nearly as that allows.
+   * Writes it to `turn`: a goal for `pose.handGoal`.
+   */
+  turnHand(side: Side, facing: THREE.Vector3, fingers: THREE.Vector3, turn: THREE.Quaternion): THREE.Quaternion {
+    const along = va.copy(fingers).addScaledVector(facing, -fingers.dot(facing));
+    if (along.lengthSq() < 1e-8) along.set(0, 0, 1).addScaledVector(facing, -facing.z);
+    along.normalize();
+    return handFrame(turn, facing, along).multiply(this.handRestInverse[side]);
+  }
+
+  /**
+   * Where a shoulder joint would be with the trunk held like this: what
+   * `solve` would make of it, without touching the skeleton. For working out
+   * how far somebody has to bend to get a hand to something.
+   */
+  shoulderFor(pelvis: THREE.Vector3, yaw: number, pitch: number, bend: number, turn: number, side: Side, out: THREE.Vector3): THREE.Vector3 {
+    const trunk = qc.setFromAxisAngle(Y, yaw).multiply(qa.setFromAxisAngle(X, pitch));
+    out.copy(this.offset("spine")).applyQuaternion(trunk).add(pelvis);
+    trunk.multiply(qa.setFromAxisAngle(Y, turn * 0.35)).multiply(qb.setFromAxisAngle(X, bend * 0.4));
+    out.add(va.copy(this.offset("chest")).applyQuaternion(trunk));
+    trunk.multiply(qa.setFromAxisAngle(Y, turn * 0.65)).multiply(qb.setFromAxisAngle(X, bend * 0.6));
+    return out.add(va.copy(this.offset(`upperArm.${side}`)).applyQuaternion(trunk));
+  }
+
+  /**
+   * Where the middle of the chest and the middle of the head would be with
+   * the trunk held like this, as `shoulderFor` has it for a shoulder: for
+   * knowing what bending that way would put them into.
+   */
+  trunkFor(pelvis: THREE.Vector3, yaw: number, pitch: number, bend: number, chest: THREE.Vector3, head: THREE.Vector3): void {
+    const trunk = qc.setFromAxisAngle(Y, yaw).multiply(qa.setFromAxisAngle(X, pitch));
+    chest.copy(this.offset("spine")).applyQuaternion(trunk).add(pelvis);
+    trunk.multiply(qb.setFromAxisAngle(X, bend * 0.4));
+    chest.add(va.copy(this.offset("chest")).applyQuaternion(trunk));
+    trunk.multiply(qb.setFromAxisAngle(X, bend * 0.6));
+    const neck = va.copy(this.offset("neck")).applyQuaternion(trunk);
+    head.copy(this.offset("head")).add(HEAD_MIDDLE).applyQuaternion(trunk).add(neck).add(chest);
+    chest.addScaledVector(neck, 0.5);
+  }
+
+  /** Where the middle of the tip of a finger or thumb has got to, in the world, and how far its skin is from there. */
+  fingertip(side: Side, digit: Digit, out: THREE.Vector3): THREE.Vector3 {
+    const rig = this.digits[side][digit];
+    return out.copy(rig.tip).applyMatrix4(rig.bones[2].matrixWorld);
+  }
+
+  /** Where one of the joints of a finger or thumb has got to, in the world: 0 is the knuckle. */
+  fingerJoint(side: Side, digit: Digit, joint: 0 | 1 | 2, out: THREE.Vector3): THREE.Vector3 {
+    return out.setFromMatrixPosition(this.digits[side][digit].bones[joint].matrixWorld);
+  }
+
+  /** Folds one hand into the shape the pose asks for. */
+  private fold(side: Side): void {
+    const shape = this.pose.fingers[side];
+    const digits = this.digits[side];
+    FINGERS.forEach((name, index) => {
+      const digit = digits[name];
+      // Back from where it was modelled to side by side, then out again as far as is asked; and folded from there.
+      digit.bones[0].quaternion.setFromAxisAngle(digit.fan, digit.splay * (shape.spread - 1)).multiply(qa.setFromAxisAngle(digit.fold, shape.knuckle[index] as number));
+      const curl = shape.curl[index] as number;
+      digit.bones[1].quaternion.setFromAxisAngle(digit.fold, curl);
+      digit.bones[2].quaternion.setFromAxisAngle(digit.fold, curl * END_JOINT);
+    });
+    const thumb = digits.thumb;
+    thumb.bones[0].quaternion
+      .setFromAxisAngle(this.oppose[side], shape.thumbAcross)
+      .multiply(qa.setFromAxisAngle(thumb.fan, thumb.splay * (1 - shape.thumbOut)));
+    thumb.bones[1].quaternion.setFromAxisAngle(thumb.fold, shape.thumbCurl * THUMB_JOINTS[0]);
+    thumb.bones[2].quaternion.setFromAxisAngle(thumb.fold, shape.thumbCurl * THUMB_JOINTS[1]);
   }
 
   private bone(name: string): THREE.Bone {
@@ -287,6 +413,8 @@ export class HumanRig {
       // Knees bend forwards and a touch outwards.
       pole.set(sign * 0.12, 0, 1).applyQuaternion(base);
       solveTwoBone(jointA, foot.position, pole, this.lengths.thigh, this.lengths.shin, middle);
+      this.hip[s].copy(jointA);
+      this.knee[s].copy(middle);
       direction.subVectors(middle, jointA).normalize();
       first.setFromUnitVectors(rest.copy(this.thighRest[s]).applyQuaternion(base), direction).multiply(base);
       direction.subVectors(foot.position, middle).normalize();
@@ -309,18 +437,26 @@ export class HumanRig {
       this.bone(`upperArm.${s}`).quaternion.copy(qa.copy(chest).invert()).multiply(first);
       this.bone(`forearm.${s}`).quaternion.copy(qa.copy(first).invert()).multiply(second);
       this.shoulder[s].copy(jointA);
-      // The hand goes on in line with the forearm, unless it is lying on something: then the wrist bends to let it.
+      // The hand goes on in line with the forearm, unless it has been told which way to face: then the
+      // forearm turns it over and the wrist bends, each as far as it will go.
       const hand = this.bone(`hand.${s}`).quaternion.identity();
-      const flat = pose.palmFlat[s];
-      if (flat > 1e-3) {
-        const bent = qa.copy(second).invert().multiply(this.handGoal[s]);
-        if (bent.w < 0) bent.set(-bent.x, -bent.y, -bent.z, -bent.w);
-        const angle = 2 * Math.acos(Math.min(1, bent.w));
-        // A wrist only goes so far.
-        hand.slerp(bent, flat * Math.min(1, WRIST_LIMIT / Math.max(angle, 1e-6)));
+      const turned = pose.handTurn[s];
+      if (turned > 1e-3) {
+        const bent = qa.copy(second).invert().multiply(pose.handGoal[s]);
+        // What of that is a turn about the forearm, and what is left over for the wrist.
+        const axis = this.armRest[s];
+        const about = bent.x * axis.x + bent.y * axis.y + bent.z * axis.z;
+        twist.set(axis.x * about, axis.y * about, axis.z * about, bent.w);
+        if (twist.lengthSq() < 1e-12) twist.identity();
+        else twist.normalize();
+        swing.copy(bent).multiply(qb.copy(twist).invert());
+        limitTurn(twist, FOREARM_LIMIT);
+        limitTurn(swing, WRIST_LIMIT);
+        hand.slerp(swing.multiply(twist), turned);
       }
       this.wrist[s].copy(middle).addScaledVector(direction, this.lengths.forearm);
       this.handRotation[s].copy(second).multiply(hand);
+      this.fold(s);
     }
     this.skeleton.root.updateMatrixWorld(true);
   }

@@ -68,6 +68,15 @@ const UP = new THREE.Vector3(0, 1, 0);
 const quaternion = new THREE.Quaternion();
 const sample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const MAX_DEBRIS = 140;
+/**
+ * Nothing rolls for ever, though a mug on its side on a hard floor would,
+ * at a walking snail's pace: anything going slower than this, m/s, loses
+ * what speed and spin it has at this rate, 1/s, until it is slow enough to
+ * be left where it is. Something that has only just begun to topple gathers
+ * speed far faster than this takes it away.
+ */
+const CREEP = 0.09;
+const CREEP_DRAG = 3.5;
 
 export class Props {
   readonly group = new THREE.Group();
@@ -233,6 +242,12 @@ export class Props {
         if (prop.still > 0.35) this.settle(prop);
       } else {
         prop.still = 0;
+      }
+      if (speed < CREEP) {
+        const keep = Math.exp(-CREEP_DRAG * dt);
+        const w = body.angvel();
+        body.setLinvel({ x: v.x * keep, y: v.y, z: v.z * keep }, false);
+        body.setAngvel({ x: w.x * keep, y: w.y * keep, z: w.z * keep }, false);
       }
 
       if (prop.position.y < -3) {

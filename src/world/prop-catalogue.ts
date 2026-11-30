@@ -114,7 +114,8 @@ const cube = (x: number, y: number, z: number, offset?: readonly [number, number
 
 export const PROPS = {
   mug: {
-    shapes: [cyl(0.047, 0.041)],
+    // The handle is solid too: a mug on its side rolls as far as its handle and stops there.
+    shapes: [cyl(0.047, 0.041), { type: "box", half: [0.016, 0.026, 0.007], offset: [0.057, 0, 0], share: 0.06 }],
     mass: 0.3,
     fragile: 3.5,
     loudness: 0.55,
