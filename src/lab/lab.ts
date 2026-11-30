@@ -43,7 +43,7 @@ import { Lift, type Liftable } from "../human/lift";
  *   lab.html?scene=human&speed=0&views=hquarter&box=-0.3,0,0.32,0.3,0.4,0.9&gesture=reach&reach=0,0.447,0.5&grasp=around&girth=0.041&depth=0.047&thing=1&take=0.9&put=2&t=0.3&strip=8&interval=0.3
  *       stood still in front of a box, going for a thing of that size on top of it, taking it `around`, `over` or in `both` hands, and putting it back
  *
- *   lab.html?scene=held&views=hside&on=0.9&catYaw=90&takeAt=0.3&showAt=2&showFor=1.5&turnAt=3.6&turnTo=150&downAt=5.4&t=0.2&strip=12&interval=0.5
+ *   lab.html?scene=held&views=hside&on=0.9&catYaw=90&takeAt=0.3&showAt=2&showFor=1.5&turnAt=3.6&turnTo=150&downAt=5.4&t=0.2&strip=12&interval=0.68
  *       the two of them: the cat stood on a box `on` high in front of the person, turned `catYaw` degrees from the way they
  *       face (`catSit=1` to have it sat there); picked up, held up to be spoken to, turned away with and put down on the
  *       floor. `walkAt` and `walkFor` walk them off with it at `speed`, `struggleAt` is when it starts to fight (`struggle`

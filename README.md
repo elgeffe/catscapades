@@ -67,16 +67,30 @@ npm run dev        # then open the address Vite prints
   root of its tail. And all of it can be ended with one button: the head
   whips round, the teeth shut, the hand is snatched away and shaken, and it
   is some time before it is offered again.
+- **Being picked up.** A cat that gets down when it is flapped at has been
+  shooed. One that stays where it is, on the desk, the laptop, a worktop or
+  the dining table, to see what they will do about it, is lifted off: two
+  hands round its ribs, just behind its forelegs, whichever way it happens
+  to be standing. It comes up forepaws first and leaves the table toes
+  last, and then it hangs, as cats do: chest between the hands, back let
+  out to its full length, hindquarters swinging under it. It is held up
+  face to face and told what they think of it, brought in against their
+  chest while they turn round, carried off in front of them and put down
+  somewhere else, hind paws first. None of which has to be put up with.
+  Push the stick any way at all, or hold jump, and it kicks and squirms
+  until they cannot keep hold of it. The bite is quicker. Let go of in
+  mid-air, it turns over and lands on its feet.
 - **A flat full of things that are not nailed down.** Four rooms and about 75
   loose objects with real physics: mugs smash, plants tip, the fish is there
   for the taking. A mug that only falls over rolls round onto its handle and
   stops. The rugs are lying on the floor too: paws, yarn and whatever is
   knocked off the coffee table end up on top of them.
 - **A person with a routine.** They work, make coffee, read, doze off, come
-  running at a crash, put things back, shoo cats off worktops, fill the bowl
-  when asked loudly enough, play with the cat, make a fuss of it, tell it
-  not to, and occasionally fall over it. They smile when they are pleased with it, frown
-  when they are not, and their mouth moves when they have something to say.
+  running at a crash, put things back, shoo cats off worktops, pick up the
+  ones that will not be shooed, fill the bowl when asked loudly enough, play
+  with the cat, make a fuss of it, tell it not to, and occasionally fall
+  over it. They smile when they are pleased with it, frown when they are
+  not, and their mouth moves when they have something to say.
 - **Hands that hold things.** Each of their hands has a palm, four fingers
   and a thumb, and what they pick up is held: a mug with a hand round it, a
   sock or the remote from above, a cushion or a plant pot between two. They
@@ -85,7 +99,8 @@ npm run dev        # then open the address Vite prints
   the top of the bookcase, whichever is least trouble and keeps their face
   out of the shelves. What lives on a shelf is brought up in front of it and
   put in over the edge. The same fingers type, hold a paperback open, pinch
-  the pointer, wag at the cat and are shaken after a bite.
+  the pointer, wag at the cat, lie flat against its ribs to lift it and are
+  shaken after a bite.
 - **A voice, and a tune.** The cat says "meow" the way it is spelt: an "m"
   down its nose, an "ee" as the mouth opens, an "ah" with it wide and an
   "ow" as it closes. At a fly out of reach it chatters, in short volleys
@@ -96,7 +111,7 @@ npm run dev        # then open the address Vite prints
   throat, mouth and nose for it to ring through (`src/audio/voice.ts`). Under all of it a small band plays
   a tiptoe for plucked bass, marimba and glockenspiel, which stops now and
   then for a rest and comes back in another key. It can be switched off.
-- **A to-do list.** Nineteen small ambitions, from "Knock the mug off the
+- **A to-do list.** Twenty small ambitions, from "Knock the mug off the
   desk" to "Be told not to. Do it anyway.", ending in a nap.
 
 ## Controls
@@ -110,7 +125,7 @@ npm run dev        # then open the address Vite prints
 | Creep | Ctrl or C | Left trigger |
 | Jump (hold to aim, let go to leap or pounce) | Space | A |
 | Swat (hold to lay a paw on a thing and push it slowly) | E or left click | X |
-| Pick up, put down, eat, bite the hand that is stroking you | F or right click | B |
+| Pick up, put down, eat, bite the hand that is stroking you or has hold of you | F or right click | B |
 | Meow | Q | Y |
 | Sit, then lie down | Z or X | D-pad down |
 | Scratch | R | Right bumper |
@@ -143,6 +158,14 @@ to be meant for the lap and not for the cushion beside it, unless jump is
 held and steered somewhere else. Nothing has to be pressed to be stroked: the cat
 does that by itself for as long as it is left there. The pick-up button
 becomes the bite for as long as a hand is on the cat or coming down to it.
+
+Picked up, the cat is out of its own hands, and the prompts say what is left
+to it. Wriggling is the stick pushed any way at all, or jump or scratch held
+down: the harder it is pushed the harder it kicks, and flat out they cannot
+keep hold of it for much more than a second. A cat that only half means it
+takes twice as long. The pick-up button bites one of the hands that has it,
+and both of them open at once. Meow still works. Do nothing, and it is
+carried to open floor and put down.
 
 ## Commands
 
@@ -288,6 +311,24 @@ Pushing to `main` builds and publishes `dist/` to GitHub Pages.
     made fine once it stops, and nothing is finished that is no longer
     wanted. The gums, the eyelids and the line the person strokes along are
     made over to match.
+12. **Hanging from a pair of hands** (`src/cat/hang.ts`, `src/cat/jump.ts`).
+    Picked up, the cat is told one thing each step: where the hands that
+    have it by the ribs have got to. There are three rules, and what is
+    seen comes out of them. The chest is between the hands and goes where
+    they go; it cannot twist in them, but it tips, as on an axle, according
+    to where the hindquarters are. The hindquarters are a weight on a
+    string as long as the back: while a hind paw is on something they
+    stand on it, and when neither is they swing, and are kept out of the
+    furniture as they do. And a paw on something stays on it until its leg
+    runs out, then lets go and hangs, and stands again on whatever comes up
+    under it. So a cat lifted off a worktop comes up forepaws first, rears,
+    leaves it toes last and swings; one lowered to the floor meets it hind
+    paws first and sits back on its heels as its chest comes down. What the
+    rump and the belly do about being swung is left to the soft tissue. A
+    cat that fights draws its hind legs up and kicks, and one that bites
+    turns its head to a hand. Let go of standing, it drops onto its
+    forepaws and is a cat on a floor again. Let go of with nothing under
+    it, it falls, turns over and lands on its feet.
 
 ## How the person takes hold of things
 
@@ -346,6 +387,28 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
    between that and the way it is carried is let out over the next moments
    in the hand's own frame, so it neither jumps into the hand nor is left
    behind by it.
+8. **A cat** (`src/human/lift.ts`, `src/human/human.ts`). The one thing they
+   take hold of that has views of its own. They are told where its ribs are
+   and how its chest is turned, and no more (`Liftable`). A flat hand goes
+   on either side of them: from behind it or from either side it is taken
+   facing the way they face, and from in front, face to face. Where it
+   stands across them the hands come down onto it from above, and the two
+   of them then keep to one point between them while it is brought round
+   square, so that neither comes through the cat on the way. It is kept up
+   and out in front of them for as long as it has a hind paw on what it was
+   taken off: brought in sooner, it would be pulled over backwards.
+   Something that heavy is moved slowly. Turning round with it they hold it
+   in against their chest, and go the long way round if the short way would
+   swing its hindquarters into something and the long way would not; only
+   once they have turned do they set off, and let it down to where it is
+   carried. It is taken to the nearest of the places the flat keeps for
+   putting cats down (`setDowns` in `src/world/level.ts`) that is far
+   enough from where it was. Putting it down, the hands stay where they
+   have got to in the room while the rest of the person gets down after
+   them, wait for its hind paws to find the floor, and let go once it has
+   sat back on them. Hands with a fighting cat in them are turned this way
+   and that by it, and after long enough of that they have not got it any
+   more.
 
 ## Where things are
 
@@ -359,9 +422,9 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/game/dot.ts`, `dot-view.ts` | The red dot: where it is put down and when it is whisked away, and separately the light, the glare and the pointer |
 | `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard and gamepad, saved settings |
 | `src/game/script.ts` | Scripted input for tests and screenshots |
-| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth. `hide.ts` is the slow part of making a cat, `hide.worker.ts` does it on a second thread and `grower.ts` decides what is grown when; `chatter.ts` is when the teeth meet, for the jaw and the sound alike |
+| `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth. `hide.ts` is the slow part of making a cat, `hide.worker.ts` does it on a second thread and `grower.ts` decides what is grown when; `chatter.ts` is when the teeth meet, for the jaw and the sound alike; `hang.ts` is what the cat does in a pair of hands |
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
-| `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat |
+| `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat, `lift.ts` the two that pick it up |
 | `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
 | `src/audio/` | Every sound, synthesised. `audio.ts` is the room and plays the cat's voice, `voice.ts` works the purr, meow and chatter out sample by sample, `tune.ts` the music as it is written down and the conductor that hands it out, `music.ts` the band |
@@ -412,11 +475,16 @@ npm run shot -- "lab.html?scene=human&views=hface&expr=pleased&talk=1&t=0.3&stri
 npm run shot -- "lab.html?scene=human&shape=fist&views=handFront,handInside&mat=clay" fist.png
 # Stood in front of a box with a mug on it: going for it, taking it, standing up with it and putting it back
 npm run shot -- "lab.html?scene=human&speed=0&views=hquarter&box=-0.3,0,0.32,0.3,0.4,0.9&gesture=reach&reach=0,0.447,0.5&grasp=around&girth=0.041&depth=0.047&thing=1&take=0.9&put=2&t=0.3&strip=8&interval=0.3" reach.png
+# The two of them: a cat stood across them on a box, picked up, held up, turned round with and put down, as twelve successive moments
+npm run shot -- "lab.html?scene=held&views=hside&on=0.9&catYaw=90&takeAt=0.3&showAt=2&showFor=1.5&turnAt=3.6&turnTo=150&downAt=5.4&t=0.2&strip=12&interval=0.68" held.png
 
 # The mug on the coffee table pushed for six seconds: the cat getting down, and the hand that has come for the mug
 npm run shot -- "index.html?shot=1&list=0&skip=103&at=-2.05,0.41,-1.72,180&drive=idle:0.5,push:6,idle:2.46&t=0&cam=-2.42,1.3,-3.32&look=-2.12,0.5,-1.85&fov=50" taken.png
 # The vase from the top of the bookcase left on the rug (put= moves a thing before the day starts), and on its way back up
 npm run shot -- "index.html?shot=1&list=0&skip=104&at=5.5,0,-3,0&put=vase:0.9,0.14,-2.3,0&drive=idle:39.3&t=0&cam=-0.3,1.55,-3.0&look=1.7,1.45,-3.12&fov=36" vase.png
+# A cat that stands on the desk in front of them from the start of the day: carried off, and then the same cat making a fight of it
+npm run shot -- "index.html?shot=1&hud=play&list=0&at=4.75,0.7425,3.95,-90&drive=idle:7.7&t=0&cam=3.2,1.35,1.0&look=4.35,0.95,2.5&fov=40" carried.png
+npm run shot -- "index.html?shot=1&hud=play&list=0&at=4.75,0.7425,3.95,-90&drive=idle:4.9,jump:1.0&t=0&cam=3.3,1.75,1.5&look=4.7,1.0,3.6&fov=40" wriggle.png
 ```
 
 The parameters are listed at the top of `src/main.ts` and `src/lab/lab.ts`,
@@ -532,7 +600,25 @@ together on every click, the tune is written eight places to the bar with
 every note belonging to its chord or stepping to the next and within reach
 of its instrument in every key, it is handed out once, in order and in good
 time, stops with the clock and does not rush to catch up after being left,
-and a scripted cat gets through every item on the to-do list.
+a cat taken by the ribs comes up forepaws first, rears, leaves the floor
+toes last and hangs, is never longer than its back or tipped past what a
+cat can be however it is thrown about, is put down hind paws first, sits
+back on them and is a cat on a floor again when it is let go of, falls and
+lands on its feet when it is let go of over nothing, fights as hard as it
+is pushed and snaps at one hand and then the other, two hands close on its
+ribs from behind it and down onto it from above without either coming
+through it, hold it up in front of their face, in against their chest and
+down where it is carried, put it on the floor without dropping it and close
+on nothing if it has gone, a cat that stays on the desk is picked up, told
+what they think of it, turned round with the right way up, carried off and
+put down on its feet, the long way round if the back of the chair is in
+the way of the short one, one sat on the worktop is taken face to face and
+put down by its bowls, one that has walked off is flapped at as it always
+was, one that walks out from between their hands is tried for once more,
+fighting gets it out in a second or so and twice that if it only half
+means it, a bite opens both hands at once, there is open floor at every
+place a cat is put down and a way for the person to each of them, and a
+scripted cat gets through every item on the to-do list.
 
 ## Known limitations
 
@@ -586,6 +672,20 @@ and a scripted cat gets through every item on the to-do list.
   over with the hand, the vase by a good thirty degrees. What an arm cannot
   reach is let go of and goes the last of the way by itself, which for the
   vase on top of the bookcase is thirty centimetres of plain cheating.
+- Only a cat that stays put on the desk, the laptop, the kitchen worktops
+  or the dining table is picked up, and only by somebody with both hands
+  free, when it has nothing in its mouth. Anywhere else it is flapped at as
+  before, and it is never picked up off the floor. There are three places
+  it is put down. All the hands know of it is its ribs: the palms go about
+  a centimetre into its sides while a cat taken side-on is brought round
+  square, and its hindquarters are kept out of the furniture as one ball,
+  so a dangling hind foot can pass through the edge of something. Where
+  there is no clear way round at all they turn the short way, and its
+  hindquarters ride up over what is in the way. Its tail dips a centimetre
+  or two into the floor for a moment as it is put down. What it says about
+  being picked up is its ordinary meow cut short, and has not been metered
+  by itself. All of this was measured in tests and looked at as still
+  pictures and strips of successive moments; nobody has watched it move.
 - The person's mouth opens and shuts for as long as a line takes to say. It
   does not shape the words.
 - How the cat moves was set against measurements of real cats (how long a
