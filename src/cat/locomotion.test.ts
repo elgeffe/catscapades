@@ -227,6 +227,89 @@ describe("CatLocomotion", () => {
   });
 });
 
+describe("a cat at the edge of what it is on", () => {
+  const sample = { y: 0, normal: new THREE.Vector3() };
+
+  it("puts no paw down on a rail the rest of it could not follow onto, and is not held fast beside one", () => {
+    // A mattress, and beside it the rail of the bed: a hand's breadth lower and no wider than a paw.
+    const environment = new BoxEnvironment().addBox(-0.6, 0, -1.5, 0.6, 0.52, 1.5).addBox(0.6, 0, -1.5, 0.63, 0.3, 1.5);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0.3, 0.52, -0.6), 0);
+    let lowest = Infinity;
+    let furthest = -Infinity;
+    const watch = (): void => {
+      for (const point of [cat.locomotion.frontPoint, cat.locomotion.rearPoint]) lowest = Math.min(lowest, point.y);
+      for (const id of LEG_IDS) {
+        const foot = cat.locomotion.feet[id];
+        if (!foot.planted) continue;
+        lowest = Math.min(lowest, foot.position.y);
+        furthest = Math.max(furthest, foot.position.x);
+      }
+    };
+    // Over to the side, along it and a little out over it all the way, and back to the middle.
+    run(cat, 2, () => {
+      cat.locomotion.desiredVelocity.set(0.8, 0, 0);
+      watch();
+    });
+    run(cat, 2, () => {
+      cat.locomotion.desiredVelocity.set(0.3, 0, 0.6);
+      watch();
+    });
+    const trace = run(cat, 3, () => {
+      cat.locomotion.desiredVelocity.set(-0.8, 0, 0);
+      watch();
+    });
+    expect(trace.finite).toBe(true);
+    expect(furthest, "its paws went to the edge of the mattress").toBeGreaterThan(0.56);
+    expect(lowest, "and stayed on it").toBeGreaterThan(0.5);
+    expect(cat.locomotion.centre(new THREE.Vector3()).x, "came back from the side").toBeLessThan(-0.2);
+  });
+
+  it("goes down a step with neither end of it in the step on the way", () => {
+    // As deep a step as it will walk down, and plenty of floor at the bottom of it.
+    const environment = new BoxEnvironment().addBox(-1, 0, -2, 1, 0.2, 0.5);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0, 0.2, -0.3), 0);
+    let inside = 0;
+    let lowestOver = Infinity;
+    const trace = run(cat, 3, () => {
+      cat.locomotion.desiredVelocity.set(0, 0, 0.6);
+      for (const point of [cat.locomotion.frontPoint, cat.locomotion.rearPoint]) {
+        if (environment.headroom(point.x, point.y + 0.04, point.z, 0.01) <= 0) inside += 1;
+      }
+      if (cat.locomotion.frontPoint.z < 0.5) lowestOver = Math.min(lowestOver, cat.locomotion.chest.y);
+    });
+    expect(trace.finite).toBe(true);
+    expect(cat.locomotion.centre(new THREE.Vector3()).z, "walked down and on").toBeGreaterThan(1.2);
+    expect(cat.locomotion.frontPoint.y).toBeCloseTo(0, 2);
+    expect(cat.locomotion.rearPoint.y).toBeCloseTo(0, 2);
+    expect(inside, "steps on which an end of it stood inside the step").toBe(0);
+    // Its chest went down no further than lying on the step while it was still over it.
+    expect(lowestOver).toBeGreaterThan(0.2 + 0.1);
+  });
+
+  it("puts no paw down on air", () => {
+    // Along the edge of a table and a little out over it all the way, which is what brings the outside paws to the edge.
+    const environment = new BoxEnvironment().addBox(-0.5, 0, -2, 0.5, 0.6, 2);
+    const cat = new Cat(environment);
+    cat.place(new THREE.Vector3(0.3, 0.6, -1.6), 0);
+    let unsupported = 0;
+    let nearest = Infinity;
+    run(cat, 4, () => {
+      cat.locomotion.desiredVelocity.set(0.2, 0, 0.7);
+      for (const id of LEG_IDS) {
+        const foot = cat.locomotion.feet[id];
+        if (!foot.planted) continue;
+        nearest = Math.min(nearest, 0.5 - foot.position.x);
+        if (!environment.sampleGround(foot.position.x, foot.position.z, foot.position.y + 0.02, foot.position.y - 0.02, sample)) unsupported += 1;
+      }
+    });
+    expect(cat.locomotion.centre(new THREE.Vector3()).z, "walked the length of it").toBeGreaterThan(0.5);
+    expect(nearest, "its paws came to the edge").toBeLessThan(0.02);
+    expect(unsupported).toBe(0);
+  });
+});
+
 describe("BoxEnvironment", () => {
   it("knows how much room there is over a point", () => {
     const environment = new BoxEnvironment().addBox(-1, 0.08, -1, 1, 0.1, 1).addBox(-1, 0.32, -1, 1, 0.36, 1);

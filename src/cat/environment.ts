@@ -29,6 +29,15 @@ export interface CatEnvironment {
    */
   sweep(from: THREE.Vector3, to: THREE.Vector3, radius: number): number;
   /**
+   * How much of the line from `from` to `to` (0..1) a sphere could lie along
+   * before it would be in something that is part of the house or of its
+   * furniture; 1 means there is room for it all the way. This is asked of
+   * somewhere to be, not of a way to go, so unlike `sweep` what the sphere
+   * starts inside counts. Somebody who is there does not: a person is in a
+   * cat's way, and is not a wall.
+   */
+  room(from: THREE.Vector3, to: THREE.Vector3, radius: number): number;
+  /**
    * How much room there is over the point (x, y, z), metres, up to `limit`:
    * how far above it the underside of the lowest solid thing over it is.
    * None at all if the point is inside something.
@@ -119,8 +128,18 @@ export class BoxEnvironment implements CatEnvironment {
   }
 
   sweep(from: THREE.Vector3, to: THREE.Vector3, radius: number): number {
+    return this.cast(from, to, radius, false);
+  }
+
+  room(from: THREE.Vector3, to: THREE.Vector3, radius: number): number {
+    return this.cast(from, to, radius, true);
+  }
+
+  /** How far a sphere gets from `from` to `to`; `within` says whether what it starts in stops it there and then. */
+  private cast(from: THREE.Vector3, to: THREE.Vector3, radius: number, within: boolean): number {
     let best = 1;
     if (from.y >= radius && to.y < radius) best = (from.y - radius) / (from.y - to.y);
+    else if (within && from.y < radius - 1e-6) return 0;
     const origin = [from.x, from.y, from.z];
     const delta = [to.x - from.x, to.y - from.y, to.z - from.z];
     for (const box of this.boxes) {
@@ -147,6 +166,7 @@ export class BoxEnvironment implements CatEnvironment {
       }
       // enter <= 0 means the sphere started inside (or the box is behind it).
       if (hit && enter > 0 && enter < best) best = enter;
+      else if (hit && within && enter <= 0 && exit > 0) return 0;
     }
     return best;
   }

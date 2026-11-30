@@ -342,12 +342,39 @@ export class Physics {
   }
 
   /**
+   * Which way is out, for a ball of `radius` at `centre` and each of the
+   * things in `handles` that it is in from the side: the shortest way, flat
+   * on the ground, written to `out` one after another with how deep in it is
+   * as their `y`. Returns how many there are. What the ball is in from above
+   * or below (the top of a table it has come up under) has no way out along
+   * the ground, and is left out. So is anybody it is in: a cat on a lap is up
+   * against whoever's lap it is, and is not to be eased off them.
+   */
+  waysOut(centre: THREE.Vector3, radius: number, handles: ReadonlySet<number>, out: THREE.Vector3[]): number {
+    const ball = this.ball(radius);
+    let count = 0;
+    for (const handle of handles) {
+      const collider = this.world.getCollider(handle);
+      if (!collider || ((collider.collisionGroups() >>> 16) & SOLID) === 0) continue;
+      const contact = collider.contactShape(ball, centre, IDENTITY, 0);
+      if (!contact || contact.distance >= 0) continue;
+      const flat = Math.hypot(contact.normal1.x, contact.normal1.z);
+      if (flat < 0.35) continue;
+      const way = out[count] ?? (out[count] = new THREE.Vector3());
+      way.set(contact.normal1.x / flat, -contact.distance, contact.normal1.z / flat);
+      count += 1;
+    }
+    return count;
+  }
+
+  /**
    * Sweeps a ball from `from` towards `to`; returns how far it gets as a
    * fraction of the way, and (optionally) the surface normal where it stopped.
    * Whatever is in `except` (collider handles) is not there as far as the
-   * ball is concerned.
+   * ball is concerned. What it is in to begin with it may come out of,
+   * unless `within` says that being in it is not getting anywhere at all.
    */
-  sweepBall(from: THREE.Vector3, to: THREE.Vector3, radius: number, what: "solid" | "body", normalOut?: THREE.Vector3, except?: ReadonlySet<number>): number {
+  sweepBall(from: THREE.Vector3, to: THREE.Vector3, radius: number, what: "solid" | "body", normalOut?: THREE.Vector3, except?: ReadonlySet<number>, within = false): number {
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const dz = to.z - from.z;
@@ -361,7 +388,7 @@ export class Physics {
       ball,
       0,
       length,
-      false,
+      within,
       undefined,
       what === "body" ? GROUPS.queryBody : GROUPS.querySolid,
       undefined,
@@ -411,6 +438,8 @@ const from = new THREE.Vector3();
 const to = new THREE.Vector3();
 const normal = new THREE.Vector3();
 const remaining = new THREE.Vector3();
+/** How far a body that is in something is eased out of it at a time, metres: gone in a few steps, and not a jolt. */
+const EASE_OUT = 0.004;
 
 /** Answers the cat's questions about the world from the physics scene. */
 export class PhysicsEnvironment implements CatEnvironment {
@@ -418,6 +447,7 @@ export class PhysicsEnvironment implements CatEnvironment {
   stepHeight = 0.13;
 
   private readonly inside = new Set<number>();
+  private readonly ways: THREE.Vector3[] = [];
 
   constructor(private readonly physics: Physics) {}
 
@@ -436,12 +466,32 @@ export class PhysicsEnvironment implements CatEnvironment {
     remaining.set(move.x, 0, move.z);
     const skin = 0.004;
     // A body is kept a little way off everything, so it should never be in
-    // anything when it sets out. If it is all the same (the ground came up
-    // under it, or somebody walked into it), that thing cannot be allowed to
-    // stop it: which way is out of something you are inside is anybody's
-    // guess, and a cat held fast by a guess is a cat stuck in a table.
+    // anything when it sets out. If it is all the same (it came down from a
+    // leap against a wall, the ground came up under it, somebody walked into
+    // it), that thing cannot be allowed to stop it: a cat held fast by what
+    // it is in is a cat stuck in a table. But it is not to be gone further
+    // into either, or what a cat has once touched it can walk through. So it
+    // is eased out the shortest way, and may go along it or away from it.
     const inside = this.physics.ballIsIn(from, radius, this.inside);
+    const ways = inside.size > 0 ? this.physics.waysOut(from, radius, inside, this.ways) : 0;
+    for (let index = 0; index < ways; index += 1) {
+      const way = this.ways[index] as THREE.Vector3;
+      const ease = Math.min(way.y, EASE_OUT);
+      remaining.x += way.x * ease;
+      remaining.z += way.z * ease;
+    }
     for (let pass = 0; pass < 3; pass += 1) {
+      // Twice over: with two things to keep out of, what is taken off for one may lead into the other.
+      for (let round = 0; round < 2; round += 1) {
+        for (let index = 0; index < ways; index += 1) {
+          const way = this.ways[index] as THREE.Vector3;
+          const into = remaining.x * way.x + remaining.z * way.z;
+          if (into < 0) {
+            remaining.x -= way.x * into;
+            remaining.z -= way.z * into;
+          }
+        }
+      }
       const length = Math.hypot(remaining.x, remaining.z);
       if (length < 1e-6) break;
       to.set(from.x + remaining.x, height, from.z + remaining.z);
@@ -471,5 +521,9 @@ export class PhysicsEnvironment implements CatEnvironment {
 
   sweep(start: THREE.Vector3, end: THREE.Vector3, radius: number): number {
     return this.physics.sweepBall(start, end, radius, "body");
+  }
+
+  room(start: THREE.Vector3, end: THREE.Vector3, radius: number): number {
+    return this.physics.sweepBall(start, end, radius, "solid", undefined, undefined, true);
   }
 }

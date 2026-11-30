@@ -470,7 +470,12 @@ juts out over the one it is on, jumps flatter where a ceiling is in the way,
 does not put its paws up on a shelf there is no room for the rest of it on,
 turns round the other way where the way it began to turn is shut, backs out
 of somewhere too narrow to turn round in, and has a way down off the kitchen
-cupboards and the cat tree, a cat given another coat is the cat that would
+cupboards and the cat tree, a cat set down anywhere on the bed and given ten
+minutes of orders at random can always walk on from wherever they leave it,
+one let loose over the whole flat with leaps thrown in can always walk or
+jump on, one put down inside the mattress or the sofa comes out on top of
+it, no paw is put down on air or on a rail the rest of the cat could not
+follow it onto, a cat given another coat is the cat that would
 have been built in it, one grown again fatter or more finely made is the one
 that would have been built so, and one that was already up and about is
 carried through it with its pose, its flesh and the line of its back, a cat
@@ -539,7 +544,21 @@ and a scripted cat gets through every item on the to-do list.
   vase on top of the bookcase is thirty centimetres of plain cheating.
 - The person's mouth opens and shuts for as long as a line takes to say. It
   does not shape the words.
+- The cat puts a paw a long way down only where the rest of it can follow.
+  So it does not step down into the gap between the two pillows, or off the
+  side of one onto the strip of mattress beside it: it turns away, or is
+  jumped down. It does not step across a gap like that either.
+- A cat that is in a wall or a piece of furniture is eased out of it
+  sideways and cannot go further in, and a leap lands with room for its nose
+  and its rump. In random play it still brushes a few centimetres into the
+  top edge of an armrest now and then, where the way out is up and not
+  sideways.
 - One flat, one person, one day.
+
+## Where the work stopped
+
+`HANDOFF.md` says what was under way when work on this was last put down,
+what is known to be wrong and what is still to do.
 
 ## Licence
 

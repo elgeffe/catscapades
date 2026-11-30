@@ -80,6 +80,8 @@ class Girdle {
   shift = 0;
   /** Mean fore-aft offset of this girdle's paws from their home position. */
   feetForward = 0;
+  /** True while it is over something higher than its paws are on, and is taken to stand on that. */
+  raised = false;
 
   constructor(readonly rest: number) {}
 }
@@ -92,6 +94,30 @@ const STEP_UP = 0.17;
 const LEVEL = 0.02;
 /** How much room there has to be over a step up for the cat to go up it: its own height at the shoulder. */
 const HEADROOM = 0.28;
+/**
+ * Further down than `DEEP` is not a step a leg takes while the rest of the
+ * cat stays where it is: the cat has to go down after its paw. So an end of
+ * the cat only goes down that far onto something with room for it, the same
+ * ground still there `ROOM` further on and to either side; and a paw only
+ * where that end of the cat is on its way to, which is where it will have
+ * got to `FOLLOW` seconds after the paw comes down. The rail of a bed a
+ * hand's breadth below the mattress is not somewhere a cat puts a paw.
+ */
+const DEEP = 0.12;
+const ROOM = 0.08;
+const FOLLOW = 0.18;
+/** How far into something the place an end of the cat stands can be before it is taken to be inside it. */
+const SUNK = 0.03;
+/** How far over where it stands the top of what it is inside is looked for: near, further, and as far as a cat could scramble. */
+const WAY_OUT: readonly number[] = [0.14, 0.3, 0.5];
+/**
+ * Where else a paw is put down when there is nothing under where it would
+ * go: how much of the way out to the side of the cat, and how much of the
+ * way ahead, each as a share of where it was going. Nearer the middle of
+ * itself first, which is how a cat goes along a rail: one paw in front of
+ * the other.
+ */
+const NEARER: readonly (readonly [number, number])[] = [[0.5, 1], [0, 1], [0, 0.5], [0, 0]];
 /**
  * Turning round with no room to. A cat turns by swinging its shoulders
  * about. Asked to go somewhere more than `BACK_OFF_ANGLE` off the way it
@@ -142,6 +168,7 @@ const SPIN_EASE = 6;
 const SPIN_SURGE = 24;
 
 const sample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
+const beyond: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
 const vc = new THREE.Vector3();
@@ -602,10 +629,11 @@ export class CatLocomotion {
     dz = front.point.z - rear.point.z;
     distance = Math.hypot(dx, dz);
     if (distance > length * 1.06) {
-      // The hips are stuck behind something: the shoulders cannot leave them.
+      // The hips are stuck behind something: the shoulders cannot leave them. They come back as far as there is room to.
       const pull = (length * 1.06) / distance;
-      front.point.x = rear.point.x + dx * pull;
-      front.point.z = rear.point.z + dz * pull;
+      const back = environment.slide(front.point, BODY_RADIUS, va.set(rear.point.x + dx * pull - front.point.x, 0, rear.point.z + dz * pull - front.point.z), vb);
+      front.point.x += back.x;
+      front.point.z += back.z;
     }
     if (distance > 1e-6) this.yaw = Math.atan2(dx, dz);
     this.turnRate = damp(this.turnRate, angleDelta(previousYaw, this.yaw) / dt, 12, dt);
@@ -678,6 +706,31 @@ export class CatLocomotion {
   }
 
   /**
+   * How high an end of the cat stands is taken from its paws, and its paws
+   * may be down on something lower than the rest of that end is over: a
+   * step, or the rail of a bed beside the mattress. Left at that it would
+   * reckon itself to be standing inside the mattress, where whatever is
+   * round it is either a wall or a drop, and there it would stay. So an end
+   * whose place to stand is inside something stands on top of that instead,
+   * if it has a top and there is room over it. True if that is how it is.
+   */
+  private surface(girdle: Girdle): boolean {
+    const environment = this.environment;
+    const point = girdle.point;
+    if (environment.headroom(point.x, point.y + SUNK, point.z, 0.01) > 0) return false;
+    for (const up of WAY_OUT) {
+      if (environment.sampleGround(point.x, point.z, point.y + up, point.y, sample)) {
+        if (environment.headroom(point.x, sample.y + 0.01, point.z, HEADROOM) < HEADROOM - 0.011) return false;
+        point.y = sample.y;
+        return true;
+      }
+      // Looked for from over it and not found: it has no top to speak of.
+      if (environment.headroom(point.x, point.y + up, point.z, 0.01) > 0) return false;
+    }
+    return false;
+  }
+
+  /**
    * A cat does not blunder off a table. If a move would take a girdle over a
    * drop too deep to step down, the part of the move that leads over the edge
    * is removed; getting down is a jump.
@@ -690,13 +743,18 @@ export class CatLocomotion {
     const ahead = (dx: number, dz: number): boolean => {
       const l = Math.hypot(dx, dz);
       if (l < 1e-7) return true;
-      return this.environment.sampleGround(
-        girdle.point.x + dx + (dx / l) * probe,
-        girdle.point.z + dz + (dz / l) * probe,
-        y + 0.2,
-        y - MAX_STEP_DOWN,
-        sample,
-      );
+      const x = girdle.point.x + dx + (dx / l) * probe;
+      const z = girdle.point.z + dz + (dz / l) * probe;
+      if (this.environment.sampleGround(x, z, y + 0.2, y - MAX_STEP_DOWN, sample)) {
+        if (sample.y >= y - DEEP) return true;
+        const ux = (dx / l) * ROOM;
+        const uz = (dz / l) * ROOM;
+        return this.same(x + ux, z + uz) && this.same(x + uz * 0.75, z - ux * 0.75) && this.same(x - uz * 0.75, z + ux * 0.75);
+      }
+      // No floor found may mean there is none, or that the place it was looked for from is inside something.
+      // That is a wall or a step too high, not a drop, and whether the cat gets past it is for whatever
+      // stops its body to say. Taken for a drop, it would hold fast a cat that had got in among things.
+      return this.environment.headroom(x, y + 0.2, z, 0.01) <= 0;
     };
     if (ahead(move.x, move.z)) return;
     this.atLedge = true;
@@ -907,12 +965,20 @@ export class CatLocomotion {
    * the table top after it, into a gap it does not fit and cannot get out
    * of. A paw that finds no room up there goes down on the floor below.
    */
-  private footing(x: number, z: number, reference: number): boolean {
+  private footing(x: number, z: number, reference: number, bodyX: number, bodyZ: number): boolean {
     const environment = this.environment;
     if (!environment.sampleGround(x, z, reference + STEP_UP, reference - MAX_STEP_DOWN, sample)) return false;
-    if (sample.y <= reference + LEVEL) return true;
-    if (environment.headroom(x, sample.y + 0.01, z, HEADROOM) >= HEADROOM - 0.011) return true;
-    return environment.sampleGround(x, z, reference + LEVEL, reference - MAX_STEP_DOWN, sample);
+    if (sample.y > reference + LEVEL) {
+      if (environment.headroom(x, sample.y + 0.01, z, HEADROOM) >= HEADROOM - 0.011) return true;
+      if (!environment.sampleGround(x, z, reference + LEVEL, reference - MAX_STEP_DOWN, sample)) return false;
+    }
+    // A long way down: only if that is where the end of the cat this paw belongs to is going as well.
+    return sample.y >= reference - DEEP || this.same(bodyX, bodyZ);
+  }
+
+  /** Whether there is ground at (x, z) too, at about the height of what was just found and left in `sample`: no further down, and not a wall. */
+  private same(x: number, z: number): boolean {
+    return this.environment.sampleGround(x, z, sample.y + DEEP, sample.y - DEEP, beyond);
   }
 
   /** Moves a swinging paw along its arc. Returns true if it has nowhere to land. */
@@ -930,7 +996,29 @@ export class CatLocomotion {
       foot.landing.x += (tx - foot.landing.x) * blend;
       foot.landing.z += (tz - foot.landing.z) * blend;
       const reference = girdle.point.y;
-      if (this.footing(foot.landing.x, foot.landing.z, reference)) {
+      // Where this end of the cat will have got to a moment after the paw is down.
+      const bodyX = girdle.point.x + girdle.velocity.x * (remaining + FOLLOW);
+      const bodyZ = girdle.point.z + girdle.velocity.z * (remaining + FOLLOW);
+      let found = this.footing(foot.landing.x, foot.landing.z, reference, bodyX, bodyZ);
+      if (!found) {
+        // Nothing to stand on there: it is over the edge of what the cat is on. A paw is not put down on air.
+        const fx = Math.sin(this.yaw);
+        const fz = Math.cos(this.yaw);
+        const ox = foot.landing.x - girdle.point.x;
+        const oz = foot.landing.z - girdle.point.z;
+        const across = ox * fz - oz * fx;
+        const along = ox * fx + oz * fz;
+        for (const [side, forward] of NEARER) {
+          const x = girdle.point.x + fz * across * side + fx * along * forward;
+          const z = girdle.point.z - fx * across * side + fz * along * forward;
+          if (!this.footing(x, z, reference, bodyX, bodyZ)) continue;
+          foot.landing.x = x;
+          foot.landing.z = z;
+          found = true;
+          break;
+        }
+      }
+      if (found) {
         foot.landing.y = sample.y;
         foot.landingNormal.copy(sample.normal);
         foot.landingValid = true;
@@ -1004,6 +1092,7 @@ export class CatLocomotion {
       const wr = right.planted ? 1 : 0.45;
       const support = (sl * wl + sr * wr) / (wl + wr);
       girdle.point.y = damp(girdle.point.y, support, 30, dt);
+      girdle.raised = this.surface(girdle);
 
       let bounce = 0;
       let down = 0;
@@ -1013,7 +1102,9 @@ export class CatLocomotion {
         down += 1;
       }
       const flight = down === 0 ? 0.012 : 0;
-      const target = support + stance(girdle) + (down > 0 ? (bounce / down) * bounceAmplitude : 0) + flight;
+      // Over something higher than its paws are on, it does not go down into it to get nearer them: the least it can do is lie on it.
+      const least = girdle.raised ? girdle.point.y + (girdle === this.front ? SPHINX_CHEST : LIE_PELVIS) : -Infinity;
+      const target = Math.max(least, support + stance(girdle) + (down > 0 ? (bounce / down) * bounceAmplitude : 0) + flight);
       girdle.height.step(target, lerp(4.2, 6.5, clamp01(v / 3)), 0.85, dt);
 
       // Never stand taller than the planted legs can reach.
@@ -1031,6 +1122,11 @@ export class CatLocomotion {
           girdle.height.value = ceiling;
           girdle.height.velocity = Math.min(girdle.height.velocity, 0);
         }
+      }
+      // A paw that cannot be reached from on top of what the cat is over is a paw that will be picked up and put somewhere else.
+      if (girdle.height.value < least) {
+        girdle.height.value = least;
+        girdle.height.velocity = Math.max(girdle.height.velocity, 0);
       }
 
       const zl = (left.position.x - girdle.point.x) * fx + (left.position.z - girdle.point.z) * fz - left.homeZ;
