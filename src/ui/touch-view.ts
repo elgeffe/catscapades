@@ -13,6 +13,7 @@ export class TouchOverlay {
   private readonly knob: HTMLElement;
   private readonly coil: HTMLElement;
   private readonly push: HTMLElement;
+  private readonly aim: HTMLElement;
 
   constructor(parent: HTMLElement) {
     this.root = div("touch", parent);
@@ -20,6 +21,7 @@ export class TouchOverlay {
     this.knob = div("touch-knob", this.root);
     this.coil = div("touch-coil", this.root);
     this.push = div("touch-push", this.root);
+    this.aim = div("touch-aim", this.root);
     // Top right, out of both thumbs' way and clear of the to-do note: menus go at the top.
     const tray = div("touch-corner", this.root);
     chip(tray, "meow", "Meow", "Meow");
@@ -47,6 +49,15 @@ export class TouchOverlay {
     this.coil.hidden = !coil;
     // The ring closes in as the spring is wound: by the time it is shut the leap is as long as it gets.
     if (coil) place(this.coil, coil.x, coil.y, 150 - 90 * Math.min(1, Math.max(0, coil.seconds) / 0.9));
+    // Dragged to aim: a dot under the finger, on a line back to where the leap was gathered.
+    const aiming = coil && coil.aimX !== null && coil.aimY !== null;
+    this.aim.hidden = !aiming;
+    if (coil && aiming) {
+      const dx = coil.aimX! - coil.x;
+      const dy = coil.aimY! - coil.y;
+      this.aim.style.width = `${Math.hypot(dx, dy)}px`;
+      this.aim.style.transform = `translate(${coil.x}px, ${coil.y}px) rotate(${Math.atan2(dy, dx)}rad)`;
+    }
     this.push.hidden = !view.push;
     if (view.push) place(this.push, view.push.x, view.push.y, 64);
   }
@@ -83,6 +94,8 @@ const CSS = `
 .touch-ring[data-gait="creep"] { border-style: dashed; border-color: rgba(253, 246, 231, 0.6); background: rgba(34, 25, 20, 0.32); }
 .touch-knob { background: rgba(253, 246, 231, 0.55); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
 .touch-coil { border: 3px solid rgba(242, 166, 90, 0.85); }
+.touch-aim { position: absolute; left: 0; top: -1.5px; height: 3px; transform-origin: 0 50%; background: rgba(242, 166, 90, 0.85); border-radius: 2px; }
+.touch-aim::after { content: ""; position: absolute; right: -9px; top: -7.5px; width: 18px; height: 18px; border-radius: 50%; background: #f2a65a; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 .touch-push { border: 2px dotted rgba(253, 246, 231, 0.8); }
 .touch-corner { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px; }
 .touch-chip { pointer-events: auto; touch-action: none; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 22px;

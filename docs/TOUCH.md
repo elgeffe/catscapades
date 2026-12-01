@@ -17,8 +17,9 @@ of a cat:
   push, never a separate button.
 - **The right hand is the head and paws.** Drag to look. Tap to swat. Flick
   up to hop to the nearest thing. Rest a finger and the cat gathers itself
-  for a leap; the longer the finger rests, the further it will go; lift it
-  and the cat springs. Rest the finger *on the thing in front of the cat*
+  for a leap; the longer the finger rests, the further it will go; drag that
+  same finger to aim the leap (up is away from the camera, as on the stick),
+  and lift it and the cat springs. Rest the finger *on the thing in front of the cat*
   and it lays a paw on it and pushes it slowly instead.
 - **The cat itself is touchable.** Tap the cat and it meows. Stroke it
   downwards and it sits, and again to lie down.
