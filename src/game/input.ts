@@ -1,6 +1,7 @@
 /**
- * Keyboard, mouse and gamepad, folded into one description of what the
- * player is asking for this frame. Nothing else in the game reads a key.
+ * Keyboard, mouse, gamepad and (behind `?touch=1`) a touch screen, folded
+ * into one description of what the player is asking for this frame. Nothing
+ * else in the game reads a key or a finger.
  */
 
 export interface InputState {
@@ -32,6 +33,8 @@ export interface InputState {
   any: boolean;
   /** True if the last thing touched was a gamepad. */
   gamepad: boolean;
+  /** True if the last thing touched was the screen itself. */
+  touch: boolean;
 }
 
 export function createInputState(): InputState {
@@ -56,6 +59,7 @@ export function createInputState(): InputState {
     list: false,
     any: false,
     gamepad: false,
+    touch: false,
   };
 }
 
@@ -97,7 +101,12 @@ export class Input {
   private usingPad = false;
   private readonly state: InputState = createInputState();
 
-  constructor(private readonly element: HTMLElement) {
+  /** The touch layer, when the page was opened with it switched on; null otherwise. */
+  readonly touch: TouchControls | null;
+  private usingTouch = false;
+
+  constructor(private readonly element: HTMLElement, options: { touch?: boolean } = {}) {
+    this.touch = options.touch ? new TouchControls(element) : null;
     window.addEventListener("keydown", (event) => {
       if (event.code === "Tab" || event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
       if (!event.repeat) this.pressed.add(event.code);
@@ -135,6 +144,8 @@ export class Input {
   }
 
   lock(): void {
+    // A finger on glass has no pointer to take, and a phone that grants the lock anyway would swallow every touch.
+    if (this.touch) return;
     if (this.locked || typeof this.element.requestPointerLock !== "function") return;
     // Browsers may refuse (no click yet, or an embedded frame): the game still plays without the mouse.
     const asked: unknown = this.element.requestPointerLock();
@@ -217,9 +228,37 @@ export class Input {
       state.any ||= pad.buttons.some((b, index) => b.pressed && !(this.padPrevious[index] ?? false));
       this.padPrevious = pad.buttons.map((b) => b.value > 0.35);
     }
+    const touch = this.touch;
+    if (touch) {
+      const fingers = touch.poll(dt);
+      if (fingers.any) {
+        this.usingTouch = true;
+        this.usingPad = false;
+      } else if (state.any || this.usingPad) this.usingTouch = false;
+      if (Math.hypot(fingers.moveX, fingers.moveY) > Math.hypot(moveX, moveY)) {
+        moveX = fingers.moveX;
+        moveY = fingers.moveY;
+      }
+      const scale = this.sensitivity / 0.0026;
+      state.lookX += fingers.lookX * TOUCH_LOOK * scale;
+      state.lookY -= fingers.lookY * TOUCH_LOOK * scale * flip;
+      state.sprint ||= fingers.sprint;
+      state.sneak ||= fingers.sneak;
+      state.jump ||= fingers.jump;
+      state.scratch ||= fingers.scratch;
+      state.swipe ||= fingers.swipe;
+      state.paw ||= fingers.paw;
+      state.grab ||= fingers.grab;
+      state.meow ||= fingers.meow;
+      state.sit ||= fingers.sit;
+      state.pause ||= fingers.pause;
+      state.list ||= fingers.list;
+      state.any ||= fingers.any;
+    }
     state.moveX = moveX;
     state.moveY = moveY;
     state.gamepad = this.usingPad;
+    state.touch = this.usingTouch && !this.usingPad;
 
     this.pressed.clear();
     this.mouseX = 0;
@@ -228,4 +267,339 @@ export class Input {
     this.mousePressed = 0;
     return state;
   }
+}
+
+// ---- touch ---------------------------------------------------------------------------------------
+//
+// A prototype, switched on with `?touch=1`; docs/TOUCH.md is the design it
+// tries out. The left thumb is the cat's body: a stick that appears wherever
+// it lands, walks, trots as it is pushed further, gallops when pushed out
+// past its ring, and creeps if the thumb is rested a moment before it moves.
+// The right hand is the cat's head and paws: drag to look, tap to swat,
+// flick up to hop to the nearest thing, rest a finger to gather for a leap
+// and let go to spring. A finger rested on the thing the cat could push lays
+// a paw on it instead. Tap the cat and it meows; stroke it downwards and it
+// sits, and again to lie down. Anything else is a chip on the screen.
+
+/** Radians of camera turn per CSS pixel of finger travel, before the player's own look speed. */
+const TOUCH_LOOK = 0.0058;
+/** Further than this, in CSS pixels, and a finger is not tapping. */
+const TAP_SLOP = 12;
+/** Seconds a finger may stay down and still count as a tap. */
+const TAP_TIME = 0.25;
+/** Seconds a finger must rest before it is gathering for a leap (or laying a paw on something). */
+const HOLD_TIME = 0.22;
+/** Seconds a thumb must rest where it landed before the cat creeps. */
+const CREEP_TIME = 0.28;
+/** A thumb that has strayed further than this, CSS pixels, before it has rested long enough, walks. */
+const CREEP_SLOP = 6;
+/** How far up, and how fast, a stroke must go to be a flick. */
+const FLICK_DISTANCE = 40;
+const FLICK_TIME = 0.3;
+/** How far down a stroke along the cat's back must go to sit it down. */
+const STROKE_DISTANCE = 36;
+/**
+ * Stick deflection, as a share of its ring: below the first the cat walks
+ * (the controller trots above 0.62 by itself); past the ring it gallops; and
+ * further out still the ring is dragged along under the thumb.
+ */
+const DEAD = 0.12;
+const GALLOP = 1.22;
+const DRAG = 1.55;
+/** Share of the screen's width, from the left, where a new thumb becomes the stick. */
+const LEFT_ZONE = 0.42;
+
+/** What is under a finger, as the game sees it. */
+export type TouchHit = "cat" | "thing" | null;
+
+/** What a finger did, from where it went down to where it came up. */
+export type Gesture = "tap" | "flick" | "stroke" | "none";
+
+/**
+ * Names a finger's whole movement once it has come up. `dy` is downwards, in
+ * CSS pixels, as the screen counts it.
+ */
+export function classifyRelease(dx: number, dy: number, seconds: number): Gesture {
+  const distance = Math.hypot(dx, dy);
+  if (distance < TAP_SLOP && seconds < TAP_TIME) return "tap";
+  if (seconds < FLICK_TIME && -dy > FLICK_DISTANCE && -dy > Math.abs(dx) * 1.5) return "flick";
+  if (dy > STROKE_DISTANCE && dy > Math.abs(dx) * 1.2) return "stroke";
+  return "none";
+}
+
+/** Gait the stick is asking for, from how far it is pushed (a share of its ring). */
+export function stickGait(deflection: number, creeping: boolean): "none" | "creep" | "walk" | "trot" | "run" {
+  if (deflection < DEAD) return "none";
+  if (creeping) return "creep";
+  if (deflection >= GALLOP) return "run";
+  return deflection >= 0.62 ? "trot" : "walk";
+}
+
+type FingerKind = "stick" | "pending" | "look" | "coil" | "push" | "cat" | "button";
+type PulseAction = "swipe" | "grab" | "meow" | "sit" | "pause" | "list" | "hop";
+const PULSES: readonly PulseAction[] = ["swipe", "grab", "meow", "sit", "pause", "list", "hop"];
+
+interface Finger {
+  kind: FingerKind;
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  /** Where it was when look was last read. */
+  lastX: number;
+  lastY: number;
+  time: number;
+  /** For the stick: where its ring is, and whether it is creeping. */
+  baseX: number;
+  baseY: number;
+  creep: boolean;
+  /** Has wandered off where it landed, so it is not resting there to creep. Decided as it moves, not by the frame. */
+  wandered: boolean;
+  gait: ReturnType<typeof stickGait>;
+  /** For a chip: what it does. */
+  action: string;
+}
+
+/** What the touch overlay needs to draw, in CSS pixels. Read-only outside this file. */
+export interface TouchView {
+  stick: { x: number; y: number; knobX: number; knobY: number; radius: number; gait: ReturnType<typeof stickGait> } | null;
+  /** A finger gathering for a leap, and for how long it has been. */
+  coil: { x: number; y: number; seconds: number } | null;
+  push: { x: number; y: number } | null;
+}
+
+interface TouchFrame {
+  moveX: number;
+  moveY: number;
+  lookX: number;
+  lookY: number;
+  sprint: boolean;
+  sneak: boolean;
+  jump: boolean;
+  scratch: boolean;
+  swipe: boolean;
+  paw: boolean;
+  grab: boolean;
+  meow: boolean;
+  sit: boolean;
+  pause: boolean;
+  list: boolean;
+  any: boolean;
+}
+
+/** A short buzz, where the browser has one (Chromium on Android); nothing at all elsewhere. */
+function buzz(ms: number): void {
+  try {
+    if (typeof navigator.vibrate === "function") navigator.vibrate(ms);
+  } catch {
+    // Not allowed yet (no gesture), or not here at all: feel is a bonus, never a requirement.
+  }
+}
+
+export class TouchControls {
+  /** Asked what lies under a point on the screen; set by whoever knows where the cat is. */
+  hit: ((x: number, y: number) => TouchHit) | null = null;
+  readonly view: TouchView = { stick: null, coil: null, push: null };
+  private readonly fingers = new Map<number, Finger>();
+  private readonly pulses = new Set<PulseAction>();
+  private touched = false;
+  private readonly frame: TouchFrame = {
+    moveX: 0, moveY: 0, lookX: 0, lookY: 0, sprint: false, sneak: false, jump: false, scratch: false,
+    swipe: false, paw: false, grab: false, meow: false, sit: false, pause: false, list: false, any: false,
+  };
+
+  constructor(private readonly element: HTMLElement) {
+    element.style.touchAction = "none";
+    window.addEventListener("pointerdown", (event) => this.down(event), { passive: false });
+    window.addEventListener("pointermove", (event) => this.move(event), { passive: false });
+    window.addEventListener("pointerup", (event) => this.up(event, false));
+    window.addEventListener("pointercancel", (event) => this.up(event, true));
+    window.addEventListener("blur", () => this.fingers.clear());
+    // iOS opens a magnifier and a callout on a long press unless told not to.
+    element.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+  }
+
+  private down(event: PointerEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    const chip = target?.closest<HTMLElement>("[data-touch-action]") ?? null;
+    // Menus, sliders and the name field are left to the page.
+    if (!chip && target !== this.element) return;
+    event.preventDefault();
+    this.touched = true;
+    // When it happened, not when it was heard: on a busy frame the two can be a tenth of a second apart, and a tap would be lost.
+    const now = event.timeStamp / 1000;
+    const finger: Finger = {
+      kind: "pending", x0: event.clientX, y0: event.clientY, x: event.clientX, y: event.clientY,
+      lastX: event.clientX, lastY: event.clientY, time: now, baseX: event.clientX, baseY: event.clientY,
+      creep: false, wandered: false, gait: "none", action: "",
+    };
+    if (chip) {
+      finger.kind = "button";
+      finger.action = chip.dataset.touchAction ?? "";
+      if ((PULSES as readonly string[]).includes(finger.action)) this.pulses.add(finger.action as PulseAction);
+      if (finger.action === "swipe") this.pulses.add("swipe");
+    } else if (event.clientX < window.innerWidth * LEFT_ZONE && ![...this.fingers.values()].some((other) => other.kind === "stick")) {
+      finger.kind = "stick";
+    } else if (this.hit?.(event.clientX, event.clientY) === "cat") {
+      finger.kind = "cat";
+    }
+    this.fingers.set(event.pointerId, finger);
+    try {
+      this.element.setPointerCapture?.(event.pointerId);
+    } catch {
+      // A chip's finger is not the canvas's to capture; it is followed through the window all the same.
+    }
+  }
+
+  private move(event: PointerEvent): void {
+    const finger = this.fingers.get(event.pointerId);
+    if (!finger) return;
+    event.preventDefault();
+    finger.x = event.clientX;
+    finger.y = event.clientY;
+    if (Math.hypot(finger.x - finger.x0, finger.y - finger.y0) > CREEP_SLOP) finger.wandered = true;
+    if (finger.kind !== "pending") return;
+    const dx = finger.x - finger.x0;
+    const dy = finger.y - finger.y0;
+    if (Math.hypot(dx, dy) < TAP_SLOP) return;
+    // A quick stroke upwards may yet be a flick: hold off turning the camera until it plainly is not.
+    const age = event.timeStamp / 1000 - finger.time;
+    if (-dy > Math.abs(dx) * 1.5 && age < 0.15) return;
+    finger.kind = "look";
+    finger.lastX = finger.x0;
+    finger.lastY = finger.y0;
+  }
+
+  private up(event: PointerEvent, cancelled: boolean): void {
+    const finger = this.fingers.get(event.pointerId);
+    if (!finger) return;
+    this.fingers.delete(event.pointerId);
+    if (cancelled) return;
+    const seconds = event.timeStamp / 1000 - finger.time;
+    const gesture = classifyRelease(finger.x - finger.x0, finger.y - finger.y0, seconds);
+    if (finger.kind === "pending") {
+      if (gesture === "tap") this.pulses.add("swipe");
+      else if (gesture === "flick") {
+        this.pulses.add("hop");
+        buzz(12);
+      }
+    } else if (finger.kind === "cat") {
+      if (gesture === "tap") this.pulses.add("meow");
+      else if (gesture === "stroke") this.pulses.add("sit");
+      else if (gesture === "flick") this.pulses.add("hop");
+    } else if (finger.kind === "coil") {
+      buzz(16);
+    }
+  }
+
+  /** Everything the fingers have asked for since the last call. */
+  poll(_dt: number): TouchFrame {
+    const frame = this.frame;
+    const now = performance.now() / 1000;
+    frame.moveX = 0;
+    frame.moveY = 0;
+    frame.lookX = 0;
+    frame.lookY = 0;
+    frame.sprint = false;
+    frame.sneak = false;
+    frame.jump = false;
+    frame.scratch = false;
+    frame.paw = false;
+    this.view.stick = null;
+    this.view.coil = null;
+    this.view.push = null;
+    const radius = clampNumber(Math.min(window.innerWidth, window.innerHeight) * 0.13, 46, 72);
+
+    for (const finger of this.fingers.values()) {
+      const age = now - finger.time;
+      const still = Math.hypot(finger.x - finger.x0, finger.y - finger.y0) < TAP_SLOP;
+      switch (finger.kind) {
+        case "stick": {
+          if (!finger.creep && !finger.wandered && age > CREEP_TIME) {
+            finger.creep = true;
+            buzz(6);
+          }
+          let dx = finger.x - finger.baseX;
+          let dy = finger.y - finger.baseY;
+          let deflection = Math.hypot(dx, dy) / radius;
+          if (deflection > DRAG) {
+            // Pushed well out past the ring: bring the ring along, so the thumb is never left stranded.
+            const pull = (deflection - DRAG) * radius;
+            finger.baseX += (dx / Math.hypot(dx, dy)) * pull;
+            finger.baseY += (dy / Math.hypot(dx, dy)) * pull;
+            dx = finger.x - finger.baseX;
+            dy = finger.y - finger.baseY;
+            deflection = DRAG;
+          }
+          const gait = stickGait(deflection, finger.creep);
+          if (gait !== finger.gait && gait !== "none" && finger.gait !== "none") buzz(gait === "run" ? 14 : 7);
+          finger.gait = gait;
+          if (gait !== "none") {
+            const length = Math.min(1, deflection);
+            const scale = (length * radius) / Math.max(1e-6, Math.hypot(dx, dy));
+            // Past the dead zone the cat goes at once: there is no creeping up on a walk.
+            const eased = (Math.max(0, length - DEAD) / (1 - DEAD)) / Math.max(1e-6, length);
+            frame.moveX = dx * scale / radius * eased;
+            frame.moveY = -dy * scale / radius * eased;
+            frame.sprint = gait === "run";
+            frame.sneak = gait === "creep";
+          } else frame.sneak = finger.creep;
+          const knob = Math.min(1.12, deflection) * radius / Math.max(1e-6, Math.hypot(dx, dy));
+          this.view.stick = { x: finger.baseX, y: finger.baseY, knobX: finger.baseX + dx * knob, knobY: finger.baseY + dy * knob, radius, gait };
+          break;
+        }
+        case "pending":
+          if (still && age > HOLD_TIME) {
+            if (this.hit?.(finger.x0, finger.y0) === "thing") {
+              finger.kind = "push";
+              this.pulses.add("swipe");
+            } else {
+              finger.kind = "coil";
+              buzz(10);
+            }
+          }
+          break;
+        case "look":
+          frame.lookX += finger.x - finger.lastX;
+          frame.lookY += finger.y - finger.lastY;
+          finger.lastX = finger.x;
+          finger.lastY = finger.y;
+          break;
+        case "coil":
+          frame.jump = true;
+          this.view.coil = { x: finger.x0, y: finger.y0, seconds: age - HOLD_TIME };
+          break;
+        case "push":
+          frame.paw = true;
+          this.view.push = { x: finger.x0, y: finger.y0 };
+          break;
+        case "button":
+          if (finger.action === "jump") frame.jump = true;
+          else if (finger.action === "scratch") frame.scratch = true;
+          else if (finger.action === "swipe") frame.paw = true;
+          else if (finger.action === "run") frame.sprint = true;
+          break;
+        case "cat":
+          break;
+      }
+    }
+
+    frame.swipe = this.pulses.has("swipe");
+    if (frame.swipe) frame.paw = true;
+    frame.grab = this.pulses.has("grab");
+    frame.meow = this.pulses.has("meow");
+    frame.sit = this.pulses.has("sit");
+    frame.pause = this.pulses.has("pause");
+    frame.list = this.pulses.has("list");
+    // A hop is the jump button down for one frame and up the next: a tap, to the nearest thing ahead.
+    if (this.pulses.has("hop")) frame.jump = true;
+    frame.any = this.touched;
+    this.touched = false;
+    this.pulses.clear();
+    return frame;
+  }
+}
+
+function clampNumber(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
 }

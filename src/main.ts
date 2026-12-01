@@ -12,6 +12,7 @@ import { currentBasket, loadSaves, storeSaves } from "./game/saves";
 import { loadSettings, saveSettings } from "./game/settings";
 import { STORY } from "./game/story";
 import { Hud, type Prompt } from "./ui/hud";
+import { TouchOverlay } from "./ui/touch-view";
 import { isLevelId, type LevelId } from "./world/levels";
 
 /**
@@ -32,6 +33,7 @@ import { isLevelId, type LevelId } from "./world/levels";
  *     list=0                       with the to-do list folded away, as Tab leaves it
  *     level=<place>                which place: the flat, if left out
  *     q=low|medium|high  coat=  chonk=  shells=
+ *   index.html?touch=1             the touch-screen prototype (docs/TOUCH.md); keyboard and gamepad still work
  */
 
 declare global {
@@ -137,7 +139,8 @@ async function boot(): Promise<void> {
   const audio = new GameAudio();
   window.__audio = audio;
   audio.setVolume(settings.volume);
-  const input = new Input(canvas);
+  const input = new Input(canvas, { touch: params.get("touch") === "1" });
+  const overlay = input.touch ? new TouchOverlay(document.body) : null;
   const BASE_SENSITIVITY = input.sensitivity;
   type Mode = "title" | "play" | "pause" | "end";
   let mode: Mode = "title";
@@ -287,6 +290,22 @@ async function boot(): Promise<void> {
     if (mode === "title" && (event.code === "Enter" || event.code === "Space")) play();
   });
 
+  // What lies under a finger: the cat (tap it to meow, stroke it to sit) or the thing it could push.
+  const under = { x: 0, y: 0, ahead: false };
+  const probe = new THREE.Vector3();
+  if (input.touch) {
+    input.touch.hit = (x, y) => {
+      const size = Math.min(window.innerWidth, window.innerHeight);
+      const near = (point: THREE.Vector3, radius: number): boolean => {
+        game.project(point, window.innerWidth, window.innerHeight, under);
+        return under.ahead && Math.hypot(under.x - x, under.y - y) < radius * size;
+      };
+      const thing = simulation.pushable;
+      if (thing && near(thing.position, 0.09)) return "thing";
+      return near(simulation.cat.centre(probe), 0.12) ? "cat" : null;
+    };
+  }
+
   const still = createInputState();
   const prompts: Prompt[] = [];
   const place = { x: 0, y: 0, ahead: false };
@@ -344,7 +363,7 @@ async function boot(): Promise<void> {
     }
 
     if (mode === "play") {
-      hud.setPrompts(game.prompts(prompts), state.gamepad);
+      hud.setPrompts(game.prompts(prompts), state.gamepad ? "pad" : state.touch ? "touch" : "key");
       const controller = simulation.controller;
       // Dozing off, the purr dies away to almost nothing; a yawn or a wash stops it.
       const settled = controller.leisure.asleep ? 0.2
@@ -366,6 +385,7 @@ async function boot(): Promise<void> {
       hud.placeSpeech(place.x, place.y, place.ahead);
     }
     hud.update(dt);
+    if (overlay && input.touch) overlay.update(input.touch.view, mode === "play");
     audio.listen(game.graphics.camera);
     game.render();
 
@@ -440,7 +460,7 @@ function runCapture(game: Game, level: LevelId): void {
     camera.updateMatrixWorld();
   }
   if (hud) {
-    hud.setPrompts(game.prompts([]), params.get("pad") === "1");
+    hud.setPrompts(game.prompts([]), params.get("pad") === "1" ? "pad" : params.get("touch") === "1" ? "touch" : "key");
     const head = new THREE.Vector3();
     const place = { x: 0, y: 0, ahead: false };
     if (game.speechPoint(head)) {
