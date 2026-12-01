@@ -744,8 +744,11 @@ scripted cat gets through every item on the to-do list.
   furniture moved outdoors.
 - Nobody lives in the street, and the cars do not move.
 - Going from one place to the next loads the page again.
-- The gym is lit as the afternoon, though the story says it is before
-  breakfast.
+- The gym is the only place with a time of day of its own (dawn, by
+  `dawn` on its level and `Graphics.setDawn`). Everywhere else is the same
+  afternoon.
+- Nothing inside a level is saved: only which level was reached.
+  `docs/STORY.md` says what saving should become.
 - The bird makes no sound, and is the same bird every time.
 - The long leap has been tried in the gym and in the tests and nowhere else:
   where else in the house it lets a cat get to has not been looked at.

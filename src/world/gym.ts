@@ -174,7 +174,9 @@ export function buildGym(physics: Physics, visual = true): Level {
     home: null,
     lamps,
     catStart: { position: new THREE.Vector3(bed[0], 0.05, bed[1]), yaw: 1.75 },
-    sun: new THREE.Vector3(0.5, -0.5, 0.71).normalize(),
+    // Before breakfast: the sun is only just up, and comes in low and a long way across the floor.
+    sun: new THREE.Vector3(0.5, -0.3, 0.71).normalize(),
+    dawn: true,
     sunWindows: [
       { along: "x", fixed: SOUTH, from: SOUTH_WINDOW[0], to: SOUTH_WINDOW[1], bottom: SOUTH_WINDOW[2], top: SOUTH_WINDOW[3] },
       { along: "z", fixed: WEST, from: WEST_WINDOW[0], to: WEST_WINDOW[1], bottom: WEST_WINDOW[2], top: WEST_WINDOW[3] },

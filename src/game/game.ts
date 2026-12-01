@@ -113,6 +113,7 @@ export class Game {
     scene.add(simulation.level.group, simulation.props.group, model.group);
     if (simulation.human) scene.add(humanModel.group);
     graphics.setSun(simulation.level.sun, simulation.level.bounds, simulation.level.openAir);
+    if (simulation.level.dawn) graphics.setDawn();
     graphics.addLamps(simulation.level.lamps);
 
     // Fur, eyes and whiskers take no part in ambient occlusion; the cat does, as one solid shape the size

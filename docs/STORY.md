@@ -253,6 +253,36 @@ fishmonger is looking the other way"), not what to press.
 ways, usually a loud one and a quiet one. The page does not say so. It only
 writes down, afterwards, which way it went.
 
+### How long a level is
+
+The harder a line is to work out, the fewer of them there should be. A
+chain takes thinking, and thinking is time, so a level made of chains has
+to be shorter on paper to take the same while to play and less on paper
+again to feel light. The rule: **lines times steps stays about the same**,
+and the time it buys goes down a little as the game goes on.
+
+| Level | Lines on the page | Steps in the longest | First time through |
+| --- | --- | --- | --- |
+| The house | 13 | 1 | About 20 minutes |
+| The market | 8 | 2 | 15 to 20 |
+| The rooftops | 7 | 3 | About 15 |
+| The night shift | 5 | 4 | About 15 |
+| The pound | 6 | 3, with others | 12 to 15 |
+| The campsite | 6 | 3, against the fox | About 12 |
+| The high country | 4 | a whole route | About 10 |
+| Everything | 1 | as many as the player builds | As long as they like |
+
+Three things keep the harder levels from feeling like work:
+
+- **A chain that goes wrong puts itself back.** The fishmonger turns round
+  again, the tram comes back, the dog stops barking. The cat is never sent
+  to the start of a level for a mistake in the middle of a chain.
+- **Each finished step is kept.** Once the rope is off the hook it stays
+  off, whatever happens next.
+- **The time saved goes off the page.** A shorter list leaves room for the
+  people, the toys and the secrets, which the player takes at their own
+  pace or not at all.
+
 ### Choices
 
 The cat is never shown a menu. A choice is a line that can be ticked in two
@@ -261,28 +291,76 @@ world remembers which one happened. The page remembers too: the line is
 crossed through and written again in the cat's own words ("Out-stare the
 tom" becomes "Had lunch with the tom. His idea.").
 
-There is no wrong answer and nothing is ever locked. One way is not the good
-one. Each choice changes who is pleased to see the cat and who is not, and
-that is all.
+There is no wrong answer. One way is not the good one. But choices weigh
+more as the game goes on, and they grow the same way the chains do:
 
-Choices grow the same way the chains do:
+- **Early, a choice costs nothing.** In the market and on the rooftops it
+  changes how the place feels and what the page says, and no more. The
+  player is learning that the game notices.
+- **In the middle, a choice opens one way and shuts another.** From the
+  night shift on, each choice decides which of two or three routes through
+  the next level exists. The others are simply not there this time: a door
+  that stays locked, a friend who does not come.
+- **At the end, a choice is kept.** What the cat carries home is in the
+  finale, and decides the last link of the chain.
 
-- **In the market** a choice changes the rest of that level.
-- **From the rooftops** it changes something in the next level.
-- **From the pound** it is still showing two levels later.
-- **In the high country** it comes home, and is in the finale.
+A level can always be finished whatever was chosen: when one way shuts, its
+sibling is open. What is lost is a way of doing it, a line or two that only
+that way had, and some of what could be found off the page. On the page, a
+line that can no longer be done is struck through by the cat itself, with a
+note: "Did not want to anyway." It is a reason to play a chapter again, and
+the level picker shows, for each level, the ways that have been seen.
 
 | Level | The choice | What it changes |
 | --- | --- | --- |
-| The market | Take the fish, or be given it | Whether the stallholders watch for the cat or feed it |
-| The rooftops | Out-stare the tom, or bring him lunch | Whether he turns up in the night shift as a help or a thief |
-| The night shift | Which of the warden's things goes missing: keys, torch or net | What the pound is short of |
-| The pound | Who the door is held for on the way out | Who is at the campsite in the morning |
-| The campsite | Beat the fox, or leave it a share | Whether the cat climbs the mountain alone |
-| The high country | What the cat is carrying when it is found | One piece of the finale, and the last picture in the game |
+| The market | Take the fish, or be given it | Nothing but the mood: whether the stallholders watch for the cat or feed it |
+| The rooftops | Out-stare the tom, or bring him lunch | One small thing in the night shift: he turns up as a help or as a thief |
+| The night shift | Which of the warden's things goes missing: keys, torch or net | **Which way through the pound is open**: the office, the dark corridors, or the yard |
+| The pound | Who the door is held for on the way out | **Which way into the campsite's breakfast exists**, and which camper can never be got near again |
+| The campsite | Beat the fox, or leave it a share | **Which trail the cat takes up the mountain**: the fox's way through the trees, or the open way alone |
+| The high country | What the cat is carrying when it is found | **The last link of the finale**, and the last picture in the game |
 
 The card at the end of the game lists them, in the cat's hand, as a short
 account of the trip: friends made, enemies made, things taken.
+
+## Saving, checkpoints and starting again
+
+*Design only, except where it says otherwise.*
+
+**What there is today (built):** the game remembers which level was reached
+and the player's settings, and the pause screen has "Start this again",
+which starts the level from the top. Nothing inside a level is kept: close
+the tab at eleven ticks out of thirteen and they are gone.
+
+**What it should be:**
+
+- **Every tick is a checkpoint.** When a line or a step is ticked, the game
+  saves without being asked: what is ticked, what has been chosen, what is
+  on the back of the page, what the cat is carrying, and the last safe
+  place the cat was. A small paw print shows in the corner for a moment.
+- **Continue.** The title screen offers "Carry on" first, and it puts the
+  cat back at that safe place with the page as it was. The room is tidy
+  again (the person, or the morning, has been round), apart from the few
+  things a remaining line depends on, which are where the cat left them.
+- **Back to the last tick.** On the pause screen, beside "Start this
+  again": undo the mess since the last checkpoint. It is for the player who
+  has rolled the thing they needed under the sofa.
+- **Start this again** stays, and asks first once there is something to
+  lose.
+- **Being caught is a checkpoint too.** Chased off by the tom, carried
+  down by the bird or netted by the warden, the cat is put back at the last
+  safe place and nothing ticked is lost.
+- **Three baskets.** Three saves, each its own cat with its own name, coat
+  and story so far, picked on the title screen. Choices lock paths, so a
+  second cat is how a player sees the other way without losing the first.
+- **Playing a level again** from the picker does not change the story so
+  far unless the player says "carry on from here", which tears out the
+  pages after it.
+- **If the browser will not keep anything**, the game says so once and
+  plays on, as it does for settings today.
+
+The first two could be built for chapter 1 now, and should come before any
+level with a chain in it.
 
 ## Room to play
 
@@ -313,8 +391,23 @@ There are three kinds.
 **The back of the page.** None of this is listed in advance. The first time
 the cat does one of these things, it is written on the back of the page
 (turn it over with the same button that shows the list) in a different ink
-and with a small drawing. The end card says "and four other things." It
-does not say out of how many until the level has been finished once.
+and with a small drawing.
+
+The back of the page never counts towards finishing a level. The moment it
+does, it is a second list, and play turns into work. It is rewarded three
+other ways:
+
+- **It is kept.** The end card says "and four other things", and after a
+  level has been finished once it says out of how many, with a blank line
+  for each one not found. A blank line gives away nothing but that there is
+  something.
+- **A full back earns a paw print** on that level's card in the picker,
+  next to the tick for finishing it.
+- **Every level has one find that gives the cat something to keep**: a
+  collar from the market, a bell, a new coat after the chimney, a second
+  meow learned from the parrot. They change how the cat looks or sounds and
+  nothing about what it can do, and they are in the Cat options from then
+  on.
 
 **How much, and where.** Room to play grows with the game. The house, the
 garden and the street have a little already (the piano of things to knock
@@ -526,8 +619,8 @@ the district with a torch, a van and a net.
   warden's line is the longest chain so far: make a noise that takes the
   warden away from the van, take the thing from the open door, carry it
   through the gaps in the torch's beat, and have it on the tram before the
-  tram leaves. Miss the tram and it is twelve minutes of hiding with
-  something heavy in your mouth.
+  tram leaves. Miss the tram and the next one is two minutes away, which is
+  a long time to hide with something heavy in your mouth.
 - **The choice:** which of the warden's things goes for a ride. The keys,
   and in the pound the office door will not lock. The torch, and the pound's
   corridors are dark enough to walk down the middle of. The net, and nobody
@@ -914,6 +1007,8 @@ In rough order of how much each one unlocks:
    with a counter in it, and it is most of what makes a level feel alive.
 10. **The back of the page**: things that are noticed and written down
     without having been listed.
+11. **Checkpoints and saves**, as set out above. Paths that lock make these
+    necessary and not just kind.
 
 Items 7 and 10 could be tried in chapter 1 as it stands. The house already
 has the person, who is the richest "person with a habit" the game will ever
@@ -937,12 +1032,8 @@ house as it stands, long before chapters 2 and 3 exist:
 
 ## Open questions
 
-- Should the gym have its own light (a grey dawn)? It would sell "before
-  breakfast", and it is cheap.
-- Should choices change more than who turns up? As written they never close
-  anything off, which is kind to the player and cheap to build. A braver
-  version would give the finale a different last link for each.
-- Should the back of the page count towards finishing a level, or stay
-  entirely for its own sake? As written it never counts.
+- How many ways through should a locked level have? Two is twice the
+  building and three is three times. Two, with the third as a smaller
+  difference, is the suggestion.
 - How long should a chapter 2 level be? The house takes about twenty minutes
   the first time. The garden and the street are shorter, on purpose.
