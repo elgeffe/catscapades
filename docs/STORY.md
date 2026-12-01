@@ -14,7 +14,9 @@ the plan those are written from.
 | Chapter 2: The big city | The market | Built |
 | | The rooftops | Built |
 | | The night shift | Built |
-| Chapter 3: The big wild | The pound, The campsite, The high country | Outline only |
+| Chapter 3: The big wild | The pound | Built |
+| | The campsite | Built |
+| | The high country | Built |
 | The finale | Everything (the return home) | Outline only |
 
 ## The cat
@@ -756,7 +758,7 @@ two.
 
 ## Chapter 3: The big wild
 
-*Outline only. Nothing here is built.*
+*All three places are built. What each leaves out is said at the end of its section.*
 
 The cat is caught, gets out, and comes out on the wrong side of everything:
 the animal control building is on the edge of town, and past its back fence
@@ -816,6 +818,21 @@ shift, a radio, a lot of doors.
   every pen being open at once, the back door of the yard is, briefly, not
   shut. Past the fence there are trees, and it is getting light.
 
+**As built** (`src/world/pound.ts`, `src/game/scenes/pound.ts`): seven pens,
+the office, the laundry, the back passage and the yard. What the night
+shift took decides the way into the office: no keys and its door will not
+lock, no torch and the back passage is dark and its door propped, no net
+and the window onto the yard is open. A bolt is worked out by a paw laid on
+it and pushed (the slow push), and a swat only rattles it. The big red
+button on the filing cabinet opens every pen, sends the warden off and
+unlocks the yard gate; the first animal let out follows the cat, and
+sitting in the gateway holds the gate for it (`choices.pound`). The feral,
+let out, goes for the warden, who sits in the van for a while. **Left out
+for now:** vents; the store room; the radio's other stations and the
+warden's dancing; the photocopier making copies to pin up (sitting on it is
+a find); carrying the parrot to the radio. The parrot answers a meow near
+its pen in the warden's voice instead.
+
 ### 2. The campsite
 
 Dawn at the edge of a national park. A campsite by a river: tents, camp
@@ -868,6 +885,23 @@ repairs and stepping stones that are not.
   for pouncing.
 - **The way out:** the trail goes up on the far bank. The hidden last line:
   **Keep going up.**
+
+**As built** (`src/world/campsite.ts`, `src/game/scenes/campsite.ts`): the
+river runs across the middle, crossed dry by two stepping stones, a log that
+stops a jump short, or the closed footbridge with a hole in it. A cat that
+goes in is put out on the shingle, soaked: slower, and with a short reach to
+its jumps (`CatJump.reach`), until it has lain in the sun. Breakfast is two
+sausages on the cook's table; the cook goes to the cool box every
+twenty-odd seconds, and whoever came out of the pound is another way to get
+them looking elsewhere (the dog begs, the parrot calls from the tree, the
+rabbits get into the tent). The fox takes food carried along the ground
+near it home to the rubbish hut; puffing up at it gets it back. Knocking
+the stick from under the hut door while the fox is inside shuts it in;
+putting food down in front of it feeds it, and it goes and sits by the
+stepping stones (`choices.fox`). **Left out for now:** the badger, the
+squirrel, the frogs, the camper's cat on a lead; the yoga mat; the air bed;
+the fox stealing what is left lying about rather than only what is carried;
+the shut fox being let out by a camper.
 
 ### 3. The high country
 
@@ -923,6 +957,23 @@ knows exactly.
   is the poster. The cat gets up on the ranger's desk and sits on the
   paperwork, because that is what one does, and the ranger looks from the cat
   to the board and back.
+
+**As built** (`src/world/high.ts`, `src/game/scenes/high.ts`): shelves going
+north, each a jump up by way of a boulder: the trees and the stream, the
+meadow (the bird's ground, with bushes to get under and the marmots'
+burrows), the rocks with goats on ledges, the snow, and the lookout with
+the ranger station, the cairn and the book. The bird (`src/cast/raptor.ts`)
+comes over low every eleven seconds or so, after a warning the marmots
+whistle; a cat its shadow finds in the open is put down at the last bush it
+was under. The lynx comes down to the meadow once the cat is on it, blinks
+back at a cat that blinks, and walks with it until the cat goes up the
+rocks; the bird stays off while it does. A fed fox goes first across the
+meadow, and the bird stays off for that too. Sitting on the ranger's
+paperwork is being found, with whatever is in the cat's mouth
+(`choices.keepsake`). **Left out for now:** the waterfall; paw prints in the
+snow, and snow that makes a rolled thing bigger; the very wide photograph;
+the hikers rebuilding the cairn; the goats refusing to share a ledge; the
+ranger's truck.
 
 **After:** the ranger drives the cat home. It sleeps the whole way in the
 back of the truck, on a blanket, which is how all this started. There is one
