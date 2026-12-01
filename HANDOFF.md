@@ -14,8 +14,8 @@ everything that exists; this file only says where the work had got to.
 Added on 1 December 2026, on branch `claude/project-thread-2jhoqz`, on top
 of the saves and baskets of pull request 10. The owner asked for chapter 2
 (the market, the rooftops, the night shift) built as systems that chapter 3
-can use. **The systems and the market are built. The rooftops and the night
-shift are not.**
+can use. **The systems, the market and the rooftops are built. The night shift is
+not.**
 
 - `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
   a person with a post or a round, one thing they guard and a temper;
@@ -26,7 +26,7 @@ shift are not.**
   whom the cat is to keep out of sight of; `paths.ts` is how any of them
   walks round things; `cast.ts` holds them. All of it runs headless.
 - `src/game/scenes/`: what happens between the cast and the cat in one
-  place. `market.ts` is the only one. A scene tells the story with beats
+  place. `market.ts` and `rooftops.ts`. A scene tells the story with beats
   (`sim.tell("fish:given")`), and the lists and the record listen.
 - `src/game/tasks.ts`: a line can have steps that are shown under it, can be
   rewritten when a choice is made, and a list can have finds, which go on
@@ -43,7 +43,7 @@ shift are not.**
   buttons: puff up (G, left bumper) and slow blink (B, D-pad up), both only
   offered in a standoff.
 
-How it stands: `npm run typecheck`, `npm test` (349 tests in 37 files) and
+How it stands: `npm run typecheck`, `npm test` (356 tests in 37 files) and
 `npm run build` pass. `src/game/city.test.ts` plays the market through with a scripted cat both
 ways (fish stolen, fish given) and checks the chase, the gull, the awning
 and all six finds; `src/cast/cast.test.ts` holds the three tempers of cat
@@ -56,10 +56,21 @@ been tried with a gamepad.
 What is known to be thin or missing: the cast makes no sound; a rescue
 (being netted, or falling into a pit) puts the cat back with no fade; the
 back of the page is only shown in the list, with no way to turn to it;
-strangers all have the person's build. The warden, and the proud and
-unmovable cats, are in no place yet.
+strangers all have the person's build. The warden and the unmovable
+cat are in no place yet.
 
-To build the rooftops and the night shift: add the place to `LevelId` and
+The rooftops came second (`src/world/rooftops.ts`,
+`src/game/scenes/rooftops.ts`). Every roof is at height nought, because
+neither strangers nor other cats can climb or jump: they walk on the flat.
+The tom is a `proud` cat with a `territory` and a `beat`; `OtherCat` learned
+two things for him, `befriend()` (he has been brought something) and
+`settled` in its spec (how things stood when a tick was taken). A cat cannot
+fall: it stops at an edge and only jumps at what it can reach, so `pit` on
+the place is a net that should never be needed. `city.test.ts` plays the
+rooftops through both ways and finds all five things. Looked at in six
+headless pictures; nobody has walked round it.
+
+To build the night shift: add the place to `LevelId` and
 `LEVEL_ORDER` (`src/world/levels.ts`), a builder file, a list in
 `lists-city.ts`, a card in `story.ts`, a scene in `src/game/scenes/` and a
 play-through in `city.test.ts`; put its choice in `CHOICE_OF` in

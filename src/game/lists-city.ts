@@ -121,3 +121,96 @@ export const market: ListSpec = {
     };
   },
 };
+
+// ---- the rooftops --------------------------------------------------------------------------------
+
+/** How long a place in the sun has to be kept for it to have been kept, seconds. */
+const KEPT = 4;
+
+export const rooftops: ListSpec = {
+  order: "day",
+  spare: 1,
+  tasks: [
+    { id: "cross", text: "Cross the street without going down to it" },
+    {
+      id: "line",
+      text: "Walk the washing line",
+      steps: [
+        { id: "pegs", text: "The pegs are off, and the duvet with them" },
+        { id: "over", text: "...and you are on the other side" },
+      ],
+    },
+    {
+      id: "loft",
+      text: "Call on the pigeons at home",
+      steps: [
+        { id: "open", text: "The hatch has come untied" },
+        { id: "in", text: "...and you are indoors" },
+      ],
+    },
+    {
+      id: "dinner",
+      text: "Get asked to dinner through the skylight",
+      steps: [
+        { id: "seen", text: "They have seen you" },
+        { id: "heard", text: "They have heard you" },
+        { id: "in", text: "...and somebody has fetched the pole" },
+      ],
+    },
+    { id: "tom", text: "Settle things with the ginger tom" },
+    { id: "sun", text: "Have his place in the sun, and keep it" },
+    { id: "high", text: "Find the highest place there is" },
+    { id: "hills", text: "Go towards the hills" },
+  ],
+  finds: [
+    { id: "trumpet", text: "Sang until the trumpet played to you" },
+    { id: "towel", text: "Got to the towel first" },
+    { id: "aerial", text: "Improved the football" },
+    { id: "soot", text: "Looked down a chimney that was in use" },
+    { id: "roost", text: "Sat on the pigeons' roof, where they had been meaning to" },
+  ],
+  watch(simulation, ticker) {
+    const zones = simulation.level.zones as Record<"second" | "onLine" | "east" | "loft" | "loftTop" | "sun" | "tankTop" | "hills" | "stack", Zone>;
+    let sunTime = 0;
+    let sootTime = 0;
+    let roostTime = 0;
+    simulation.listen({
+      story: (beat) => {
+        if (beat === "line:clear") ticker.step("line", "pegs");
+        else if (beat === "loft:open") ticker.step("loft", "open");
+        else if (beat === "dinner:seen") ticker.step("dinner", "seen");
+        else if (beat === "dinner:heard") ticker.step("dinner", "heard");
+        else if (beat === "dinner:invited") ticker.step("dinner", "in");
+        else if (beat === "tom:beaten") {
+          ticker.rewrite("tom", "beaten", "Stared the ginger tom off his own roof");
+          ticker.advance("tom");
+        } else if (beat === "tom:fed") {
+          ticker.rewrite("tom", "fed", "Paid the ginger tom in sandwich");
+          ticker.advance("tom");
+        } else if (beat === "trumpet:serenade") ticker.find("trumpet");
+        else if (beat === "towel:taken") ticker.find("towel");
+        else if (beat === "aerial:leant") ticker.find("aerial");
+      },
+    });
+    return (dt) => {
+      const controller = simulation.controller;
+      const at = standing(simulation);
+      if (at) {
+        if (inZone(zones.second, at)) ticker.advance("cross");
+        if (inZone(zones.onLine, at)) ticker.near("line");
+        // There is no other way over.
+        if (inZone(zones.east, at)) ticker.step("line", "over");
+        if (inZone(zones.loft, at)) ticker.step("loft", "in");
+        if (inZone(zones.tankTop, at)) ticker.advance("high");
+        if (!ticker.get("hills").hidden && inZone(zones.hills, at)) ticker.advance("hills");
+      }
+      // His place can only be kept once he has stopped wanting it back.
+      sunTime = at && controller.posture === "lie" && ticker.get("tom").done && inZone(zones.sun, at) ? sunTime + dt : 0;
+      if (sunTime > KEPT) ticker.advance("sun");
+      sootTime = at && inZone(zones.stack, at) ? sootTime + dt : 0;
+      if (sootTime > SETTLED) ticker.find("soot");
+      roostTime = at && controller.posture !== "stand" && inZone(zones.loftTop, at) ? roostTime + dt : 0;
+      if (roostTime > SETTLED) ticker.find("roost");
+    };
+  },
+};
