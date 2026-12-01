@@ -181,3 +181,66 @@ export const campsite: ListSpec = {
     };
   },
 };
+
+// ---- the high country -----------------------------------------------------------------------------
+
+const KEPT: Record<string, string> = {
+  pineCone: "Be found, with a pine cone",
+  feather: "Be found, with the big bird's feather",
+  glove: "Be found, with somebody's glove",
+  ribbon: "Be found, with the red ribbon",
+};
+
+export const high: ListSpec = {
+  order: "day",
+  spare: 1,
+  // Nothing under any of these: by now the cat has stopped writing things down.
+  tasks: [
+    { id: "trees", text: "Get above the trees" },
+    { id: "drink", text: "Drink from the stream" },
+    { id: "snow", text: "Sit in the snow, briefly" },
+    { id: "far", text: "See how far you have come" },
+    { id: "found", text: "Be found" },
+  ],
+  finds: [
+    { id: "echo", text: "Meowed at the mountain, and it meowed back" },
+    { id: "deer", text: "Had the deer follow you, in a line" },
+    { id: "cairn", text: "Sat on top of the cairn" },
+    { id: "book", text: "Signed the book at the top" },
+    { id: "lynx", text: "Walked a way with the lynx" },
+  ],
+  watch(simulation, ticker) {
+    const zones = simulation.level.zones as Record<"drink" | "snow" | "view" | "cairn" | "above", Zone>;
+    let drinkTime = 0;
+    let snowTime = 0;
+    let viewTime = 0;
+    let cairnTime = 0;
+    simulation.listen({
+      story: (beat) => {
+        const [what, how] = beat.split(":");
+        if (what === "found" && !ticker.get("found").hidden) {
+          if (how && KEPT[how]) ticker.rewrite("found", how, KEPT[how] as string);
+          ticker.advance("found");
+        } else if (beat === "echo:meow") ticker.find("echo");
+        else if (beat === "deer:line") ticker.find("deer");
+        else if (beat === "book:signed") ticker.find("book");
+        else if (beat === "lynx:walked") ticker.find("lynx");
+      },
+    });
+    return (dt) => {
+      const controller = simulation.controller;
+      const at = standing(simulation);
+      const settled = at !== null && controller.posture !== "stand";
+      if (at && inZone(zones.above, at)) ticker.advance("trees");
+      drinkTime = settled && inZone(zones.drink, at) ? drinkTime + dt : 0;
+      if (drinkTime > SETTLED) ticker.advance("drink");
+      snowTime = settled && inZone(zones.snow, at) ? snowTime + dt : 0;
+      if (snowTime > SETTLED) ticker.advance("snow");
+      // Sat at the edge with the whole way up in front of it.
+      viewTime = settled && inZone(zones.view, at) ? viewTime + dt : 0;
+      if (viewTime > NAP) ticker.advance("far");
+      cairnTime = at && inZone(zones.cairn, at) ? cairnTime + dt : 0;
+      if (cairnTime > SETTLED) ticker.find("cairn");
+    };
+  },
+};
