@@ -275,7 +275,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("glass", -3.44, 0.58, -0.2, 0);
   lamps.push({ position: furniture.floorLamp(b, -3.62, -2.95), colour: 0xffd9a0, intensity: 2.2, distance: 5 });
   put("plant", -3.5, 0.152, 0.55, 0.4, { tag: "plant" });
-  put("box", -2.75, 0.152, 0.9, 0.5);
+  furniture.openBox(b, -2.75, 0.9, 0.5);
   put("toyMouse", -0.3, 0.02, -1.3, 2.1, { tag: "toyMouse" });
   put("yarn", -1.4, RUG + 0.057, -0.4, 0, { tint: 0xd9573f });
   // Window seat.
@@ -365,7 +365,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("paperBall", 3.45, 0.032, 4.08, 0);
   put("paperBall", 3.12, 0.032, 4.14, 0);
   put("yarn", 5.1, RUG + 0.057, 2.1, 0, { tint: 0x4f7b83 });
-  put("box", 3.0, 0.152, 1.05, 0.2);
+  furniture.openBox(b, 3.0, 1.05, 0.2);
   furniture.picture(b, 2.4 + 0.076, 1.55, 1.05, HALF, 0.36, 0.3, [0xd8a23f, 0xf0e7d8, 0x4f7b83]);
 
   // ---- bedroom -----------------------------------------------------------------------------
