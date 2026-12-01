@@ -12,6 +12,10 @@ import type { LevelId } from "../world/levels";
 
 /** The lines that could go more than one way, and the ways each can go. */
 export interface Choices {
+  /** The garden: whether a sausage was taken while they were looking the other way, or handed down. */
+  sausage?: "stolen" | "given";
+  /** The garden: how it went with next door's cat on the fence. */
+  neighbour?: "faced" | "friends";
   /** The market: whether the fish was taken or given. */
   fish?: "stolen" | "given";
   /** The rooftops: whether the tom was out-stared or brought his lunch. */
@@ -38,13 +42,20 @@ export function emptyRecord(): StoryRecord {
 }
 
 const WAYS: { readonly [K in keyof Choices]-?: readonly NonNullable<Choices[K]>[] } = {
+  sausage: ["stolen", "given"],
+  neighbour: ["faced", "friends"],
   fish: ["stolen", "given"],
   tom: ["beaten", "fed"],
   warden: ["keys", "torch", "net"],
 };
 
-/** The line of each place that can go more than one way. */
-const CHOICE_OF: Partial<Record<LevelId, keyof Choices>> = { market: "fish", rooftops: "tom", night: "warden" };
+/** What can go more than one way in each place. */
+const CHOICES_OF: Partial<Record<LevelId, readonly (keyof Choices)[]>> = {
+  garden: ["sausage", "neighbour"],
+  market: ["fish"],
+  rooftops: ["tom"],
+  night: ["warden"],
+};
 
 /**
  * A place is being started from the top: whichever way its line went last
@@ -52,8 +63,7 @@ const CHOICE_OF: Partial<Record<LevelId, keyof Choices>> = { market: "fish", roo
  * the places before it stands.
  */
 export function beginPlace(record: StoryRecord, level: LevelId): void {
-  const line = CHOICE_OF[level];
-  if (line) delete record.choices[line];
+  for (const line of CHOICES_OF[level] ?? []) delete record.choices[line];
   delete record.finds[level];
 }
 
