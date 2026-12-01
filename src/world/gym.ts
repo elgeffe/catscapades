@@ -43,10 +43,15 @@ export function buildGym(physics: Physics, visual = true): Level {
   const put = (kind: PropKind, x: number, y: number, z: number, yaw = 0, extra: { tag?: string; tint?: number } = {}): void => {
     props.push({ kind, position: new THREE.Vector3(x, y, z), yaw, ...extra });
   };
-  /** A mat on the floor: paint, as far as paws are concerned. */
-  const mat = (tint: number, min: readonly [number, number], max: readonly [number, number]): void => {
+  /**
+   * A mat on the floor: paint, as far as paws are concerned. One laid on top of
+   * another (`layer` 1) sits a few millimetres higher, or the two tops fight over
+   * which is drawn and the upper one comes and goes in jagged, flickering steps.
+   */
+  const mat = (tint: number, min: readonly [number, number], max: readonly [number, number], layer = 0): void => {
+    const top = 0.006 + layer * 0.004;
     b.at(0, 0, 0, 0);
-    b.box("fabric", tint, [(min[0] + max[0]) / 2, 0.003, (min[1] + max[1]) / 2], [max[0] - min[0], 0.006, max[1] - min[1]], { collide: false, shadow: false });
+    b.box("fabric", tint, [(min[0] + max[0]) / 2, top / 2, (min[1] + max[1]) / 2], [max[0] - min[0], top, max[1] - min[1]], { collide: false, shadow: false });
   };
   /** A padded block to get up on. */
   const block = (tint: number, min: readonly [number, number], max: readonly [number, number], height: number): void => {
@@ -85,7 +90,7 @@ export function buildGym(physics: Physics, visual = true): Level {
   const bed = [-4.1, 3.0] as const;
   furniture.catBed(b, bed[0], bed[1]);
   mat(MAT.cream, [-3.3, 2.55], [3.0, 3.45]);
-  for (let x = -2.8; x < 3; x += 1.0) mat(MAT.red, [x, 2.93], [x + 0.5, 3.07]);
+  for (let x = -2.8; x < 3; x += 1.0) mat(MAT.red, [x, 2.93], [x + 0.5, 3.07], 1);
   // The box it all came in.
   put("box", -4.35, 0.152, 1.9, 0.4);
 
