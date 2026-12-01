@@ -11,7 +11,7 @@ import { Props } from "./props";
  * whoever lives there can walk their rounds.
  */
 
-describe.each(LEVEL_ORDER.filter((id) => id !== "tutorial"))("the place called %s", (id) => {
+describe.each(LEVEL_ORDER)("the place called %s", (id) => {
   it("is furnished with props that stay where they are put", async () => {
     const physics = await Physics.create();
     const level = PLACES[id].build(physics, false);

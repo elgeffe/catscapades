@@ -15,6 +15,7 @@ import type { PropKind } from "../world/prop-catalogue";
 import { Props, type Prop } from "../world/props";
 import { CatBody } from "./cat-body";
 import { Dot, type DotCat } from "./dot";
+import { Bird } from "./bird";
 import { Fly, type FlyThreat } from "./fly";
 
 /**
@@ -271,7 +272,9 @@ export class Simulation implements HumanWorld {
     };
     // Nobody is in who does not live here, or who is out for the morning.
     this.human = options.human === false || !place.human || !this.level.home ? null : new Human(this, options.humanModel ?? null);
-    this.fly = options.fly === false || !place.fly ? null : new Fly(physics, this.level.flyHaunt);
+    this.fly = options.fly === false || !place.fly ? null
+      : place.fly === "bird" ? new Bird(physics, this.level.flyHaunt, this.level.perches ?? [])
+      : new Fly(physics, this.level.flyHaunt);
     this.dot = new Dot(physics);
   }
 
@@ -648,7 +651,8 @@ export class Simulation implements HumanWorld {
    */
   private reachFly(): boolean {
     const fly = this.fly;
-    if (!fly || fly.state !== "flying") return false;
+    // A bird on the wing is not to be had with a paw.
+    if (!fly || fly.kind !== "fly" || fly.state !== "flying") return false;
     const locomotion = this.cat.locomotion;
     const chest = locomotion.chest;
     const point = this.swatPoint.copy(fly.position).addScaledVector(fly.velocity, SWAT_LEAD);
@@ -732,8 +736,10 @@ export class Simulation implements HumanWorld {
     const rise = fly.position.y - paws.y;
     if (Math.hypot(fly.position.x - paws.x, fly.position.z - paws.z) > CATCH_REACH || rise < -0.05 || rise > 0.2) return false;
     fly.catch();
-    this.snacking = true;
     this.emit("catch", "pounce");
+    // A fly is eaten where it lies. A bird is held for as long as it will be, which is not long.
+    if (fly.kind !== "fly") return false;
+    this.snacking = true;
     return true;
   }
 
@@ -868,7 +874,7 @@ export class Simulation implements HumanWorld {
     this.pawPrevious.copy(position);
     const locomotion = this.cat.locomotion;
     const fly = this.fly;
-    if (fly?.about && fly.position.distanceToSquared(position) < SWAT_REACH * SWAT_REACH) {
+    if (fly?.about && fly.kind === "fly" && fly.position.distanceToSquared(position) < SWAT_REACH * SWAT_REACH) {
       // Knocked down, and that is the end of it.
       fly.catch();
       fly.velocity.set(velocity.x * 0.25, 0, velocity.z * 0.25);

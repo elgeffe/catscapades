@@ -115,6 +115,8 @@ export interface Level {
   readonly bowl: THREE.Vector3 | null;
   /** Where flies get in, and hang about when there is nobody to bother: by the big window. */
   readonly flyHaunt: THREE.Vector3;
+  /** Where a bird sits out of reach, in a place that has one. The middle of the ground it comes down to is then `flyHaunt`. */
+  readonly perches?: readonly THREE.Vector3[];
   /** The rugs, and how thick they are. */
   readonly rugs: readonly Rug[];
   readonly rugThickness: number;

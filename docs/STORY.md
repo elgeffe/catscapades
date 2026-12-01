@@ -7,8 +7,8 @@ the plan those are written from.
 
 | | Place | State |
 | --- | --- | --- |
-| Before breakfast | Limbering up (the tutorial) | Built |
-| Chapter 1: Close to home | The flat | Built |
+| Before breakfast | The cat gym (the tutorial) | Built |
+| Chapter 1: Close to home | The house | Built |
 | | The garden | Built |
 | | The street | Built |
 | Chapter 2: The big city | The market, The rooftops, The night shift | Outline only |
@@ -17,7 +17,7 @@ the plan those are written from.
 
 ## The cat
 
-The cat is eleven, which is a respectable age, and has spent most of it
+The cat is thirteen, which is a respectable age, and has spent most of it
 asleep on the same four cushions. Nothing is wrong with it. That is the
 trouble. Its person works from home now, so every day is the same day: the
 same lap, the same window, the same fly.
@@ -25,7 +25,7 @@ same lap, the same window, the same fly.
 One night it comes to the cat that there are things it has never got round
 to. It has never seen the top of the fridge. It has never found out what the
 fish would do. It has never been through the gate at the side of the house.
-Eleven is not old, but it is old enough to count what is left, and the cat
+Thirteen is not old, but it is old enough to count what is left, and the cat
 decides to stop putting things off.
 
 So the cat has a list. This is the centre of the whole design: **the to-do
@@ -45,7 +45,7 @@ The shape of the whole story is *there and back again*: every level in
 chapter 1 goes one door further from the cushion, chapter 2 takes the cat
 somewhere it cannot walk home from, and chapter 3 is the long way back. Then
 there is one level more, at home, where everything the cat has learned goes
-into a single evening's work. The last task of the game is the same line as the last task of the flat: **Have a
+into a single evening's work. The last task of the game is the same line as the last task of the house: **Have a
 nap in the sun.** It means something different the second time.
 
 ### The person
@@ -74,49 +74,66 @@ the whole time.
 - People talk only in speech bubbles, a few words at a time, about what the
   cat has just done.
 - Everything stays original: no names, characters or places from anything
-  else. The cat has no name. The person calls it things like "you" and
-  "madam" and "oh, for goodness' sake".
+  else.
+- **The cat's name is the player's to give**, on the title screen, next to
+  its coat. A cat that has one has it at the top of its list ("Biscuit's
+  list"), on the card at the end of each place, and shouted across the room
+  by the person when something breaks. A cat that has not been given one is
+  "you", "madam" and "oh, for goodness' sake", and loses nothing by it. Later
+  it is the name on the lost-cat poster, and the first thing the ranger says.
 
-## Before breakfast: Limbering up
+## Before breakfast: The cat gym
 
-*Built. `tutorial` in `src/world/levels.ts`; the list is `tutorial` in
-`src/game/lists.ts`.*
+*Built. `src/world/gym.ts`; the list is `tutorial` in `src/game/lists.ts`.*
 
-The flat first thing in the morning. Nobody else is up, there is nobody to
+The spare room, first thing in the morning. The person once spent a weekend
+and a good deal of money turning it into a gym for the cat, and the cat has
+only ever slept in the box it came in. Nobody else is up, there is nobody to
 mind, and nothing here can go wrong. The cat finds out what still works.
 
-This list is the only one that comes one line at a time, in order, and each
-line shows which button it is about at the bottom of the screen. Each step
-needs only what the steps before it taught.
+The room is laid out as a round, and the list is the only one that comes one
+line at a time, in order, with the button it is about at the bottom of the
+screen. Each station teaches one thing and needs only what the ones before it
+taught.
 
-| Step | The list says | What it teaches |
-| --- | --- | --- |
-| 1 | Get out of bed | Walking, and looking round |
-| 2 | Run, to see if you still can | Running |
-| 3 | Get up on the sofa | The plain jump: walk up to something and tap |
-| 4 | Knock the mug off the coffee table | Jumping across a gap; swatting and pushing |
-| 5 | Climb to the top of your tree | The aimed leap: hold, choose a landing, let go |
-| 6 | Sharpen your claws on its post | Scratching |
-| 7 | Pounce on the toy mouse | The pounce |
-| 8 | Pick the mouse up | Carrying |
-| 9 | Put it in your bed | Putting things where they belong |
-| 10 | Say something about all this | The meow |
-| 11 | Sit down. Then lie down. | Sitting, lying, and how every level ends |
+| Step | The list says | The station | What it teaches |
+| --- | --- | --- | --- |
+| 1 | Get out of bed | The cat's bed, in the corner | Walking, and looking round |
+| 2 | Run the length of the mat | A long mat down one wall | Running |
+| 3 | Get to the top of the steps | Three padded blocks, each higher than the last | The plain jump: walk up to something and tap |
+| 4 | Cross the platforms to the red block | Two platforms on posts, with gaps between | The aimed leap: hold, see where it lands, let go |
+| 5 | Leap to the blue block in one go | A red block and a blue one with 1.7 metres of nothing between them | The long leap: hold longer, go further |
+| 6 | Climb to the top shelf | Two shelves up the wall | Leaping upwards, and landing somewhere narrow |
+| 7 | Walk the beam from end to end | A beam a paw wide | Getting down, getting up, and balance |
+| 8 | Sharpen your claws on the post | A sisal post | Scratching |
+| 9 | Clear the bench | A bench with three tins stood along it | Swatting and pushing |
+| 10 | Pounce on the toy mouse | A mouse on a mat | The pounce |
+| 11 | Pick the mouse up | | Carrying |
+| 12 | Put it in your bed | | Putting things where they belong |
+| 13 | Say something about all this | | The meow |
+| 14 | Sit down. Then lie down. | | Sitting, lying, and how every level ends |
+
+**The long leap** is the one new piece of movement that came with the gym. A
+tap of the jump button still goes for the nearest thing. Held, the leap
+reaches further the longer it is held: about a metre further across a gap,
+and a good deal further out and down. That is what gets a cat from the bed to
+a stool on the far side of the rug in one go, or from the table to the
+worktop without touching the floor, and it works everywhere, not only here.
 
 It ends with the cat lying down, on purpose: every later level ends with a
 rest somewhere, and the player has now done one. The card afterwards hands
 over to the day: "Down the hall an alarm clock is about to go off. Time to
 start on the list."
 
-The tutorial can be skipped. The flat is open from the first visit, for
-anybody who would rather find out for themselves.
+The gym can be skipped. The house is open from the first visit, for anybody
+who would rather find out for themselves.
 
 ## Chapter 1: Close to home
 
 Three places, each one door further out. The chapter teaches the game's
 whole vocabulary and ends with the cat leaving by accident.
 
-### 1. The flat
+### 1. The house
 
 *Built. This is the level the game began with, unchanged.*
 
@@ -142,7 +159,7 @@ garden, where it is peaceful."
 *Built. `src/world/garden.ts`.*
 
 **Before:** the person has carried the laptop outside and left the back door
-open. The cat has looked at this garden through glass for eleven years.
+open. The cat has looked at this garden through glass for thirteen years.
 
 **The place:** a back garden with a fence all round. A patio with the
 person's table and laptop, a garden sofa, a cool box, a barbecue with
@@ -160,13 +177,18 @@ theirs here: "Not the keyboard!", "Off. That's dinner."
 **The page:** get on the roof of the shed; sharpen your claws on the apple
 tree; push three flowerpots off the wall; sit on the laptop ("It followed you
 out."); steal a sausage from the barbecue; knock the gnome off his stump;
-catch the fly; bury a sock in the flower bed; tip over the watering can; sit
+stalk the bird on the lawn and catch it; bury a sock in the flower bed; tip over the watering can; sit
 in the clean washing; be told off three times. Last, hidden: **Find out what
 is past the side gate.**
 
-**What it adds:** climbing by a route (bench, then roof), an open space with
-real sunshine everywhere, and the first task that is simply about going
-somewhere new.
+**The bird** comes down onto the lawn to look for worms. Walk at it and it
+is on the fence before the cat has got anywhere. Creep, and the cat can get
+within a spring of it. It is caught, held for a moment, and gone over the
+fence a feather short and no worse.
+
+**What it adds:** climbing by a route (bench, then roof), stalking, an open
+space with real sunshine everywhere, and the first task that is simply about
+going somewhere new.
 
 **After:** "It was not even shut properly."
 
@@ -353,7 +375,7 @@ level left.
 
 The last level, and the only one that is a single piece of mischief. The cat
 is home. It has been to the city and up a mountain, it has every trick it
-learned on the way, and the flat has not changed at all. So it does the one
+learned on the way, and the house has not changed at all. So it does the one
 thing left on the list, which is all of it, at once.
 
 The idea in a line: **the cat spends the level quietly building one enormous
@@ -365,7 +387,7 @@ watches.
 
 The evening the cat comes home. The person has cried, fed it twice, and
 fallen asleep on the sofa with the lost-cat posters still in their lap. While
-it was away they cat-proofed the flat: everything breakable is up high and
+it was away they cat-proofed the house: everything breakable is up high and
 pushed well back, and there is a new robot vacuum, bought for the company,
 which goes round on its own and does not like things being left on the floor.
 
@@ -373,7 +395,7 @@ The page has one line at the top that cannot be ticked yet: **Everything.**
 Under it the cat writes its own plan, a line at a time, as the player finds
 the pieces.
 
-The place is all of chapter 1 joined up: the flat, with the back door and
+The place is all of chapter 1 joined up: the house, with the back door and
 the front door both open, the garden beyond one and the street beyond the
 other. Nothing in it is new. Everything in it is something the player has
 already knocked over once, on its own.
@@ -449,7 +471,7 @@ reason to play it again.
 The last thing in the chain is not a crash. Whatever the player built, it
 ends the same way: the bag of cat food tips into the bowl, the cat's bed
 slides to a stop in the last patch of evening sun, and the person, awake now,
-sitting in the middle of what used to be a flat, looks at all of it and then
+sitting in the middle of what used to be a house, looks at all of it and then
 at the cat, and laughs until they have to sit down again.
 
 They pick the cat up. It lets them.
@@ -472,9 +494,9 @@ taught by a wall of text.
 
 | Level | The new thing |
 | --- | --- |
-| Limbering up | The cat itself, one move at a time |
-| The flat | The person: being seen, told off, lifted, liked |
-| The garden | Routes upward, open ground, going somewhere new |
+| The cat gym | The cat itself, one move at a time |
+| The house | The person: being seen, told off, lifted, liked |
+| The garden | Routes upward, stalking a bird, going somewhere new |
 | The street | Being alone; a bigger space with no one to react |
 | The market | Crowds of strangers who each behave differently |
 | The rooftops | Real height, and a rival who is beaten by nerve |
@@ -504,7 +526,7 @@ In rough order of how much each one unlocks:
 6. **Things that open:** latches, tent zips, cage doors.
 
 The finale needs things of its own, and most of them could be tried in the
-flat as it stands, long before chapters 2 and 3 exist:
+house as it stands, long before chapters 2 and 3 exist:
 
 1. **Poised things**: a thing left on an edge that knows what it would hit,
    and the dotted line that shows it.
@@ -519,9 +541,7 @@ flat as it stands, long before chapters 2 and 3 exist:
 
 ## Open questions
 
-- Should the tutorial have its own light (a grey dawn) instead of the flat's
-  afternoon sun? It would sell "before breakfast", and it is cheap.
-- Does the cat get a name on a collar tag, read out only once, by the ranger
-  at the very end? It could be the last line of the game.
-- How long should a chapter 2 level be? The flat takes about twenty minutes
+- Should the gym have its own light (a grey dawn)? It would sell "before
+  breakfast", and it is cheap.
+- How long should a chapter 2 level be? The house takes about twenty minutes
   the first time. The garden and the street are shorter, on purpose.

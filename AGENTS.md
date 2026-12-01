@@ -18,7 +18,8 @@ be added. The README has the map of the source tree.
   Rapier and they do not change the rules.
 - There is more than one place to play in (`src/world/levels.ts`). Each is
   built by one file, and that file is the only one that knows where things
-  are there: `level.ts` for the flat, `garden.ts`, `street.ts`. What the
+  are there: `gym.ts`, `level.ts` for the house (which the code calls the
+  flat), `garden.ts`, `street.ts`. What the
   person needs of a place (somewhere to work, ways to walk, where the bowl
   is) is its `home`, and a place with nobody in it has none. What there is
   to do in each is in `src/game/lists.ts`, and what is said about it in
