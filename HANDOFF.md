@@ -57,6 +57,16 @@ shift.** Each leaves things out, and `docs/STORY.md` says which.
   it, so how long the begging takes (4.5 s) and how hard she is to stare
   down are guesses. She walks off along the board slowly once faced down,
   and the cat can walk through her if it catches her up.
+- The street has a scene now (`src/game/scenes/street.ts`) and three puzzles:
+  the van's floor (1.45) is out of jumping reach, so the way in is the tail
+  lift (a `Mover` the scene runs up and down); the sandwich is minded by a
+  removal man on a packing case, who goes to put the bins back when one goes
+  over; and a dog on a rope guards the gap into the playground until it is
+  fed the sandwich or has rushed the cat four times. The ball's line and the
+  sandwich's have steps. `outdoors.van` takes a floor height and can leave its
+  own lift out. Tried by `src/game/street.test.ts` and the chapter
+  walkthrough. Nobody has played it: the lift's timing (7 s down, 5 s up) and
+  the dog's patience are guesses.
 - `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
   a person with a post or a round, one thing they guard and a temper;
   `other-cat.ts` is another cat and the standoff with it (puff up, or sit

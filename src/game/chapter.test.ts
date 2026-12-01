@@ -293,7 +293,7 @@ describe("the garden", () => {
 });
 
 describe("the street", () => {
-  it("has nobody in it", async () => {
+  it("has nobody the cat knows in it", async () => {
     const sim = await Simulation.create({ level: "street" });
     expect(sim.human).toBeNull();
     expect(sim.fly).toBeNull();
@@ -311,6 +311,12 @@ describe("the street", () => {
       play(today, facing(bin, 180, 0.5, 0), "idle:0.3,swipe:0.7,swipe:0.7,swipe:0.7,idle:1.2");
     }
     expect(ticked).toContain("bins");
+    // The noise has sent the man on the packing case to look: his sandwich, across the road to the dog.
+    const sandwich = sim.props.byTag("sandwich")[0]!;
+    play(today, facing(sandwich, 0, 0.36, 0.48), "idle:0.3,grab:0.8");
+    expect(sim.carried?.kind).toBe("sandwich");
+    play(today, [-2.1, 0, 1.9, 0], "idle:0.3,n:0.6,idle:0.3,grab:0.5,idle:1");
+    expect(ticked).toContain("sandwich");
     // Half the wall is not the wall.
     play(today, [-9.3, 0.6, -3.2, 90], "idle:0.3,e:2,idle:0.3");
     expect(ticked).not.toContain("wall");
@@ -343,24 +349,13 @@ describe("the street", () => {
     expect(ticked).toContain("ball");
     play(today, [-3.15, 0, 8.05, 90], "idle:0.4,scratch:3,idle:0.4");
     expect(ticked).toContain("bench");
-    // The van is on the list by now, and not before.
+    // The van is on the list by now, and not before. On to the tail lift, up on it, and in.
     expect(tasks.get("van").hidden).toBe(false);
-    const sandwich = sim.props.byTag("sandwich")[0]!;
-    play(today, facing(sandwich, 0, 0.36, 0.48), "idle:0.3,grab:0.8");
-    expect(sim.carried?.kind).toBe("sandwich");
-    play(today, [0, 0, 4.2, 0], "idle:0.4,grab:0.6");
-    expect(ticked).toContain("sandwich");
     expect(finished).toBe(false);
-    play(today, [-6.0, 1.09, -0.5, 90], "idle:0.3,sit:1.5,sit:4.5");
+    play(today, [-2.6, 0.08, -0.75, -90], "idle:0.3");
+    for (let wait = 0; wait < 20 && sim.catGround < 1.4; wait += 1) play(today, null, "idle:1");
+    play(today, null, "w:2.6,idle:0.4,sit:1.5,sit:4.5");
     expect(ticked).toContain("van");
     expect(finished).toBe(true);
-  });
-
-  it("can be got into the back of the van from the road, by way of the tail lift", async () => {
-    const today = await day("street");
-    play(today, [-1.6, 0, -0.75, -90], "idle:0.3,w+jump:0.5,idle:1.6,w+jump:0.6,idle:1.8,w:0.6");
-    const at = today.sim.cat.centre(new THREE.Vector3());
-    expect(at.x).toBeLessThan(-3.4);
-    expect(today.sim.catGround).toBeGreaterThan(0.9);
   });
 });

@@ -225,12 +225,30 @@ a great many blankets inside.
 **The place:** the front of the house with its doorstep and slippers, a low
 front wall, the drive with the car on it, the garage with its door up and
 shelves along a workbench, two bins, the pavement and the road, the removal
-van with its tail lift down and the removal men's lunch on it, and across the
-road a small playground: a slide, swings, a sandpit, a park bench and a ball.
+van with its tail lift and the removal men's lunch on a packing case, and
+across the road a small playground: a slide, swings, a sandpit, a park bench
+and a ball.
 
-**Nobody is about.** This is on purpose. After two levels of being watched,
-the cat is alone for the first time, and the level is quieter and wider. It
-is a taste of chapter 2.
+**Nobody the cat knows is about.** Its person is indoors. The people out
+here are strangers who want nothing to do with it, which is a taste of
+chapter 2. There are three small puzzles, so that the street is not only a
+list of things to knock over:
+
+- **The van.** Its floor is higher than a cat can jump. One of the men works
+  the tail lift up and down as they load (down for a while, up for a while):
+  the way in is to be on it when it goes up. He tells a cat in the van to get
+  out, but he cannot reach into it.
+- **The sandwich.** The other man eats his lunch on a packing case and minds
+  it: a cat that comes for it is shooed, and one that gets it is made to drop
+  it. Something has to make him go and look, and the bins going over will:
+  he walks round to put them back ("Foxes."), and while he is gone the
+  sandwich is anybody's. The line on the page has two steps.
+- **The dog.** Somebody's dog is tied up at the gap into the playground, with
+  rope enough to cover all of it, and it rushes any cat that comes near. The
+  ball, the slide, the sandpit and the bench are all past it. It can be bought
+  off for good with the sandwich, put down where it can reach; or it can be
+  let rush at the cat until it has had enough and lies down for a while. The
+  ball's line says which.
 
 **The page:** tip over both bins; walk the front wall from end to end; leave
 paw prints on the roof of the car; clear five things off the garage shelves;
@@ -1046,7 +1064,7 @@ taught by a wall of text.
 | The cat gym | The cat itself, one move at a time |
 | The house | The person: being seen, told off, lifted, liked |
 | The garden | Routes upward, stalking a bird, going somewhere new |
-| The street | Being alone; a bigger space with no one to react |
+| The street | A bigger space, strangers who will not be won over, and a way round each |
 | The market | Crowds of strangers who each behave differently |
 | The rooftops | Real height, and a rival who is beaten by nerve |
 | The night shift | Being looked for: light, shadow, and the creep |

@@ -25,7 +25,8 @@ npm run dev        # then open the address Vite prints
   the screen. *The house* is the day the game began with. *The garden* has
   the person working outdoors, a shed roof, a barbecue, a bird on the lawn
   and a gate that has never been gone through. *The street* has a garage, a
-  car, a playground over the road and a removal van with blankets in it. A
+  car, a playground over the road with a dog tied up at its gap, and a removal
+  van with blankets in it and a tail lift going up and down. A
   card before each says why the cat is there and a card after says what came
   of it; finishing one opens the next, and how far the player has got is
   remembered. Any of them can be opened directly with
