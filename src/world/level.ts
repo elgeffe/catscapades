@@ -108,6 +108,8 @@ export interface Level {
   readonly sunWindows: readonly SunWindow[];
   /** True out of doors, where the sun gets to whatever nothing is in the way of. */
   readonly openAir: boolean;
+  /** True where it is first thing in the morning: a low sun and a warm light. Afternoon if left out. */
+  readonly dawn?: boolean;
   readonly bounds: Zone;
   /** Things worth sharpening claws on. */
   readonly scratchPosts: readonly THREE.Vector3[];
