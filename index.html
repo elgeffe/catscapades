@@ -2,71 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#ddcda9" />
-    <title>Catscapades — A Perfectly Quiet Morning</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Catscapades: a small game about being a cat in somebody's flat." />
+    <title>Catscapades</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 4l6 6h10l6-6v14a11 11 0 0 1-22 0z' fill='%23d98a3d'/%3E%3Ccircle cx='11.5' cy='16' r='2' fill='%231b1714'/%3E%3Ccircle cx='20.5' cy='16' r='2' fill='%231b1714'/%3E%3Cpath d='M14.5 20.5h3l-1.5 2z' fill='%23c4605a'/%3E%3C/svg%3E" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #1b1714; overflow: hidden; }
+      body { font: 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #f6efe2; }
+      #game { display: block; width: 100vw; height: 100vh; outline: none; }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #1b1714; }
+      #loading[hidden] { display: none; }
+      #loading-label { letter-spacing: 0.04em; opacity: 0.85; }
+    </style>
   </head>
   <body>
-    <div id="app">
-      <canvas id="game" aria-label="Catscapades game canvas"></canvas>
-
-      <header class="title-card">
-        <div class="eyebrow">A PERFECTLY QUIET MORNING</div>
-        <h1>CATSCAPADES</h1>
-        <p>Ruin breakfast. Steal the key. Look innocent.</p>
-      </header>
-
-      <aside id="objectives" class="objectives" aria-live="polite"></aside>
-      <div id="camera-label" class="camera-label">THE GARDEN</div>
-      <div id="prompt" class="prompt"></div>
-      <div id="toast" class="toast" aria-live="assertive"></div>
-
-      <div class="desktop-help">
-        <span><kbd>WASD</kbd> move</span>
-        <span><kbd>Shift</kbd> scamper</span>
-        <span><kbd>E</kbd> interact / swipe</span>
-        <span><kbd>Q</kbd> meow</span>
-        <span><kbd>Space</kbd> jump</span>
-        <span><kbd>Ctrl</kbd> stalk</span>
-        <span><kbd>Esc</kbd> pause</span>
-      </div>
-      <div id="subtitle" class="subtitle" aria-live="polite"></div>
-      <pre id="debug-panel" class="debug-panel"></pre>
-
-      <div id="start-screen" class="modal visible">
-        <div class="modal-panel">
-          <div class="cat-mark">ฅ^•ﻌ•^ฅ</div>
-          <div class="eyebrow">A DESKTOP STEALTH-COMEDY</div>
-          <h2>Breakfast is far too peaceful.</h2>
-          <p>Use noise and destruction to distract the owner, steal the brass key, then return to your box and act completely innocent.</p>
-          <button id="start-button" type="button">BEGIN SCHEMING</button>
-          <small>Keyboard and standard gamepads supported.</small>
-        </div>
-      </div>
-
-      <div id="pause-screen" class="modal">
-        <div class="modal-panel settings-panel">
-          <div class="eyebrow">PAUSED</div><h2>Plot at your leisure.</h2>
-          <label>Master volume <input id="master-volume" type="range" min="0" max="1" step="0.05" value="0.8"></label>
-          <label>Effects volume <input id="effects-volume" type="range" min="0" max="1" step="0.05" value="0.8"></label>
-          <label>Music volume <input id="music-volume" type="range" min="0" max="1" step="0.05" value="0.35"></label>
-          <label>Graphics <select id="graphics-quality"><option value="high">High</option><option value="low">Low</option></select></label>
-          <label><input id="reduced-motion" type="checkbox"> Reduced camera motion</label>
-          <label><input id="high-contrast" type="checkbox"> High-contrast prompts</label>
-          <div class="button-row"><button id="resume-button">RESUME</button><button id="pause-restart-button">RESTART</button></div>
-        </div>
-      </div>
-
-      <div id="success-screen" class="modal">
-        <div class="modal-panel success-panel">
-          <div class="cat-mark">=^._.^=</div>
-          <div class="eyebrow">SCHEME COMPLETE</div>
-          <h2>A flawless crime.</h2>
-          <p>The kitchen is ruined, the key is missing, and the cat is asleep. No reasonable person could connect these events.</p>
-          <button id="restart-button" type="button">SCHEME AGAIN</button>
-        </div>
-      </div>
-    </div>
+    <canvas id="game" tabindex="0"></canvas>
+    <div id="loading"><div id="loading-label">Waking up</div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
