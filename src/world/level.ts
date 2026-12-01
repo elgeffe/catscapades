@@ -72,30 +72,52 @@ export interface SunWindow {
   readonly top: number;
 }
 
-export interface Level {
-  readonly group: THREE.Group;
-  readonly props: readonly PropPlacement[];
-  readonly zones: Readonly<Record<ZoneName, Zone>>;
+/**
+ * What a place has to have for somebody to live in it: where they go to do
+ * things, how they walk between them, and what they mind a cat being on.
+ * A place without one has nobody in it.
+ */
+export interface Home {
   readonly stations: Readonly<Record<StationName, Station>>;
   /** The human's walking network: named points and the straight, clear lines between them. */
   readonly nav: { readonly nodes: Readonly<Record<string, readonly [number, number]>>; readonly edges: readonly (readonly [string, string])[] };
+  /** What is theirs, and no place for a cat. One a place has not got is a box with nothing in it, somewhere under the ground. */
+  readonly zones: Readonly<Record<HomeZoneName, Zone>>;
+  /** Where they put the cat's dinner. */
+  readonly bowl: THREE.Vector3;
+  /** Open floor to put a cat down on that has been lifted off something: well away from anything it should not be on. */
+  readonly setDowns: readonly THREE.Vector3[];
+  /** Which room a point is in: a noise from another room is not so loud. */
+  room(x: number, z: number): number;
+  /** What they say about a cat on something, where the usual words would be the wrong ones for this place. */
+  readonly lines?: Readonly<Partial<Record<"counter" | "table" | "desk" | "laptop" | "sofa", readonly string[]>>>;
+}
+
+export interface Level {
+  readonly group: THREE.Group;
+  readonly props: readonly PropPlacement[];
+  /** Places the to-do list cares about, by whatever names the list for this place knows them. */
+  readonly zones: Readonly<Record<string, Zone>>;
+  /** Whoever lives here, or null for a place with nobody in it. */
+  readonly home: Home | null;
   readonly lamps: readonly LampSpec[];
   readonly catStart: { readonly position: THREE.Vector3; readonly yaw: number };
   /** Direction sunlight travels. */
   readonly sun: THREE.Vector3;
   /** The windows on the sunny sides of the house. */
   readonly sunWindows: readonly SunWindow[];
+  /** True out of doors, where the sun gets to whatever nothing is in the way of. */
+  readonly openAir: boolean;
   readonly bounds: Zone;
   /** Things worth sharpening claws on. */
   readonly scratchPosts: readonly THREE.Vector3[];
-  readonly bowl: THREE.Vector3;
+  /** The cat's food bowl, if there is one here. */
+  readonly bowl: THREE.Vector3 | null;
   /** Where flies get in, and hang about when there is nobody to bother: by the big window. */
   readonly flyHaunt: THREE.Vector3;
   /** The rugs, and how thick they are. */
   readonly rugs: readonly Rug[];
   readonly rugThickness: number;
-  /** Open floor to put a cat down on that has been lifted off something: well away from anything it should not be on. */
-  readonly setDowns: readonly THREE.Vector3[];
 }
 
 /** A rug: where the middle of it is, how far it reaches along its own x and z, and how it is turned. */
@@ -107,7 +129,10 @@ export interface Rug {
   readonly yaw: number;
 }
 
-export type ZoneName = "fridgeTop" | "catBed" | "laptop" | "pillow" | "kitchenTops" | "diningTable" | "desk" | "sofa" | "cupboardTop";
+/** The places a person keeps a cat off. */
+export type HomeZoneName = "laptop" | "kitchenTops" | "diningTable" | "desk" | "sofa";
+/** A zone for a place that has not got the thing: nothing is ever in it. */
+export const NOWHERE: Zone = { min: new THREE.Vector3(0, -100, 0), max: new THREE.Vector3(0, -100, 0) };
 export type StationName = "desk" | "coffee" | "sofa" | "bookcase" | "bowl" | "fridge" | "window" | "wardrobe";
 
 const WALLS = {
@@ -137,7 +162,7 @@ const RUGS: readonly RugSpec[] = [
   { x: 3.5, z: -1.7, width: 1.5, depth: 0.9, yaw: Math.PI / 2, colours: ["#c98f7f", "#7a4a4a", "#f1e3d3", "#f1e3d3"] },
 ];
 
-const zone = (minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Zone => ({
+export const zone = (minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Zone => ({
   min: new THREE.Vector3(minX, minY, minZ),
   max: new THREE.Vector3(maxX, maxY, maxZ),
 });
@@ -200,7 +225,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("remote", -2.1, 0.415, -1.25, 0.4);
   put("magazine", -2.2, 0.41, -1.8, 0.2);
   put("magazine", -2.18, 0.419, -1.83, -0.3, { tint: 0x4f7b83 });
-  put("mug", -2.05, 0.45, -2.0, 1, { tint: 0x4f7b83 });
+  put("mug", -2.05, 0.45, -2.0, 1, { tag: "coffeeMug", tint: 0x4f7b83 });
   furniture.tvStand(b, 2.12, -0.35, -HALF);
   put("frame", 2.1, 0.572, 0.25, -HALF);
   put("succulent", 2.08, 0.522, -0.95, 0);
@@ -365,20 +390,23 @@ export function buildLevel(physics: Physics, visual = true): Level {
   }
   physics.refresh();
 
-  return {
-    group,
-    props,
-    zones: {
-      fridgeTop: zone(0.65, 1.7, 3.67, 1.35, 2.3, 4.33),
-      cupboardTop: zone(-3.95, 2.1, 3.95, 0.62, 2.6, 4.4),
-      catBed: zone(-0.9, -0.05, -3.05, -0.2, 0.5, -2.35),
-      laptop: zone(4.05, 0.7, 3.72, 4.55, 1.2, 4.12),
-      pillow: zone(5.3, 0.5, -2.5, 6.1, 1.2, -0.9),
-      kitchenTops: zone(-3.95, 0.85, 2.3, 0.6, 1.45, 4.35),
-      diningTable: zone(-1.68, 0.7, 1.3, -0.12, 1.3, 2.2),
-      desk: zone(3.62, 0.7, 3.58, 5.18, 1.3, 4.35),
-      sofa: zone(-3.95, 0.3, -2.62, -3.0, 1.2, -0.58),
-    },
+  const zones = {
+    fridgeTop: zone(0.65, 1.7, 3.67, 1.35, 2.3, 4.33),
+    cupboardTop: zone(-3.95, 2.1, 3.95, 0.62, 2.6, 4.4),
+    catBed: zone(-0.9, -0.05, -3.05, -0.2, 0.5, -2.35),
+    laptop: zone(4.05, 0.7, 3.72, 4.55, 1.2, 4.12),
+    pillow: zone(5.3, 0.5, -2.5, 6.1, 1.2, -0.9),
+    kitchenTops: zone(-3.95, 0.85, 2.3, 0.6, 1.45, 4.35),
+    diningTable: zone(-1.68, 0.7, 1.3, -0.12, 1.3, 2.2),
+    desk: zone(3.62, 0.7, 3.58, 5.18, 1.3, 4.35),
+    sofa: zone(-3.95, 0.3, -2.62, -3.0, 1.2, -0.58),
+    // For a cat that is only finding its feet: the top of its own tree, and the kitchen.
+    treeTop: zone(0.6, 1.1, -3.45, 1.15, 1.7, -2.9),
+    coffeeTable: zone(-2.5, 0.38, -2.2, -1.8, 1.0, -1.0),
+  };
+  const home: Home = {
+    zones,
+    bowl: bowlPlace.food,
     stations: {
       desk: {
         position: new THREE.Vector3(4.3, 0, 3.52),
@@ -450,6 +478,17 @@ export function buildLevel(physics: Physics, visual = true): Level {
         ["bedroom", "bedroomSouth"],
       ],
     },
+    // The middle of the main room; by its own bowls; and the study rug.
+    setDowns: [new THREE.Vector3(0.6, 0, -0.6), new THREE.Vector3(1.5, 0, 2.4), new THREE.Vector3(3.9, 0, 1.8)],
+    // The main room, the study and the bedroom.
+    room: (x, z) => (x < 2.4 ? 0 : z > 0.6 ? 1 : 2),
+  };
+
+  return {
+    group,
+    props,
+    zones,
+    home,
     lamps,
     catStart: { position: new THREE.Vector3(-0.55, 0.05, -2.7), yaw: 0.5 },
     sun: new THREE.Vector3(0.42, -0.6, 0.68).normalize(),
@@ -465,7 +504,6 @@ export function buildLevel(physics: Physics, visual = true): Level {
     flyHaunt: new THREE.Vector3(-1.5, 1.25, -2.85),
     rugs: RUGS,
     rugThickness: RUG,
-    // The middle of the main room; by its own bowls; and the study rug.
-    setDowns: [new THREE.Vector3(0.6, 0, -0.6), new THREE.Vector3(1.5, 0, 2.4), new THREE.Vector3(3.9, 0, 1.8)],
+    openAir: false,
   };
 }

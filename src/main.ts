@@ -5,13 +5,16 @@ import { createCommand } from "./cat/controller";
 import { Game } from "./game/game";
 import { createInputState, Input } from "./game/input";
 import { Script } from "./game/script";
+import { finished, loadProgress, saveProgress } from "./game/progress";
 import { loadSettings, saveSettings } from "./game/settings";
 import { Hud, type Prompt } from "./ui/hud";
+import { isLevelId, type LevelId } from "./world/levels";
 
 /**
  * Start-up, and the loop that runs the game.
  *
- *   index.html                     the game
+ *   index.html                     the game, wherever the player had got to
+ *   index.html?level=<place>       tutorial, flat, garden or street, whether or not it has been reached
  *   index.html?shot=1&...          one frame, for automated screenshots:
  *     skip=<seconds>               let this much of the day go by first, cat asleep where it lay
  *     at=x,y,z,yaw°                where the cat starts
@@ -23,6 +26,7 @@ import { Hud, type Prompt } from "./ui/hud";
  *     orbit=yaw°,pitch°,distance   where the following camera sits
  *     hud=play|title|pause|end     draw the heads-up display as well
  *     list=0                       with the to-do list folded away, as Tab leaves it
+ *     level=<place>                which place: the flat, if left out
  *     q=low|medium|high  coat=  chonk=  shells=
  */
 
@@ -68,10 +72,15 @@ async function boot(): Promise<void> {
   settings.quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? settings.quality;
   settings.coat = coatById(params.get("coat") ?? settings.coat).id;
   settings.chonk = Math.min(1, Math.max(0, number("chonk", settings.chonk)));
+  // A picture is of the flat unless it says otherwise; a game picks up where the player left off.
+  const progress = loadProgress();
+  const asked = params.get("level");
+  const level: LevelId = isLevelId(asked) ? asked : capture ? "flat" : progress.level;
   const game = await Game.create(canvas, {
     quality: settings.quality,
     coat: settings.coat,
     chonk: settings.chonk,
+    level,
     shells: params.has("shells") ? number("shells", 24) : undefined,
     onProgress: async (label) => {
       loadingLabel.textContent = label;
@@ -84,7 +93,7 @@ async function boot(): Promise<void> {
 
   if (capture) {
     game.resize(window.innerWidth, window.innerHeight, 1);
-    runCapture(game);
+    runCapture(game, level);
     return;
   }
 
@@ -95,7 +104,7 @@ async function boot(): Promise<void> {
   resize();
   window.addEventListener("resize", resize);
 
-  const hud = new Hud(document.body, game.tasks.list, settings, coats);
+  const hud = new Hud(document.body, game.tasks.list, settings, coats, { level, reached: progress.reached });
   const audio = new GameAudio();
   window.__audio = audio;
   audio.setVolume(settings.volume);
@@ -156,6 +165,9 @@ async function boot(): Promise<void> {
   const finish = (): void => {
     mode = "end";
     ended = true;
+    // Done is done, whatever is pressed next: the place after this one is open from now on.
+    finished(progress, level);
+    saveProgress(progress);
     hud.showEnd(game.day);
     // The day's last notes are the fanfare's, in a key of its own.
     audio.setMusic(false);
@@ -166,6 +178,14 @@ async function boot(): Promise<void> {
   hud.onStart = play;
   hud.onResume = play;
   hud.onRestart = () => location.reload();
+  hud.onLevel = (to) => {
+    progress.level = to;
+    saveProgress(progress);
+    // The address is not to go on asking for the place that was asked for last time.
+    const url = new URL(location.href);
+    url.searchParams.delete("level");
+    location.assign(url);
+  };
   hud.onSettings = (_settings, changed, settled) => {
     if (settled) saveSettings(settings);
     // The cat is changed where it stands, and the picture as it is being drawn: nothing is started again.
@@ -280,7 +300,7 @@ async function boot(): Promise<void> {
   window.__ready = true;
 }
 
-function runCapture(game: Game): void {
+function runCapture(game: Game, level: LevelId): void {
   const simulation = game.simulation;
   const cat = simulation.cat;
   // The human's day goes by at its own pace: this is how to get a picture of the middle of it.
@@ -311,7 +331,7 @@ function runCapture(game: Game): void {
   }
 
   const screen = params.get("hud");
-  const hud = screen ? new Hud(document.body, game.tasks.list, loadSettings(), coats) : null;
+  const hud = screen ? new Hud(document.body, game.tasks.list, loadSettings(), coats, { level, reached: number("reached", 3) }) : null;
   if (hud) {
     simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
     game.tasks.onProgress = (task) => hud.progress(task);
