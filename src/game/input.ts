@@ -455,6 +455,10 @@ export class TouchControls {
     window.addEventListener("blur", () => this.fingers.clear());
     // iOS opens a magnifier and a callout on a long press unless told not to.
     element.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+    // And on a prompt or a chip held down to swat or scratch: no text selection, no magnifier, no callout.
+    window.addEventListener("touchstart", (event) => {
+      if (event.target instanceof Element && event.target.closest("[data-touch-action]")) event.preventDefault();
+    }, { passive: false });
   }
 
   private down(event: PointerEvent): void {
