@@ -7,6 +7,7 @@ import { Game } from "./game/game";
 import { createInputState, Input } from "./game/input";
 import { Script } from "./game/script";
 import { finished } from "./game/progress";
+import { beginPlace, emptyRecord } from "./game/record";
 import { currentBasket, loadSaves, storeSaves } from "./game/saves";
 import { loadSettings, saveSettings } from "./game/settings";
 import { STORY } from "./game/story";
@@ -17,7 +18,7 @@ import { isLevelId, type LevelId } from "./world/levels";
  * Start-up, and the loop that runs the game.
  *
  *   index.html                     the game, wherever the player had got to
- *   index.html?level=<place>       tutorial, flat, garden or street, whether or not it has been reached
+ *   index.html?level=<place>       tutorial, flat, garden, street or market, whether or not it has been reached
  *   index.html?shot=1&...          one frame, for automated screenshots:
  *     skip=<seconds>               let this much of the day go by first, cat asleep where it lay
  *     at=x,y,z,yaw°                where the cat starts
@@ -83,7 +84,10 @@ async function boot(): Promise<void> {
   const progress = basket;
   const asked = params.get("level");
   const level: LevelId = isLevelId(asked) ? asked : capture ? "flat" : progress.level;
+  // A place started from the top is started clean: only one carried on from a tick remembers which way its line went.
+  if (!capture && !basket.checkpoints[level]) beginPlace(basket.record, level);
   const game = await Game.create(canvas, {
+    record: capture ? emptyRecord() : basket.record,
     quality: settings.quality,
     coat: settings.coat,
     chonk: settings.chonk,
@@ -157,8 +161,9 @@ async function boot(): Promise<void> {
   // A cat that has a name is called by it when something has gone wrong, though not every time.
   let outbursts = 0;
   simulation.listen({
-    says: (text, mood) => {
-      const named = settings.name !== "" && (mood === "cross" || mood === "alarmed") && (outbursts++) % 2 === 0;
+    says: (text, mood, where) => {
+      // Only its own person knows what it is called.
+      const named = !where && settings.name !== "" && (mood === "cross" || mood === "alarmed") && (outbursts++) % 2 === 0;
       hud.speak(named ? `${settings.name}! ${text}` : text, mood);
     },
   });
@@ -174,6 +179,16 @@ async function boot(): Promise<void> {
     // Every tick is a checkpoint.
     basket.checkpoints[level] = game.checkpoint();
     if (keep()) hud.kept();
+  };
+  // What was already on the back of the page, carrying on.
+  for (const find of game.tasks.finds) if (find.found) hud.found(find, true);
+  game.tasks.onFind = (find) => {
+    hud.found(find);
+    audio.tick();
+    const finds = (basket.record.finds[level] ??= []);
+    if (!finds.includes(find.id)) finds.push(find.id);
+    basket.checkpoints[level] = game.checkpoint();
+    keep();
   };
   game.tasks.onFinished = () => {
     // Done is done, whatever happens next: the place after this one is open from now on, and there is no last tick to go back to.
@@ -394,6 +409,7 @@ function runCapture(game: Game, level: LevelId): void {
   if (hud) {
     simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
     game.tasks.onProgress = (task) => hud.progress(task);
+    game.tasks.onFind = (find) => hud.found(find);
     hud.freeze();
     hud.showPlay();
     if (params.get("list") === "0") hud.toggleList();

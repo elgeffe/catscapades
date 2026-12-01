@@ -82,6 +82,8 @@ export class Stranger {
   private faceFor = 0;
   private gestureFor = 0;
   private shooRest = 0;
+  private talking = 0;
+  private feeling = 0;
   private readonly capsule: RAPIER.RigidBody;
   private placed = false;
   /** True while they are away from their post on some errand of the scene's: the beat waits. */
@@ -136,7 +138,10 @@ export class Stranger {
   }
 
   say(text: string, mood: HumanMood = "calm"): void {
-    if (this.model) this.model.speaking = true;
+    // Their mouth goes for about as long as the words take, and their face says the rest for a little longer.
+    this.talking = Math.min(3.2, 0.5 + text.length * 0.045);
+    this.feeling = this.talking + 1.2;
+    this.model?.setExpression(mood === "cross" ? "cross" : mood === "alarmed" ? "surprised" : mood === "fond" ? "pleased" : "neutral");
     this.world.say(text, mood, this.crown(va));
   }
 
@@ -274,7 +279,16 @@ export class Stranger {
       if (!this.errand && this.posts.length > 1) this.round(dt);
     }
     body.update(dt);
-    if (this.model && this.gestureFor <= 0) this.model.speaking = false;
+    const model = this.model;
+    if (model) {
+      this.talking = Math.max(0, this.talking - dt);
+      model.speaking = this.talking > 0;
+      if (this.feeling > 0) {
+        this.feeling -= dt;
+        if (this.feeling <= 0) model.setExpression("neutral");
+      }
+      model.update(dt);
+    }
     this.moveCapsule();
   }
 

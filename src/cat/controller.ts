@@ -643,6 +643,7 @@ export class CatController {
     this.puffed = damp(this.puffed, big ? 1 : 0, big ? 7 : 4, dt);
     this.blinking = damp(this.blinking, command.blink && this.spooked <= 0 && !big ? 1 : 0, command.blink ? 3.2 : 9, dt);
     if (this.puffed > 0.02) cat.mood.annoyed = Math.max(cat.mood.annoyed, this.puffed);
+    cat.bristle = this.puffed;
     cat.eyesClosed = Math.max(this.sleepLid, leisure.eyes, this.strokedLids, this.blinking, this.lids);
 
     // ---- in somebody's hands: nothing to decide but how much of a fight to make of it ----

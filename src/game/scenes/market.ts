@@ -148,7 +148,12 @@ export const market: Stage = (sim: Simulation): Scene => {
   const near = (who: Stranger, reach: number): boolean => Math.hypot(player.centre.x - who.position.x, player.centre.z - who.position.z) < reach;
 
   // ---- the fish ---------------------------------------------------------------------------------
-  let fishWent: "nowhere" | "stolen" | "given" = "nowhere";
+  // Carrying on from a tick, how the fish went is already settled, and the row remembers.
+  let fishWent: "nowhere" | "stolen" | "given" = sim.record.choices.fish ?? "nowhere";
+  for (const keeper of keepers) {
+    if (fishWent === "stolen") keeper.wary = 1.4;
+    else if (fishWent === "given") keeper.friendly = true;
+  }
   let chase = 0;
   let replan = 0;
   let turns = TURNS_EVERY * 0.6;

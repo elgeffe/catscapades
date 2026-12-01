@@ -2,7 +2,7 @@ import type { Quality } from "../game/graphics";
 import { MAX_CHONK } from "../cat/anatomy";
 import { NAME_LENGTH, tidyName, type Settings } from "../game/settings";
 import { nextLevel, STORY } from "../game/story";
-import type { Task } from "../game/tasks";
+import type { Find, Task } from "../game/tasks";
 import type { HumanMood } from "../human/human";
 import { LEVEL_ORDER, type LevelId } from "../world/levels";
 import "./hud.css";
@@ -13,7 +13,7 @@ import "./hud.css";
  * tells it what to show and it reports back what was clicked.
  */
 
-export type PromptAction = "move" | "look" | "run" | "swipe" | "grab" | "jump" | "meow" | "sit" | "scratch" | "list";
+export type PromptAction = "move" | "look" | "run" | "swipe" | "grab" | "jump" | "meow" | "sit" | "scratch" | "list" | "puff" | "blink";
 
 export interface Prompt {
   readonly action: PromptAction;
@@ -26,6 +26,8 @@ export interface DayStats {
   readonly broken: number;
   readonly shooed: number;
   readonly meows: number;
+  /** How much of the back of the page is written on, in a place that has one. */
+  readonly found?: { readonly found: number; readonly total: number };
 }
 
 /** Where in the story the player is. */
@@ -62,6 +64,8 @@ const GLYPHS: Record<PromptAction, { key: string; pad: string }> = {
   sit: { key: "Z", pad: "D-pad down" },
   scratch: { key: "R", pad: "RB" },
   list: { key: "Tab", pad: "Back" },
+  puff: { key: "G", pad: "LB" },
+  blink: { key: "B", pad: "D-pad up" },
 };
 
 const CONTROLS: readonly (readonly [keys: string, pad: string, what: string])[] = [
@@ -75,6 +79,8 @@ const CONTROLS: readonly (readonly [keys: string, pad: string, what: string])[] 
   ["R", "RB", "Scratch"],
   ["Q", "Y", "Meow"],
   ["Z", "D-pad down", "Sit, then lie down"],
+  ["G", "LB", "Make yourself big"],
+  ["B", "D-pad up", "Shut your eyes, slowly"],
   ["Tab", "Back", "The to-do list"],
   ["Esc", "Start", "Pause"],
 ];
@@ -160,7 +166,10 @@ export class Hud {
   private readonly pause: HTMLElement;
   private readonly end: HTMLElement;
   private readonly endStats: HTMLElement;
-  private readonly rows = new Map<string, { item: HTMLElement; count: HTMLElement }>();
+  private readonly rows = new Map<string, { item: HTMLElement; text: HTMLElement; count: HTMLElement; steps: HTMLElement }>();
+  /** What has been found that was on no list: written under the list, as on the back of the page. */
+  private readonly back: HTMLElement;
+  private readonly backList: HTMLElement;
   private readonly toasts: { text: string; fresh: boolean; label?: string }[] = [];
   /** One for each control on a menu: shows what its setting is now. The same setting can be on more than one menu. */
   private readonly controls: (() => void)[] = [];
@@ -193,7 +202,11 @@ export class Hud {
     heading.append(this.noteName, this.noteCount);
     this.noteList = el("ul", "note-list");
     this.noteFoot = el("div", "note-foot");
-    this.note.append(heading, this.noteList, this.noteFoot);
+    this.back = el("div", "note-back");
+    this.backList = el("ul", "note-list");
+    this.back.append(el("div", "note-back-title", "On the back"), this.backList);
+    this.back.hidden = true;
+    this.note.append(heading, this.noteList, this.back, this.noteFoot);
     this.tab = el("div", "tab");
     for (const task of tasks) if (!task.hidden) this.addRow(task, false);
     this.note.dataset.open = "false";
@@ -461,10 +474,14 @@ export class Hud {
   private addRow(task: Task, fresh: boolean): void {
     const item = el("li", "task");
     const count = el("span", "count");
-    item.append(el("span", "box"), el("span", "text", task.text), count);
+    const text = el("span", "text", task.text);
+    item.append(el("span", "box"), text, count);
     if (fresh) item.classList.add("new");
-    this.noteList.append(item);
-    this.rows.set(task.id, { item, count });
+    // What a line takes, where it takes more than one thing: written under it once the cat has been to look.
+    const steps = el("li", "steps");
+    steps.hidden = true;
+    this.noteList.append(item, steps);
+    this.rows.set(task.id, { item, text, count, steps });
     this.paintRow(task, false);
   }
 
@@ -474,6 +491,27 @@ export class Hud {
     row.item.classList.toggle("done", task.done);
     if (fresh && task.done) row.item.classList.add("fresh");
     row.count.textContent = task.goal > 1 && !task.done ? `${task.count}/${task.goal}` : "";
+    // A line that went one way or another is written again, in the cat's own words.
+    if (row.text.textContent !== task.text) row.text.textContent = task.text;
+    row.item.classList.toggle("rewritten", task.way !== null);
+    const shown = task.steps.length > 0 && task.near && !task.done;
+    row.steps.hidden = !shown;
+    if (!shown) return;
+    row.steps.replaceChildren(
+      ...task.steps.map((step) => {
+        const line = el("div", step.done ? "step done" : "step", step.text);
+        return line;
+      }),
+    );
+  }
+
+  /** Something has been found that was on no list. */
+  found(find: Find, quietly = false): void {
+    this.back.hidden = false;
+    const item = el("li", "task found");
+    item.append(el("span", "text", find.text));
+    this.backList.append(item);
+    if (!quietly) this.toasts.push({ text: find.text, fresh: true, label: "Not on the list" });
   }
 
   private refreshNote(): void {
@@ -658,6 +696,7 @@ export class Hud {
       ["Things broken", String(stats.broken)],
       ["Times shooed", String(stats.shooed)],
       ["Meows", String(stats.meows)],
+      ...(stats.found && stats.found.total > 0 ? ([["And other things", `${stats.found.found} of ${stats.found.total}`]] as const) : []),
     ];
     this.endStats.replaceChildren(...rows.flatMap(([label, value]) => [el("span", "", label), el("b", "", value)]));
     this.end.hidden = false;

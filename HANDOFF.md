@@ -9,7 +9,63 @@ whoever picks it up next and has seen none of it. Read `AGENTS.md` first
 (the rules of the house) and use the `README.md` as the long description of
 everything that exists; this file only says where the work had got to.
 
-## The latest: a story, a lesson and two more places
+## The latest: the market, and what chapters 2 and 3 are built from
+
+Added on 1 December 2026, on branch `claude/project-thread-2jhoqz`, on top
+of the saves and baskets of pull request 10. The owner asked for chapter 2
+(the market, the rooftops, the night shift) built as systems that chapter 3
+can use. **The systems and the market are built. The rooftops and the night
+shift are not.**
+
+- `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
+  a person with a post or a round, one thing they guard and a temper;
+  `other-cat.ts` is another cat and the standoff with it (puff up, or sit
+  and blink slowly; three tempers); `flock.ts` is birds that go up together;
+  `dog.ts` is a dog on a lead that drags what it is tied to; `gull.ts` takes
+  what a cat carries across open ground; `warden.ts` is somebody with a net
+  whom the cat is to keep out of sight of; `paths.ts` is how any of them
+  walks round things; `cast.ts` holds them. All of it runs headless.
+- `src/game/scenes/`: what happens between the cast and the cat in one
+  place. `market.ts` is the only one. A scene tells the story with beats
+  (`sim.tell("fish:given")`), and the lists and the record listen.
+- `src/game/tasks.ts`: a line can have steps that are shown under it, can be
+  rewritten when a choice is made, and a list can have finds, which go on
+  the back of the page and are not needed to finish. All three are kept by
+  a checkpoint. `src/game/lists-city.ts` is chapter 2's lists.
+- `src/game/record.ts`: which way each choice went, which cats are friends
+  and what was found. It lives in the basket (`saves.ts`), not on its own.
+- `src/world/city.ts` and `market.ts`: stalls, crates, café furniture, a
+  fire escape, and the one file that knows where they are.
+- `src/game/cast-view.ts` draws the cast. Strangers share the person's body
+  and are repainted; other cats are the cat's own model with a coarser
+  hide; pigeons and the gull are the garden bird in other plumage.
+- The cat's fur stands up when it is puffed (`Cat.bristle`). Two new
+  buttons: puff up (G, left bumper) and slow blink (B, D-pad up), both only
+  offered in a standoff.
+
+How it stands: `npm run typecheck`, `npm test` (349 tests in 37 files) and
+`npm run build` pass. `src/game/city.test.ts` plays the market through with a scripted cat both
+ways (fish stolen, fish given) and checks the chase, the gull, the awning
+and all six finds; `src/cast/cast.test.ts` holds the three tempers of cat
+and the warden to what the story says of them. The market has been looked
+at in seven headless pictures (the square from above, the alley, the café,
+the fish stall with the steps under the line, the tabby, the standoff
+prompts, the fish given). **Nobody has walked round it**, and none of it has
+been tried with a gamepad.
+
+What is known to be thin or missing: the cast makes no sound; a rescue
+(being netted, or falling into a pit) puts the cat back with no fade; the
+back of the page is only shown in the list, with no way to turn to it;
+strangers all have the person's build. The warden, and the proud and
+unmovable cats, are in no place yet.
+
+To build the rooftops and the night shift: add the place to `LevelId` and
+`LEVEL_ORDER` (`src/world/levels.ts`), a builder file, a list in
+`lists-city.ts`, a card in `story.ts`, a scene in `src/game/scenes/` and a
+play-through in `city.test.ts`; put its choice in `CHOICE_OF` in
+`record.ts`. A place may say `night: true`, and nothing draws that yet.
+
+## Before that: a story, a lesson and two more places
 
 Added on 1 December 2026, on branch `claude/project-thread-abjdli`, after
 pull request 6 was merged. The owner asked for a storyline (boredom or old

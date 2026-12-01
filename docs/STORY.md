@@ -11,7 +11,8 @@ the plan those are written from.
 | Chapter 1: Close to home | The house | Built |
 | | The garden | Built |
 | | The street | Built |
-| Chapter 2: The big city | The market, The rooftops, The night shift | Outline only |
+| Chapter 2: The big city | The market | Built |
+| | The rooftops, The night shift | Outline only |
 | Chapter 3: The big wild | The pound, The campsite, The high country | Outline only |
 | The finale | Everything (the return home) | Outline only |
 
@@ -492,7 +493,7 @@ opposite. It is the same record the choices are kept in.
 
 ## Chapter 2: The big city
 
-*Outline only. Nothing here is built.*
+*The market is built. The rooftops and the night shift are outline only.*
 
 The cat wakes up a long way from the cushion. It is not frightened, because
 it is a cat, but the list has changed without being asked: the first line of
@@ -552,6 +553,18 @@ pigeons.
   from the cat in a straight line, through whatever is in the way.
 - **The way out:** the hidden last line is **Get up high and look for home.**
   A fire escape at the end of the market goes up to the roofs.
+
+**What of this is built** (`src/world/market.ts`, `src/game/scenes/market.ts`,
+the `market` list in `src/game/lists-city.ts`): the whole page, with both
+chains and the choice; the fishmonger, his customer, the greengrocer on his
+round, the flower seller, a regular at the café, a tourist with a camera and
+a busker; the tabby and her back door, two flocks of pigeons, the gull, and
+the terrier with its table. Six finds are on the back of the page: the
+flower, the scales, the busker's case, a cardboard box, the back door and
+the terrier in the ice water. **Left out for now:** the awning as a way up
+(it only comes down), the menu board's paw prints, the man with the
+newspaper, the toy mouse stall and the rats. Meowing along with the busker
+changes what he says and not the tune.
 
 ### 2. The rooftops
 
@@ -985,7 +998,14 @@ taught by a wall of text.
 
 ## What would have to be built for chapters 2 and 3
 
-In rough order of how much each one unlocks:
+In rough order of how much each one unlocks. **The first five are built**, in
+`src/cast/` (strangers, other cats and the standoff, flocks, a dog, a gull,
+a warden), `src/game/tasks.ts` (steps, lines that are rewritten, finds for
+the back of the page), `src/game/record.ts` (what was chosen and who was
+met, kept in the basket) and `src/game/scenes/` (what happens between the
+cast and the cat in one place). The market uses all of them but the warden
+and the two harder tempers of cat, which are tested on their own and wait
+for the rooftops and the night shift.
 
 1. **More than one kind of person.** Everything the person does now assumes
    one household. Strangers need a lighter version: a beat to walk, a thing
