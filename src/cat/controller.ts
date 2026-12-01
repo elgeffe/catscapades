@@ -160,6 +160,12 @@ export class CatController {
   aimValid = false;
   /** 0..1 as the jump button is held. */
   power = 0;
+  /**
+   * 0..1: how wet it is. A wet cat is slow, will not run, and cannot put
+   * much into a leap: it goes about as far as a tapped one whatever is done
+   * with the button. Whoever soaked it says so; whatever dries it says so.
+   */
+  sodden = 0;
   posture: Posture = "stand";
   /** True while something is held in the mouth. */
   carrying = false;
@@ -732,7 +738,7 @@ export class CatController {
       }
       this.holdTime += dt;
       this.aimYaw = moveYaw;
-      this.power = smoothstep(0.25, 1.1, this.holdTime);
+      this.power = smoothstep(0.25, 1.1, this.holdTime) * (1 - 0.9 * this.sodden);
       this.aimValid = this.keepToQuarry(this.planLeap(this.aimYaw, this.power));
     } else if (released && this.aiming) {
       this.aiming = false;
@@ -759,7 +765,8 @@ export class CatController {
     }
 
     // ---- moving -----------------------------------------------------------------------
-    const pace = command.sprint ? SPEED.run : command.sneak ? SPEED.sneak : moveLength > 0.62 ? SPEED.trot : SPEED.walk;
+    this.jump.reach = 1 - 0.8 * this.sodden;
+    const pace = (command.sprint && this.sodden < 0.5 ? SPEED.run : command.sneak ? SPEED.sneak : moveLength > 0.62 ? SPEED.trot : SPEED.walk) * (1 - 0.4 * this.sodden);
     let wantSpeed = wantsMove ? pace * (moveLength > 0.62 ? 1 : moveLength / 0.62) : 0;
     let wantYaw = moveYaw;
     let faceTo: number | null = null;
@@ -1835,6 +1842,11 @@ export class CatController {
   }
 
   /** Takes the paw off the thing and puts it back on the floor. */
+  /** Takes the paw off whatever it is laid against, as if it had been finished with (a thing that will go no further). */
+  letGo(): void {
+    if (this.nudging) this.endNudge();
+  }
+
   private endNudge(): void {
     const id = this.swipePaw;
     if (id && this.cat.locomotion.feet[id].held) {

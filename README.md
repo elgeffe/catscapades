@@ -30,7 +30,9 @@ npm run dev        # then open the address Vite prints
   card before each says why the cat is there and a card after says what came
   of it; finishing one opens the next, and how far the player has got is
   remembered. Any of them can be opened directly with
-  `index.html?level=tutorial`, `flat`, `garden`, `street`, `market`, `rooftops` or `night`.
+  `index.html?level=tutorial`, `flat`, `garden`, `street`, `market`, `rooftops`, `night`,
+  `pound`, `campsite`, `high` or `home`, and played as if earlier places had gone a
+  given way with `&choose=warden:torch,pound:dog,fox:fed,keepsake:ribbon` (`src/main.ts` lists them).
 - **A market, and the start of chapter 2.** The van's doors open behind a
   street market at dawn. Nobody here is the cat's person: a fishmonger who
   guards his stall and nobody else's, his best customer, a greengrocer on
@@ -51,6 +53,28 @@ npm run dev        # then open the address Vite prints
   loud noise brings them to look. Three kitchens part with a dinner in
   three ways, and a tram goes from one end of the street to the other with
   whatever is on it.
+- **The pound, and the start of chapter 3.** The cat wakes in a pen. Bolts
+  that a swat only rattles and a patient paw works out; a dog that barks the
+  warden over, a parrot that answers in the warden's voice, a feral that
+  goes for the warden, rabbits, a tortoise. What the night shift took decides
+  which way into the office is open, and whoever the cat holds the yard gate
+  for is at the campsite in the morning.
+- **The campsite.** Dawn by a river. Breakfast on the cook's table, a fox
+  that takes anything to eat carried along the ground near it, and two ways
+  to deal with the fox: shut it in the rubbish hut, or leave it a share. A
+  cat that falls in the river is soaked, slow and short of jump until it has
+  lain in the sun.
+- **The high country.** The mountain in shelves, four lines and nothing
+  under them. A big bird whose shadow crosses the open ground, marmots that
+  whistle when it is up, and a lynx that blinks back. Whatever the cat is
+  carrying when it is found is kept for the finale.
+- **The finale: Everything.** Home again, the house as it was, the person
+  asleep on the sofa and a new robot vacuum going round. Push things to the
+  edge, and only the edge, and dotted lines join them up into one of three
+  ways to the food; the person puts one back every time they get up for
+  water. Then one swat at the mug, and
+  the camera follows the chain through the house, down to the food in the
+  bowl and the blanket in the sun.
 - **Other cats.** Meeting one is a standoff: puff up, or sit down and blink
   slowly. Which works depends on the cat.
 - **A cat with a name, if you give it one.** It goes at the top of its list,
@@ -471,10 +495,11 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/game/simulation.ts` | The game without the picture: physics, flat, props, cat, human and the rules between them. Runs headless |
 | `src/game/game.ts` | The simulation plus renderer, camera, prompts and day's statistics |
 | `src/game/tasks.ts`, `lists.ts` | The to-do list, which only watches the simulation, and what is on it in each place |
-| `src/game/lists-city.ts`, `record.ts` | Chapter 2's lists; and what the cat chose, whom it met and what it found, which is kept in the basket |
-| `src/cast/` | Everybody who is not the cat or its person: `stranger.ts`, `other-cat.ts` (and the standoff), `flock.ts`, `dog.ts`, `gull.ts`, `warden.ts`, `paths.ts` for how they walk, `cast.ts` to hold them |
-| `src/game/scenes/` | What happens between the cast and the cat in one place: `market.ts`, `rooftops.ts`, `night.ts` |
-| `src/game/cast-view.ts` | How the cast is drawn |
+| `src/game/guide-view.ts` | The finale's dotted lines from one poised thing to the next (`Simulation.guides`) |
+| `src/game/lists-city.ts`, `lists-wild.ts`, `lists-home.ts`, `record.ts` | Chapters 2 and 3's lists, and the finale's; and what the cat chose, whom it met and what it found, which is kept in the basket |
+| `src/cast/` | Everybody who is not the cat or its person: `stranger.ts`, `other-cat.ts` (and the standoff), `flock.ts`, `dog.ts`, `gull.ts`, `warden.ts`, `critter.ts` (every other animal), `raptor.ts` (the big bird), `paths.ts` for how they walk, `cast.ts` to hold them |
+| `src/game/scenes/` | What happens between the cast and the cat in one place: `market.ts`, `rooftops.ts`, `night.ts`, `pound.ts`, `campsite.ts`, `high.ts`, `home.ts` (the finale); and `water.ts`, cold water wherever there is some |
+| `src/game/cast-view.ts`, `critter-view.ts` | How the cast is drawn; the other animals, from rounded lumps |
 | `src/game/story.ts`, `progress.ts` | What is said before and after each place, and how far the player has got |
 | `src/game/fly.ts`, `fly-view.ts` | The fly: where it goes and what frightens it, and separately how it is drawn |
 | `src/game/dot.ts`, `dot-view.ts` | The red dot: where it is put down and when it is whisked away, and separately the light, the glare and the pointer |
@@ -484,7 +509,7 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
 | `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat, `lift.ts` the two that pick it up |
 | `src/game/bird.ts`, `bird-view.ts` | The bird in the garden, which stands where the fly stands in the simulation and behaves nothing like it |
-| `src/world/` | The places: `levels.ts` lists them, and `gym.ts`, `level.ts` (the house), `garden.ts`, `street.ts`, `market.ts`, `rooftops.ts` and `night.ts` are each the only file that knows where things are in one of them. `city.ts` is stalls, crates and café furniture. `outdoors.ts` is fences, trees, sheds, cars and the rest of what stands outside; then furniture, the prop catalogue, procedural textures |
+| `src/world/` | The places: `levels.ts` lists them, and `gym.ts`, `level.ts` (the house), `garden.ts`, `street.ts`, `market.ts`, `rooftops.ts`, `night.ts`, `pound.ts`, `campsite.ts`, `high.ts` and `home.ts` are each the only file that knows where things are in one of them. `city.ts` is stalls, crates and café furniture. `outdoors.ts` is fences, trees, sheds, cars and the rest of what stands outside; then furniture, the prop catalogue, procedural textures |
 | `docs/STORY.md` | The story: the cat, the three chapters, what is built and what is only planned |
 | `docs/TOUCH.md` | Research and design for touch controls, and what the `?touch=1` prototype does |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
@@ -770,8 +795,11 @@ scripted cat gets through every item on the to-do list.
   and its rump. In random play it still brushes a few centimetres into the
   top edge of an armrest now and then, where the way out is up and not
   sideways.
-- Chapters 1 and 2 only. Chapter 3 and the finale are written down in
-  `docs/STORY.md` and not built. The three places of chapter 2 have each
+- Chapters 1 to 3. The finale is written down in `docs/STORY.md` and not
+  built yet. The places of chapter 3 have each been played through by a
+  scripted cat (`src/game/wild.test.ts`) and seen in a few still pictures,
+  and nobody has walked round any of them; the animals are rounded lumps
+  that walk without legs moving. The three places of chapter 2 have each
   been played through by a scripted cat and seen in half a dozen still
   pictures, and nobody has walked round any of them. Nobody in it makes a
   sound, and the strangers all have the person's build in other clothes.
