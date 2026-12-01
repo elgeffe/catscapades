@@ -336,11 +336,11 @@ export class Critter {
         this.position.z = nz;
         this.position.y = sample.y;
         this.stuck = 0;
-      } else if (this.open(this.position, va.set(nx, this.position.y, this.position.z)) >= 1 && Math.abs(nx - this.position.x) > step * 0.3 && this.footing(nx, this.position.z)) {
+      } else if (this.open(this.position, va.set(nx, this.position.y, this.position.z)) >= 1 && Math.abs(nx - this.position.x) > step * 0.15 && this.footing(nx, this.position.z)) {
         // Along whatever it has come up against, the way that still gets it somewhere.
         this.position.x = nx;
         this.position.y = sample.y;
-      } else if (this.open(this.position, va.set(this.position.x, this.position.y, nz)) >= 1 && Math.abs(nz - this.position.z) > step * 0.3 && this.footing(this.position.x, nz)) {
+      } else if (this.open(this.position, va.set(this.position.x, this.position.y, nz)) >= 1 && Math.abs(nz - this.position.z) > step * 0.15 && this.footing(this.position.x, nz)) {
         this.position.z = nz;
         this.position.y = sample.y;
       } else {
@@ -352,6 +352,17 @@ export class Critter {
           else if (this.mode === "go" && this.route.length > 1) {
             this.route.shift();
             this.target.copy(this.route[0] as THREE.Vector3);
+          } else if (this.mode === "go") {
+            // Nothing else on the way to try: a step out to one side, whichever is clear, and then on.
+            const side = this.heading + Math.PI / 2;
+            for (const sign of [1, -1]) {
+              const detour = new THREE.Vector3(this.position.x + Math.sin(side) * sign * 0.6, this.position.y, this.position.z + Math.cos(side) * sign * 0.6);
+              if (this.open(this.position, detour) < 1) continue;
+              this.route.unshift(detour);
+              if (this.route.length === 1) this.route.push(this.target.clone());
+              this.target.copy(detour);
+              break;
+            }
           }
         }
       }
