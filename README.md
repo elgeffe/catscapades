@@ -208,8 +208,10 @@ npm run dev        # then open the address Vite prints
 | To-do list | Tab | Back |
 | Pause | Esc or P | Start |
 
-Prompts on screen follow whichever of the two you touched last. A touch-screen
-prototype is behind `?touch=1`; `docs/TOUCH.md` describes it. Coat, build
+Prompts on screen follow whichever of the two you touched last. On a phone
+or tablet touch controls switch on by themselves (`?touch=0` turns them off,
+`?touch=1` forces them on); `docs/TOUCH.md` describes them, and how to go full
+screen on an iPhone. Coat, build
 and picture quality are on the title and pause screens; sound level, music
 and look speed are on the pause screen. All of them are remembered, and none
 of them starts anything again: the cat changes coat where it stands, gets
@@ -708,9 +710,9 @@ scripted cat gets through every item on the to-do list.
 
 ## Known limitations
 
-- Desktop browsers with WebGL 2 only. Touch controls are a prototype behind
-  `?touch=1` (`docs/TOUCH.md`), tried in an emulated phone and not yet on a
-  real one.
+- Made for desktop browsers with WebGL 2. Touch controls turn on by
+  themselves on a touch screen (`docs/TOUCH.md`); they have been tried in an
+  emulated iPhone and not yet much on real phones.
 - The picture is tuned by eye in a software renderer; sharpness adapts to the
   frame rate, and "Quality" on the title and pause screens trades fur,
   shadows and the fineness of the cat's skin for speed.
