@@ -159,7 +159,8 @@ npm run dev        # then open the address Vite prints
 | To-do list | Tab | Back |
 | Pause | Esc or P | Start |
 
-Prompts on screen follow whichever of the two you touched last. Coat, build
+Prompts on screen follow whichever of the two you touched last. A touch-screen
+prototype is behind `?touch=1`; `docs/TOUCH.md` describes it. Coat, build
 and picture quality are on the title and pause screens; sound level, music
 and look speed are on the pause screen. All of them are remembered, and none
 of them starts anything again: the cat changes coat where it stands, gets
@@ -448,7 +449,7 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/game/story.ts`, `progress.ts` | What is said before and after each place, and how far the player has got |
 | `src/game/fly.ts`, `fly-view.ts` | The fly: where it goes and what frightens it, and separately how it is drawn |
 | `src/game/dot.ts`, `dot-view.ts` | The red dot: where it is put down and when it is whisked away, and separately the light, the glare and the pointer |
-| `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard and gamepad, saved settings |
+| `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard, gamepad and the touch prototype, saved settings |
 | `src/game/script.ts` | Scripted input for tests and screenshots |
 | `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth. `hide.ts` is the slow part of making a cat, `hide.worker.ts` does it on a second thread and `grower.ts` decides what is grown when; `chatter.ts` is when the teeth meet, for the jaw and the sound alike; `hang.ts` is what the cat does in a pair of hands |
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
@@ -456,9 +457,10 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/game/bird.ts`, `bird-view.ts` | The bird in the garden, which stands where the fly stands in the simulation and behaves nothing like it |
 | `src/world/` | The places: `levels.ts` lists them, and `gym.ts`, `level.ts` (the house), `garden.ts` and `street.ts` are each the only file that knows where things are in one of them. `outdoors.ts` is fences, trees, sheds, cars and the rest of what stands outside; then furniture, the prop catalogue, procedural textures |
 | `docs/STORY.md` | The story: the cat, the three chapters, what is built and what is only planned |
+| `docs/TOUCH.md` | Research and design for touch controls, and what the `?touch=1` prototype does |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
 | `src/audio/` | Every sound, synthesised. `audio.ts` is the room and plays the cat's voice, `voice.ts` works the purr, meow and chatter out sample by sample, `tune.ts` the music as it is written down and the conductor that hands it out, `music.ts` the band |
-| `src/ui/` | The heads-up display, in plain DOM and CSS |
+| `src/ui/` | The heads-up display, in plain DOM and CSS, and the touch overlay |
 | `src/lab/lab.ts`, `lab.html` | The creature lab: the cat or the human alone on a contact sheet |
 | `scripts/shot.mjs` | Headless screenshots of either page |
 | `scripts/listen.mjs` | A level meter for any one of the sounds, played headless |
@@ -652,7 +654,9 @@ scripted cat gets through every item on the to-do list.
 
 ## Known limitations
 
-- Desktop browsers with WebGL 2 only. There are no touch controls.
+- Desktop browsers with WebGL 2 only. Touch controls are a prototype behind
+  `?touch=1` (`docs/TOUCH.md`), tried in an emulated phone and not yet on a
+  real one.
 - The picture is tuned by eye in a software renderer; sharpness adapts to the
   frame rate, and "Quality" on the title and pause screens trades fur,
   shadows and the fineness of the cat's skin for speed.

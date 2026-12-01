@@ -51,17 +51,20 @@ export interface CoatChoice {
   readonly label: string;
 }
 
-const GLYPHS: Record<PromptAction, { key: string; pad: string }> = {
-  move: { key: "W A S D", pad: "Left stick" },
-  look: { key: "Mouse", pad: "Right stick" },
-  run: { key: "Shift", pad: "RT" },
-  swipe: { key: "E", pad: "X" },
-  grab: { key: "F", pad: "B" },
-  jump: { key: "Space", pad: "A" },
-  meow: { key: "Q", pad: "Y" },
-  sit: { key: "Z", pad: "D-pad down" },
-  scratch: { key: "R", pad: "RB" },
-  list: { key: "Tab", pad: "Back" },
+/** Which kind of control the prompts should name: whichever was touched last. */
+export type Device = "key" | "pad" | "touch";
+
+const GLYPHS: Record<PromptAction, Record<Device, string>> = {
+  move: { key: "W A S D", pad: "Left stick", touch: "Left thumb" },
+  look: { key: "Mouse", pad: "Right stick", touch: "Drag" },
+  run: { key: "Shift", pad: "RT", touch: "Push past the ring" },
+  swipe: { key: "E", pad: "X", touch: "Tap" },
+  grab: { key: "F", pad: "B", touch: "Tap here" },
+  jump: { key: "Space", pad: "A", touch: "Rest a finger" },
+  meow: { key: "Q", pad: "Y", touch: "Tap the cat" },
+  sit: { key: "Z", pad: "D-pad down", touch: "Stroke the cat down" },
+  scratch: { key: "R", pad: "RB", touch: "Claws" },
+  list: { key: "Tab", pad: "Back", touch: "☰" },
 };
 
 const CONTROLS: readonly (readonly [keys: string, pad: string, what: string])[] = [
@@ -169,7 +172,7 @@ export class Hud {
   private promptKey = "";
   private listOpen = true;
   private playing = false;
-  private gamepad = false;
+  private device: Device = "key";
 
   constructor(
     parent: HTMLElement,
@@ -485,7 +488,7 @@ export class Hud {
       if (task.done) done += 1;
     }
     this.noteCount.textContent = `${done} of ${total}`;
-    const glyph = this.gamepad ? GLYPHS.list.pad : GLYPHS.list.key;
+    const glyph = GLYPHS.list[this.device];
     this.noteFoot.textContent = `${glyph} folds this away`;
     // A cat with a name has its name on its list.
     const name = this.settings.name;
@@ -500,7 +503,7 @@ export class Hud {
   }
 
   private kbd(label: string): HTMLElement {
-    return el("kbd", this.gamepad ? "pad" : "", label);
+    return el("kbd", this.device === "key" ? "" : "pad", label);
   }
 
   /** A task has moved on: a step, a tick, or a new one on the list. */
@@ -536,9 +539,9 @@ export class Hud {
   // ---- while playing ---------------------------------------------------------------------------
 
   /** What the buttons would do right now. */
-  setPrompts(prompts: readonly Prompt[], gamepad: boolean): void {
-    if (gamepad !== this.gamepad) {
-      this.gamepad = gamepad;
+  setPrompts(prompts: readonly Prompt[], device: Device): void {
+    if (device !== this.device) {
+      this.device = device;
       this.promptKey = "";
       this.refreshNote();
     }
@@ -549,7 +552,9 @@ export class Hud {
       ...prompts.map((prompt) => {
         const node = el("span", "prompt");
         const glyph = GLYPHS[prompt.action];
-        node.append(this.kbd(gamepad ? glyph.pad : glyph.key), prompt.text);
+        node.append(this.kbd(glyph[device]), prompt.text);
+        // On a touch screen a prompt is also a button for what it says, for anything without a gesture to learn first.
+        if (device === "touch" && prompt.action !== "move" && prompt.action !== "look" && prompt.action !== "run") node.dataset.touchAction = prompt.action;
         return node;
       }),
     );

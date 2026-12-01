@@ -241,6 +241,11 @@
   animation: pop 0.16s ease-out both;
 }
 
+#hud .prompt[data-touch-action] {
+  pointer-events: auto;
+  touch-action: none;
+}
+
 @keyframes pop {
   from { opacity: 0; transform: translateY(6px) scale(0.96); }
   to { opacity: 1; transform: none; }
