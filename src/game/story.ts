@@ -76,7 +76,7 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
     chapter: "Chapter 1 · Close to home",
     title: "The street",
     intro: [
-      "The front of the house, late in the afternoon. The garage is open, the bins are out, and there is a playground over the road with nobody in it. Your person thinks you are asleep on the sofa.",
+      "The front of the house, late in the afternoon. The garage is open, the bins are out, and there is a playground over the road with a dog tied up at the gap into it. Next door are moving out, and have stopped for lunch. Your person thinks you are asleep on the sofa.",
       "Next door a removal van has its doors open and a great many blankets inside. That is for afterwards. The street comes first.",
     ],
     start: "Go and look",

@@ -333,9 +333,23 @@ const street: ListSpec = {
     { id: "shelves", text: "Clear five things off the garage shelves", goal: 5 },
     { id: "slipper", text: "Take a slipper from the doorstep. Leave it in the sandpit." },
     { id: "slide", text: "Get to the top of the slide" },
-    { id: "ball", text: "Put the ball in the sandpit" },
+    {
+      id: "ball",
+      text: "Put the ball in the sandpit",
+      steps: [
+        { id: "dog", text: "The dog is not in the way" },
+        { id: "sand", text: "...and the ball is in the sand" },
+      ],
+    },
     { id: "bench", text: "Sharpen your claws on the park bench", goal: 5 },
-    { id: "sandwich", text: "Steal the removal men's sandwich" },
+    {
+      id: "sandwich",
+      text: "Steal the removal men's sandwich",
+      steps: [
+        { id: "away", text: "Something has made him go and look" },
+        { id: "off", text: "...and it is off the pavement" },
+      ],
+    },
     { id: "van", text: "Have a nap somewhere new" },
   ],
   watch(simulation, ticker) {
@@ -345,6 +359,8 @@ const street: ListSpec = {
     /** Which end of the wall it set out from, if it is on its way along it. */
     let walking: "west" | "east" | null = null;
     let napTime = 0;
+    /** How the dog was got past, if it has been: bought off for good, or only worn out for now. */
+    let dog: "fed" | "tired" | null = null;
     const dropped = (prop: Prop): void => {
       if (prop.tag !== "shelf" || cleared.has(prop)) return;
       cleared.add(prop);
@@ -355,6 +371,19 @@ const street: ListSpec = {
       shatter: dropped,
       scratch: (where) => {
         if (clawed(zones.parkBench, where)) ticker.advance("bench");
+      },
+      story: (beat) => {
+        if (beat === "sandwich:away") ticker.step("sandwich", "away");
+        else if (beat === "sandwich:stolen") {
+          ticker.step("sandwich", "away");
+          ticker.step("sandwich", "off");
+        } else if (beat === "dog:fed") {
+          dog = "fed";
+          ticker.step("ball", "dog");
+        } else if (beat === "dog:tired") {
+          dog ??= "tired";
+          ticker.step("ball", "dog");
+        }
       },
     });
     return (dt) => {
@@ -377,9 +406,14 @@ const street: ListSpec = {
         if (prop.kind === "bin" && !binned.has(prop) && tipped(prop)) {
           binned.add(prop);
           ticker.advance("bins");
-        } else if (prop.kind === "ball" && resting(prop, zones.sandpit)) ticker.advance("ball");
+        } else if (prop.kind === "ball" && resting(prop, zones.sandpit)) {
+          // However the dog was got past, it was: say which, if it is known.
+          if (dog === "fed") ticker.rewrite("ball", "fed", "Bought the dog off with a sandwich, and put the ball in the sandpit");
+          else if (dog === "tired") ticker.rewrite("ball", "tired", "Ran rings round the dog until it lay down, and put the ball in the sandpit");
+          ticker.step("ball", "dog");
+          ticker.step("ball", "sand");
+        }
         else if (prop.kind === "slipper" && resting(prop, zones.sandpit)) ticker.advance("slipper");
-        else if (prop.kind === "sandwich" && simulation.carried === prop && prop.position.distanceTo(prop.home) > 3) ticker.advance("sandwich");
       }
       const van = ticker.get("van");
       if (!van.hidden && !van.done) {
