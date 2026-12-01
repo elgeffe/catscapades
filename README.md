@@ -20,7 +20,7 @@ npm run dev        # then open the address Vite prints
 
 ## What is in it
 
-- **A story in four places.** *The cat gym* is a room laid out as a round
+- **A story in five places.** *The cat gym* is a room laid out as a round
   that teaches one move at a time, with the button for each at the bottom of
   the screen. *The house* is the day the game began with. *The garden* has
   the person working outdoors, a shed roof, a barbecue, a bird on the lawn
@@ -29,7 +29,18 @@ npm run dev        # then open the address Vite prints
   card before each says why the cat is there and a card after says what came
   of it; finishing one opens the next, and how far the player has got is
   remembered. Any of them can be opened directly with
-  `index.html?level=tutorial`, `flat`, `garden` or `street`.
+  `index.html?level=tutorial`, `flat`, `garden`, `street` or `market`.
+- **A market, and the start of chapter 2.** The van's doors open behind a
+  street market at dawn. Nobody here is the cat's person: a fishmonger who
+  guards his stall and nobody else's, his best customer, a greengrocer on
+  his round, a flower seller who keeps her buckets in order, a regular at
+  the café, a tourist with a camera and a busker. There is an old tabby
+  asleep on the cheese counter, pigeons, a gull that takes fish from cats in
+  the open, and a terrier tied to a table. Lines on the list can take two
+  steps, one of them can be done two ways and the market remembers which,
+  and some things are worth doing that are not on the list at all.
+- **Other cats.** Meeting one is a standoff: puff up, or sit down and blink
+  slowly. Which works depends on the cat.
 - **A cat with a name, if you give it one.** It goes at the top of its list,
   and the person shouts it when something breaks.
 - **A cat built from anatomy.** A skeleton, two dozen muscles, nine fat pads
@@ -156,6 +167,8 @@ npm run dev        # then open the address Vite prints
 | Meow | Q | Y |
 | Sit, then lie down | Z or X | D-pad down |
 | Scratch | R | Right bumper |
+| Puff up at another cat | G | Left bumper |
+| Blink slowly at another cat (sat down) | B | D-pad up |
 | To-do list | Tab | Back |
 | Pause | Esc or P | Start |
 
@@ -445,6 +458,10 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/game/simulation.ts` | The game without the picture: physics, flat, props, cat, human and the rules between them. Runs headless |
 | `src/game/game.ts` | The simulation plus renderer, camera, prompts and day's statistics |
 | `src/game/tasks.ts`, `lists.ts` | The to-do list, which only watches the simulation, and what is on it in each place |
+| `src/game/lists-city.ts`, `record.ts` | Chapter 2's lists; and what the cat chose, whom it met and what it found, which is kept in the basket |
+| `src/cast/` | Everybody who is not the cat or its person: `stranger.ts`, `other-cat.ts` (and the standoff), `flock.ts`, `dog.ts`, `gull.ts`, `warden.ts`, `paths.ts` for how they walk, `cast.ts` to hold them |
+| `src/game/scenes/` | What happens between the cast and the cat in one place: `market.ts` |
+| `src/game/cast-view.ts` | How the cast is drawn |
 | `src/game/story.ts`, `progress.ts` | What is said before and after each place, and how far the player has got |
 | `src/game/fly.ts`, `fly-view.ts` | The fly: where it goes and what frightens it, and separately how it is drawn |
 | `src/game/dot.ts`, `dot-view.ts` | The red dot: where it is put down and when it is whisked away, and separately the light, the glare and the pointer |
@@ -454,7 +471,7 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
 | `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat, `lift.ts` the two that pick it up |
 | `src/game/bird.ts`, `bird-view.ts` | The bird in the garden, which stands where the fly stands in the simulation and behaves nothing like it |
-| `src/world/` | The places: `levels.ts` lists them, and `gym.ts`, `level.ts` (the house), `garden.ts` and `street.ts` are each the only file that knows where things are in one of them. `outdoors.ts` is fences, trees, sheds, cars and the rest of what stands outside; then furniture, the prop catalogue, procedural textures |
+| `src/world/` | The places: `levels.ts` lists them, and `gym.ts`, `level.ts` (the house), `garden.ts`, `street.ts` and `market.ts` are each the only file that knows where things are in one of them. `city.ts` is stalls, crates and café furniture. `outdoors.ts` is fences, trees, sheds, cars and the rest of what stands outside; then furniture, the prop catalogue, procedural textures |
 | `docs/STORY.md` | The story: the cat, the three chapters, what is built and what is only planned |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
 | `src/audio/` | Every sound, synthesised. `audio.ts` is the room and plays the cat's voice, `voice.ts` works the purr, meow and chatter out sample by sample, `tune.ts` the music as it is written down and the conductor that hands it out, `music.ts` the band |
@@ -737,7 +754,12 @@ scripted cat gets through every item on the to-do list.
   and its rump. In random play it still brushes a few centimetres into the
   top edge of an armrest now and then, where the way out is up and not
   sideways.
-- Chapter 1 only. The garden and the street were built after the flat and
+- Chapter 1 and the market only. The rooftops, the night shift and all of
+  chapter 3 are written down in `docs/STORY.md` and not built. The market
+  has been played through by a scripted cat both ways and seen in seven
+  still pictures, and nobody has walked round it. Nobody in it makes a
+  sound, and the strangers all have the person's build in other clothes.
+- The garden and the street were built after the flat and
   have had far less looking at: each has been seen in a dozen still pictures
   and played through by a scripted cat in the tests, and nobody has walked
   round either. The person's day in the garden is the flat's day with the
@@ -747,8 +769,8 @@ scripted cat gets through every item on the to-do list.
 - The gym is the only place with a time of day of its own (dawn, by
   `dawn` on its level and `Graphics.setDawn`). Everywhere else is the same
   afternoon.
-- Nothing inside a level is saved: only which level was reached.
-  `docs/STORY.md` says what saving should become.
+- A place is saved as it goes, into one of three baskets
+  (`src/game/saves.ts`), with what the cat chose and found along with it.
 - The bird makes no sound, and is the same bird every time.
 - The long leap has been tried in the gym and in the tests and nowhere else:
   where else in the house it lets a cat get to has not been looked at.

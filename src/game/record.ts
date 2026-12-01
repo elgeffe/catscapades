@@ -6,8 +6,8 @@ import type { LevelId } from "../world/levels";
  * and what name the cat has among other cats. It is carried from each place
  * to the next, and a place reads it when it is set out.
  *
- * It is kept apart from how far the player has got (`progress.ts`), and like
- * that it must survive there being nowhere to keep it.
+ * It lives in the basket with the cat it happened to (`saves.ts`), which
+ * reads it back with `readRecord`.
  */
 
 /** The lines that could go more than one way, and the ways each can go. */
@@ -33,8 +33,6 @@ export interface StoryRecord {
   friends: string[];
 }
 
-const KEY = "catscapades.record.v1";
-
 export function emptyRecord(): StoryRecord {
   return { choices: {}, finds: {}, name: 0, friends: [] };
 }
@@ -45,33 +43,35 @@ const WAYS: { readonly [K in keyof Choices]-?: readonly NonNullable<Choices[K]>[
   warden: ["keys", "torch", "net"],
 };
 
-export function loadRecord(): StoryRecord {
-  const record = emptyRecord();
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "null");
-    if (typeof stored !== "object" || stored === null) return record;
-    const values = stored as Record<string, unknown>;
-    const choices = (typeof values.choices === "object" && values.choices !== null ? values.choices : {}) as Record<string, unknown>;
-    for (const [line, ways] of Object.entries(WAYS)) {
-      const way = choices[line];
-      if (typeof way === "string" && (ways as readonly string[]).includes(way)) (record.choices as Record<string, string>)[line] = way;
-    }
-    const finds = (typeof values.finds === "object" && values.finds !== null ? values.finds : {}) as Record<string, unknown>;
-    for (const [level, found] of Object.entries(finds)) {
-      if (Array.isArray(found)) record.finds[level as LevelId] = found.filter((entry): entry is string => typeof entry === "string");
-    }
-    if (typeof values.name === "number" && Number.isFinite(values.name)) record.name = Math.max(-5, Math.min(5, Math.round(values.name)));
-    if (Array.isArray(values.friends)) record.friends = values.friends.filter((entry): entry is string => typeof entry === "string");
-  } catch {
-    // No storage, or nonsense in it: nothing is remembered, then.
-  }
-  return record;
+/** The line of each place that can go more than one way. */
+const CHOICE_OF: Partial<Record<LevelId, keyof Choices>> = { market: "fish" };
+
+/**
+ * A place is being started from the top: whichever way its line went last
+ * time is forgotten, and so is the back of its page. What was settled in
+ * the places before it stands.
+ */
+export function beginPlace(record: StoryRecord, level: LevelId): void {
+  const line = CHOICE_OF[level];
+  if (line) delete record.choices[line];
+  delete record.finds[level];
 }
 
-export function saveRecord(record: StoryRecord): void {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(record));
-  } catch {
-    // Nowhere to keep it.
+/** Makes a record of whatever was kept, leaving out anything that makes no sense. */
+export function readRecord(stored: unknown): StoryRecord {
+  const record = emptyRecord();
+  if (typeof stored !== "object" || stored === null) return record;
+  const values = stored as Record<string, unknown>;
+  const choices = (typeof values.choices === "object" && values.choices !== null ? values.choices : {}) as Record<string, unknown>;
+  for (const [line, ways] of Object.entries(WAYS)) {
+    const way = choices[line];
+    if (typeof way === "string" && (ways as readonly string[]).includes(way)) (record.choices as Record<string, string>)[line] = way;
   }
+  const finds = (typeof values.finds === "object" && values.finds !== null ? values.finds : {}) as Record<string, unknown>;
+  for (const [level, found] of Object.entries(finds)) {
+    if (Array.isArray(found)) record.finds[level as LevelId] = found.filter((entry): entry is string => typeof entry === "string");
+  }
+  if (typeof values.name === "number" && Number.isFinite(values.name)) record.name = Math.max(-5, Math.min(5, Math.round(values.name)));
+  if (Array.isArray(values.friends)) record.friends = values.friends.filter((entry): entry is string => typeof entry === "string");
+  return record;
 }

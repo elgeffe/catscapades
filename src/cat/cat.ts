@@ -43,6 +43,8 @@ export class Cat {
   readonly mood: CatMood = { alert: 0.5, annoyed: 0, smug: 0, hunting: 0 };
   /** Overrides for the tail shape; null lets the gait and mood decide. */
   tailOverride: { lift: number; curl: number; sway: number; hook: number } | null = null;
+  /** 0..1 as its coat stands on end. */
+  bristle = 0;
   /** Height of the floor under the tail; null takes it from the paws. Set while airborne. */
   tailFloor: number | null = null;
   /** Eyes: 0 open .. 1 shut, on top of blinking. */
@@ -405,6 +407,7 @@ export class Cat {
     const model = this.model;
     if (model) {
       this.flesh.furLag(this.headIndex, scratch);
+      model.fur.uniforms.furLengthScale.value = 1 + this.bristle * 0.55;
       model.whiskers.sway.copy(scratch).multiplyScalar(0.012);
       model.whiskers.setFan(lerp(0.25, 1, clamp01(this.mood.alert * 0.6 + this.mood.hunting * 0.6 + this.taut * 0.7 + clamp01(this.pampered) * 0.5)) - this.mood.annoyed * 0.3);
       // Pleased with itself, its upper lids come part of the way down: the look of a cat that knows what it is doing.

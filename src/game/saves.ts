@@ -1,5 +1,6 @@
 import { isLevelId, LEVEL_ORDER, type LevelId } from "../world/levels";
 import type { Progress } from "./progress";
+import { emptyRecord, readRecord, type StoryRecord } from "./record";
 import { DEFAULT_SETTINGS, tidyName } from "./settings";
 import type { Kept, ListState } from "./tasks";
 
@@ -42,6 +43,8 @@ export interface Basket extends Progress {
   cat: CatLook;
   /** The last tick in each place, until that place is finished or started again. */
   checkpoints: Partial<Record<LevelId, Checkpoint>>;
+  /** What the story remembers of how it went for this cat: which way things went, and what it found. */
+  record: StoryRecord;
 }
 
 export interface Saves {
@@ -63,6 +66,7 @@ export function newBasket(cat: Partial<CatLook> = {}): Basket {
     reached: OPEN,
     cat: { name: cat.name ?? DEFAULT_SETTINGS.name, coat: cat.coat ?? DEFAULT_SETTINGS.coat, chonk: cat.chonk ?? DEFAULT_SETTINGS.chonk },
     checkpoints: {},
+    record: emptyRecord(),
   };
 }
 
@@ -109,6 +113,7 @@ function readBasket(value: unknown): Basket | null {
   const basket = newBasket();
   readProgress(value, basket);
   readCat(value.cat, basket.cat);
+  basket.record = readRecord(value.record);
   if (isObject(value.checkpoints)) {
     for (const [level, stored] of Object.entries(value.checkpoints)) {
       const checkpoint = readCheckpoint(stored);

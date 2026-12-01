@@ -13,6 +13,9 @@ import { FollowCamera } from "./camera";
 import { DotView } from "./dot-view";
 import { Bird } from "./bird";
 import { BirdView } from "./bird-view";
+import { CastView } from "./cast-view";
+import type { CastModels } from "../cast/world";
+import type { StoryRecord } from "./record";
 import { FlyView } from "./fly-view";
 import { Graphics, type Quality } from "./graphics";
 import type { InputState } from "./input";
@@ -33,6 +36,8 @@ export interface GameOptions {
   readonly chonk: number;
   /** Which place to play in. */
   readonly level: LevelId;
+  /** What the story remembers of how it has gone so far. */
+  readonly record?: StoryRecord;
   /** Fur shell count; leave out to follow the quality setting. */
   readonly shells?: number;
   /** Called between the slow parts of loading, so that a loading screen can say what is going on. */
@@ -42,6 +47,9 @@ export interface GameOptions {
 const SHELLS: Record<Quality, number> = { low: 8, medium: 16, high: 24 };
 /** How finely the cat's skin is sampled at each picture quality, metres. */
 const CELL: Record<Quality, number> = { low: 0.0036, medium: 0.003, high: 0.003 };
+/** Other cats are seen from further off, and there may be several: they are made more coarsely. */
+const OTHER_CAT_SHELLS: Record<Quality, number> = { low: 5, medium: 8, high: 12 };
+const OTHER_CAT_CELL = 0.0055;
 /** The longest step the simulation is asked to take in one go. */
 const MAX_STEP = 1 / 50;
 /** How long what was being stalked has to have been gone before the player is told it got away, seconds. */
@@ -63,7 +71,12 @@ export class Game {
     await options.onProgress?.(loading[0]);
     const humanModel = new HumanModel();
     await options.onProgress?.(loading[1]);
-    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level });
+    // Everybody else is the same two bodies in other clothes: a stranger is the person's, dressed again, and costs nothing to grow.
+    const models: CastModels = {
+      human: (colours) => new HumanModel(colours, {}, humanModel),
+      cat: (coat, build) => new CatModel({ build: { ...DEFAULT_BUILD, ...build }, coat, shells: OTHER_CAT_SHELLS[options.quality], cell: OTHER_CAT_CELL }),
+    };
+    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level, models, record: options.record });
     await options.onProgress?.(loading[2]);
     return new Game(canvas, simulation, model, humanModel, options.quality, options.shells);
   }
@@ -88,6 +101,10 @@ export class Game {
   /** True once the cat has got its mouth to the fly it caught. */
   private flyEaten = false;
   private readonly dotView = new DotView();
+  private readonly castView: CastView;
+  /** Where whoever spoke last is, if it was not the cat's own person. */
+  private readonly speaker = new THREE.Vector3();
+  private strangerSpoke = false;
   private readonly grower: CatGrower;
   /** The cat as it has been asked for, which it may not have finished growing into yet. */
   private build: CatBuild;
@@ -151,6 +168,18 @@ export class Game {
     this.birdView = simulation.fly instanceof Bird ? new BirdView() : null;
     if (this.birdView) scene.add(this.birdView.group);
     scene.add(this.dotView.group);
+    this.castView = new CastView(simulation.cast);
+    scene.add(this.castView.group);
+    for (const other of simulation.cast.cats) {
+      const fur = other.model;
+      if (!fur) continue;
+      fur.group.traverse((object) => {
+        if ((object as THREE.Mesh).isMesh && object !== fur.skinMesh) object.userData.noAO = true;
+      });
+      const flat = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending });
+      installCreatureShader(flat, fur.fur.uniforms, "coat");
+      graphics.special.push({ mesh: fur.skinMesh, material: flat });
+    }
 
     this.aimMarker = createAimMarker();
     this.aimMarker.visible = false;
@@ -167,6 +196,14 @@ export class Game {
         stats.broken += 1;
       },
       meow: () => (stats.meows += 1),
+      says: (_text, _mood, where) => {
+        this.strangerSpoke = where !== undefined;
+        if (where) this.speaker.copy(where);
+      },
+      story: (beat) => {
+        // Seen off by a stranger is seen off.
+        if (beat.startsWith("shoo:")) stats.shooed += 1;
+      },
       moment: (moment) => {
         // Carried off is seen off as well.
         if (moment === "shoo" || moment === "lift") stats.shooed += 1;
@@ -292,6 +329,7 @@ export class Game {
     }
     if (fly instanceof Bird) this.birdView?.update(fly, dt);
     this.dotView.update(simulation.dot, dt);
+    this.castView.update(dt);
 
     const kibble = simulation.kibble;
     this.kibble.visible = kibble > 0.02;
@@ -362,7 +400,7 @@ export class Game {
 
   /** The day's figures, for the end card. */
   get day(): DayStats {
-    return { seconds: this.time, ...this.stats };
+    return { seconds: this.time, ...this.stats, found: this.tasks.found };
   }
 
   /** What the buttons would do at this moment. */
@@ -385,6 +423,14 @@ export class Game {
       return out;
     }
     if (controller.eating > 0 || controller.pinning > 0) return out;
+    // Squared up to another cat, there are two things to be done about it, and neither is on any other button.
+    const other = simulation.cast.standoff;
+    if (other) {
+      out.push({ action: "puff", text: "Hold to make yourself big" }, { action: controller.posture === "stand" ? "sit" : "blink", text: controller.posture === "stand" ? "Sit down..." : "Hold to shut your eyes, slowly" });
+      return out;
+    }
+    const scenePrompt = simulation.scene?.prompt?.();
+    if (scenePrompt) out.push(scenePrompt);
     if (controller.nudging) {
       // One thing at a time, and this one takes as long as it takes.
       out.push({ action: "swipe", text: "Keep holding to push" });
@@ -422,6 +468,10 @@ export class Game {
 
   /** Just above the human's head, where a speech bubble goes. Returns false if there is nobody in. */
   speechPoint(out: THREE.Vector3): boolean {
+    if (this.strangerSpoke) {
+      out.copy(this.speaker);
+      return true;
+    }
     const human = this.simulation.human;
     if (!human) return false;
     human.body.crown(out);

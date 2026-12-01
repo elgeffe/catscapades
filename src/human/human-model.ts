@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { buildBody, mergeBodies, type CoatFunction, type MergedBody } from "../creature/body-builder";
+import { buildBody, mergeBodies, paintBody, type CoatFunction, type MergedBody } from "../creature/body-builder";
 import { CreatureSkeleton } from "../creature/creature-skeleton";
 import { buildBook } from "./book";
 import { buildHumanAnatomy, HumanRegion, SIDES, type HumanAnatomy, type Side } from "./human-anatomy";
@@ -12,6 +12,8 @@ export interface HumanColours {
   readonly top: number;
   readonly trousers: number;
   readonly slippers: number;
+  /** False for somebody who does not wear glasses. */
+  readonly glasses?: boolean;
 }
 
 export const DEFAULT_COLOURS: HumanColours = { skin: 0xd9a385, hair: 0x3b2a26, top: 0xd98f3a, trousers: 0x3c4b63, slippers: 0xb24a3c };
@@ -53,9 +55,16 @@ export class HumanModel {
   private blink = 0;
   private blinkTimer = 2.4;
 
-  /** `hands` says how finely the hands are drawn, if not as finely as usual: for trying it out in the lab. */
-  constructor(colours: HumanColours = DEFAULT_COLOURS, hands: { readonly cell?: number; readonly smoothing?: number; readonly settle?: number } = {}) {
-    this.anatomy = buildHumanAnatomy();
+  /** How much of each vertex belongs to skin, hair and each piece of clothing: what it takes to dress the same body in other colours. */
+  private readonly regions: Float32Array;
+
+  /**
+   * `hands` says how finely the hands are drawn, if not as finely as usual:
+   * for trying it out in the lab. Given somebody to be `like`, nothing is
+   * grown at all: this is the same body, in other clothes.
+   */
+  constructor(colours: HumanColours = DEFAULT_COLOURS, hands: { readonly cell?: number; readonly smoothing?: number; readonly settle?: number } = {}, like?: HumanModel) {
+    this.anatomy = like?.anatomy ?? buildHumanAnatomy();
     const palette: Record<number, THREE.Color> = {
       [HumanRegion.SKIN]: new THREE.Color(colours.skin),
       [HumanRegion.HAIR]: new THREE.Color(colours.hair),
@@ -88,20 +97,32 @@ export class HumanModel {
       out.furScale = 0;
     };
     const { boneCount, regionCount } = this.anatomy;
-    const trunk = buildBody({ parts: this.anatomy.parts, boneCount, regionCount, cell: BODY_CELL, smoothing: 2, coat });
-    // The hands are grown by themselves, three times as finely, and come out of the ends of the sleeves.
-    const grown = buildBody({
-      parts: this.anatomy.handParts,
-      boneCount,
-      regionCount,
-      cell: hands.cell ?? HAND_CELL,
-      smoothing: hands.smoothing ?? HAND_SMOOTHING,
-      settle: hands.settle ?? HAND_SETTLE,
-      coat,
-    });
-    this.body = mergeBodies(trunk, [grown]);
-    this.handVertices = grown.vertexCount;
-    this.handSeconds = (grown.timings.surface ?? 0) + (grown.timings.skin ?? 0);
+    if (like) {
+      this.body = { ...like.body, colors: new Float32Array(like.body.colors.length) };
+      this.regions = like.regions;
+      this.handVertices = like.handVertices;
+      this.handSeconds = 0;
+      const count = this.body.vertexCount;
+      paintBody({ ...this.body, regions: this.regions, fur: new Float32Array(count * 4), furLength: new Float32Array(count) }, regionCount, coat);
+    } else {
+      const trunk = buildBody({ parts: this.anatomy.parts, boneCount, regionCount, cell: BODY_CELL, smoothing: 2, coat });
+      // The hands are grown by themselves, three times as finely, and come out of the ends of the sleeves.
+      const grown = buildBody({
+        parts: this.anatomy.handParts,
+        boneCount,
+        regionCount,
+        cell: hands.cell ?? HAND_CELL,
+        smoothing: hands.smoothing ?? HAND_SMOOTHING,
+        settle: hands.settle ?? HAND_SETTLE,
+        coat,
+      });
+      this.body = mergeBodies(trunk, [grown]);
+      this.regions = new Float32Array(trunk.regions.length + grown.regions.length);
+      this.regions.set(trunk.regions);
+      this.regions.set(grown.regions, trunk.regions.length);
+      this.handVertices = grown.vertexCount;
+      this.handSeconds = (grown.timings.surface ?? 0) + (grown.timings.skin ?? 0);
+    }
 
     // The body is built for eight influences a vertex; four is plenty here, as long as they add up to one.
     const count = this.body.vertexCount;
@@ -164,6 +185,7 @@ export class HumanModel {
       const brow = attach(new THREE.Mesh(new THREE.CapsuleGeometry(0.0036, 0.022, 4, 8), hairMaterial), ex * 1.02, ey + 0.031, ez - 0.001);
       brow.rotation.z = Math.PI / 2;
       brows[s] = brow;
+      if (colours.glasses === false) continue;
       // Round glasses.
       const rim = attach(new THREE.Mesh(new THREE.TorusGeometry(0.0235, 0.0021, 8, 28), frames), ex, ey - 0.002, ez + 0.012);
       rim.rotation.y = sign * 0.22;
@@ -171,8 +193,10 @@ export class HumanModel {
       arm.rotation.x = Math.PI / 2;
       arm.rotation.z = sign * 0.42;
     }
-    const bridge = attach(new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.024, 6), frames), 0, marks.eye.L[1] + 0.004, marks.eye.L[2] + 0.017);
-    bridge.rotation.z = Math.PI / 2;
+    if (colours.glasses !== false) {
+      const bridge = attach(new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.024, 6), frames), 0, marks.eye.L[1] + 0.004, marks.eye.L[2] + 0.017);
+      bridge.rotation.z = Math.PI / 2;
+    }
     this.brows = brows;
     this.lids = lids;
     // The mouth: a line that turns up at the corners or down at them, and behind it the dark of it open.

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { damp } from "../core/math";
-import type { Bird } from "./bird";
+import type { BirdLike } from "../cast/flock";
 
 /**
  * The bird as it is seen: a small brown garden bird with a pale front and a
@@ -12,6 +12,20 @@ import type { Bird } from "./bird";
 
 /** Bigger than life. A real one is about fourteen centimetres from beak to tail. */
 const SCALE = 1.25;
+
+/** What sort of bird: its colours, and how big it is beside the garden bird. */
+export interface Plumage {
+  readonly back: number;
+  readonly wing: number;
+  readonly front: number;
+  readonly bib: number;
+  readonly beak: number;
+  readonly size: number;
+}
+
+export const GARDEN_BIRD: Plumage = { back: 0x7a5a3c, wing: 0x4f3a28, front: 0xe9dfcc, bib: 0xd9643a, beak: 0x3a2d22, size: 1 };
+export const PIGEON: Plumage = { back: 0x8b939c, wing: 0x5c636b, front: 0xa9afb6, bib: 0x6f8a7c, beak: 0xd9b48a, size: 1.75 };
+export const GULL: Plumage = { back: 0xf3f1ea, wing: 0x8f989f, front: 0xffffff, bib: 0xf3f1ea, beak: 0xe3b23a, size: 2.6 };
 
 export class BirdView {
   readonly group = new THREE.Group();
@@ -25,13 +39,13 @@ export class BirdView {
   private pitch = 0;
   private spread = 0;
 
-  constructor() {
-    const brown = new THREE.MeshStandardMaterial({ color: 0x7a5a3c, roughness: 0.9, flatShading: true });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x4f3a28, roughness: 0.9, flatShading: true });
-    const pale = new THREE.MeshStandardMaterial({ color: 0xe9dfcc, roughness: 0.95, flatShading: true });
-    const bib = new THREE.MeshStandardMaterial({ color: 0xd9643a, roughness: 0.9, flatShading: true });
+  constructor(private readonly plumage: Plumage = GARDEN_BIRD) {
+    const brown = new THREE.MeshStandardMaterial({ color: plumage.back, roughness: 0.9, flatShading: true });
+    const dark = new THREE.MeshStandardMaterial({ color: plumage.wing, roughness: 0.9, flatShading: true });
+    const pale = new THREE.MeshStandardMaterial({ color: plumage.front, roughness: 0.95, flatShading: true });
+    const bib = new THREE.MeshStandardMaterial({ color: plumage.bib, roughness: 0.9, flatShading: true });
     const black = new THREE.MeshStandardMaterial({ color: 0x15130f, roughness: 0.4 });
-    const horn = new THREE.MeshStandardMaterial({ color: 0x3a2d22, roughness: 0.6 });
+    const horn = new THREE.MeshStandardMaterial({ color: plumage.beak, roughness: 0.6 });
     const ball = new THREE.IcosahedronGeometry(1, 1);
     const part = (parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number): THREE.Mesh => {
       const mesh = new THREE.Mesh(ball, material);
@@ -85,7 +99,7 @@ export class BirdView {
   }
 
   /** Brings the picture up to date. */
-  update(bird: Bird, dt: number): void {
+  update(bird: BirdLike, dt: number): void {
     this.time += dt;
     const flying = bird.state === "flying";
     const caught = bird.state === "caught";
@@ -96,7 +110,7 @@ export class BirdView {
 
     this.group.position.copy(bird.position);
     this.group.rotation.set(0, bird.heading, 0);
-    this.group.scale.setScalar(SCALE * this.size);
+    this.group.scale.setScalar(SCALE * this.plumage.size * this.size);
 
     // Nose down to the grass, level on the wing, and flat on its side under a paw.
     const speed = Math.hypot(bird.velocity.x, bird.velocity.z);
@@ -109,7 +123,7 @@ export class BirdView {
     this.legs.visible = !flying && !caught;
 
     this.spread = damp(this.spread, flying ? 1 : caught ? 0.5 : 0, 20, dt);
-    const beat = flying ? Math.sin(this.time * 46) * 0.95 : caught ? Math.sin(this.time * 60) * 0.25 : 0;
+    const beat = flying ? Math.sin((this.time * 46) / Math.sqrt(this.plumage.size)) * 0.95 : caught ? Math.sin(this.time * 60) * 0.25 : 0;
     for (const wing of this.folded) wing.visible = this.spread < 0.5;
     this.wings.forEach((hinge, index) => {
       const sign = index === 0 ? 1 : -1;
