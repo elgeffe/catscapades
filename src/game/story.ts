@@ -23,24 +23,24 @@ export interface StoryCard {
 export const STORY: Readonly<Record<LevelId, StoryCard>> = {
   tutorial: {
     chapter: "Before breakfast",
-    title: "Limbering up",
+    title: "The cat gym",
     intro: [
-      "You are eleven, which is a respectable age, and you have spent most of it asleep on the same four cushions. It came to you in the night that there are a number of things you have never got round to.",
-      "Nobody else is up yet. Before the list, find out what still works.",
+      "You are thirteen, which is a respectable age, and you have spent most of it asleep on the same four cushions. It came to you in the night that there are a number of things you have never got round to.",
+      "Your person once spent a whole weekend turning the spare room into a gym for you. You have only ever slept in the box it came in. Nobody else is up yet. Before the list, find out what still works.",
     ],
     start: "Get up",
     outro: {
       title: "Everything still works",
       text: [
-        "A little stiff coming down off the tree, perhaps, but it is all there.",
+        "A little stiff coming down off the top shelf, perhaps, but it is all there, and some of it goes further than you remembered.",
         "Down the hall an alarm clock is about to go off. Time to start on the list.",
       ],
     },
-    loading: ["Drawing the curtains", "Furnishing the flat", "Letting everybody else sleep"],
+    loading: ["Drawing the curtains", "Putting out the mats", "Letting everybody else sleep"],
   },
   flat: {
     chapter: "Chapter 1 · Close to home",
-    title: "The flat",
+    title: "The house",
     intro: [
       "The list starts with what has been within reach all along: the top of the fridge, the alarm clock, the fish.",
       "Your person works from home these days and would like a quiet one. They are not on the list. They are, however, in the way.",
@@ -53,13 +53,13 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
         "They have also decided that tomorrow they will work in the garden, where it is peaceful.",
       ],
     },
-    loading: ["Waking the human", "Furnishing the flat", "Opening the curtains"],
+    loading: ["Waking the human", "Furnishing the house", "Opening the curtains"],
   },
   garden: {
     chapter: "Chapter 1 · Close to home",
     title: "The garden",
     intro: [
-      "Your person has carried the laptop outside for some peace and quiet, and left the back door open behind them. You have looked at this garden through glass for eleven years.",
+      "Your person has carried the laptop outside for some peace and quiet, and left the back door open behind them. You have looked at this garden through glass for thirteen years.",
       "There is a shed roof, an apple tree, a row of pots on a wall and a small bearded man in the flower bed who has had it coming. There is also a gate down the side of the house, and you have never been through it.",
     ],
     start: "Go outside",

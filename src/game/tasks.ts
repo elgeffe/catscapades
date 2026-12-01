@@ -13,12 +13,12 @@ import { LISTS } from "./lists";
 
 export type TaskId =
   // Finding its feet.
-  | "out" | "run" | "up" | "table" | "tree" | "claws" | "pounce" | "carry" | "bed" | "meow" | "lie"
+  | "out" | "run" | "steps" | "hop" | "leap" | "shelf" | "beam" | "claws" | "swat" | "pounce" | "carry" | "bed" | "meow" | "lie"
   // The flat.
   | "fridge" | "mug" | "five" | "sofa" | "sock" | "fed" | "laptop" | "bin" | "vase" | "alarm" | "fish" | "trip" | "mouse" | "fly" | "dot" | "fuss" | "nip" | "escape" | "dare"
   | "nap"
   // The garden.
-  | "shed" | "pots" | "gnome" | "sausage" | "basket" | "can" | "scold" | "gate"
+  | "shed" | "tree" | "pots" | "bird" | "gnome" | "sausage" | "basket" | "can" | "scold" | "gate"
   // The street.
   | "bins" | "car" | "shelves" | "slide" | "ball" | "slipper" | "bench" | "wall" | "sandwich" | "van";
 

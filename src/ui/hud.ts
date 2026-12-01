@@ -1,5 +1,5 @@
 import type { Quality } from "../game/graphics";
-import type { Settings } from "../game/settings";
+import { NAME_LENGTH, tidyName, type Settings } from "../game/settings";
 import { nextLevel, STORY } from "../game/story";
 import type { Task } from "../game/tasks";
 import type { HumanMood } from "../human/human";
@@ -101,7 +101,9 @@ export class Hud {
 
   private readonly root: HTMLElement;
   private readonly note: HTMLElement;
+  private readonly noteName: HTMLElement;
   private readonly noteCount: HTMLElement;
+  private readonly endName: HTMLElement = el("small", "whose");
   private readonly noteList: HTMLElement;
   private readonly noteFoot: HTMLElement;
   private readonly tab: HTMLElement;
@@ -130,9 +132,10 @@ export class Hud {
 
     // ---- the note ----
     this.note = el("div", "note");
-    const heading = el("div", "note-title", "To do");
+    const heading = el("div", "note-title");
+    this.noteName = el("span");
     this.noteCount = el("small");
-    heading.append(this.noteCount);
+    heading.append(this.noteName, this.noteCount);
     this.noteList = el("ul", "note-list");
     this.noteFoot = el("div", "note-foot");
     this.note.append(heading, this.noteList, this.noteFoot);
@@ -210,8 +213,37 @@ export class Hud {
     return row;
   }
 
+  /** Something to type a few words into. `write` is told what is there at each key, and `settled` once it has been left. */
+  private field(label: string, hint: string, length: number, read: () => string, write: (value: string, settled: boolean) => void): HTMLElement {
+    const row = el("label", "row");
+    const input = el("input");
+    input.type = "text";
+    input.maxLength = length;
+    input.placeholder = hint;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.value = read();
+    input.addEventListener("input", () => write(input.value, false));
+    input.addEventListener("change", () => {
+      write(input.value, true);
+      input.value = read();
+    });
+    // Enter is the end of a name, and not the start of the day.
+    input.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") input.blur();
+    });
+    input.addEventListener("keyup", (event) => event.stopPropagation());
+    row.append(el("span", "", label), input);
+    this.controls.push(() => {
+      if (document.activeElement !== input) input.value = read();
+    });
+    return row;
+  }
+
   private changed(changed: keyof Settings, settled = true): void {
     for (const show of this.controls) show();
+    if (changed === "name") this.refreshNote();
     this.onSettings?.(this.settings, changed, settled);
   }
 
@@ -220,6 +252,10 @@ export class Hud {
     const settings = this.settings;
     const coatIndex = (): number => Math.max(0, this.coats.findIndex((coat) => coat.id === settings.coat));
     return [
+      this.field("Name", "Not yet", NAME_LENGTH, () => settings.name, (value, settled) => {
+        settings.name = tidyName(value);
+        this.changed("name", settled);
+      }),
       this.stepper(
         "Coat",
         () => this.coats[coatIndex()]?.label ?? settings.coat,
@@ -230,7 +266,7 @@ export class Hud {
           this.changed("coat");
         },
       ),
-      this.slider("Chonk", 0, 1, () => settings.chonk, (value, settled) => {
+      this.slider("Chonkiness", 0, 1, () => settings.chonk, (value, settled) => {
         settings.chonk = value;
         this.changed("chonk", settled);
       }),
@@ -240,7 +276,7 @@ export class Hud {
   private pictureRow(): HTMLElement {
     const settings = this.settings;
     return this.stepper(
-      "Picture",
+      "Quality",
       () => QUALITY_LABEL[settings.quality],
       (direction) => {
         settings.quality = QUALITIES[(QUALITIES.indexOf(settings.quality) + direction + QUALITIES.length) % QUALITIES.length] as Quality;
@@ -321,7 +357,7 @@ export class Hud {
     const screen = el("div", "screen centre end");
     const panel = el("div", "panel");
     const card = STORY[this.chapter.level];
-    panel.append(el("h2", "", card.outro.title), ...card.outro.text.map((line) => el("p", "", line)), this.endStats);
+    panel.append(this.endName, el("h2", "", card.outro.title), ...card.outro.text.map((line) => el("p", "", line)), this.endStats);
     const buttons = el("div", "buttons");
     const next = nextLevel(this.chapter.level);
     if (next) buttons.append(button(`Next: ${STORY[next].title}`, "primary", () => this.onLevel?.(next)));
@@ -365,7 +401,13 @@ export class Hud {
     this.noteCount.textContent = `${done} of ${total}`;
     const glyph = this.gamepad ? GLYPHS.list.pad : GLYPHS.list.key;
     this.noteFoot.textContent = `${glyph} folds this away`;
-    this.tab.replaceChildren(`To do · ${done}/${total}`, this.kbd(glyph));
+    // A cat with a name has its name on its list.
+    const name = this.settings.name;
+    const title = name ? `${name}'s list` : "To do";
+    this.noteName.textContent = title;
+    this.endName.textContent = name ? `${name}'s day` : "";
+    this.endName.hidden = !name;
+    this.tab.replaceChildren(`${title} · ${done}/${total}`, this.kbd(glyph));
     const show = this.playing;
     this.note.dataset.open = String(show && this.listOpen);
     this.tab.dataset.open = String(show && !this.listOpen);

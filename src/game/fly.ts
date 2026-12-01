@@ -61,6 +61,8 @@ const want = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class Fly {
+  /** What sort of thing it is. A bird is a fly as far as the cat's eyes and paws go, and nothing like one otherwise: see `bird.ts`. */
+  readonly kind: "fly" | "bird" = "fly";
   readonly position = new THREE.Vector3();
   readonly velocity = new THREE.Vector3();
   /** Which way is out from what it is sitting on: up on a table, sideways on a wall. */
@@ -73,14 +75,14 @@ export class Fly {
   /** How many have been caught. */
   caught = 0;
 
-  private readonly random: Random;
+  protected readonly random: Random;
   private readonly goal = new THREE.Vector3();
   private readonly perch = new THREE.Vector3();
   private readonly perchNormal = new THREE.Vector3(0, 1, 0);
   /** True while it is coming down to `perch`. */
   private landing = false;
   /** Seconds left of sitting, of flying before it looks for somewhere to sit, or of being away. */
-  private stay = 0;
+  protected stay = 0;
   private retarget = 0;
   private weave = 0;
   private fidget = 0;
@@ -89,7 +91,7 @@ export class Fly {
    * `haunt` is the corner of the flat it keeps to when there is no cat to
    * bother, and where the next one turns up when this one has been eaten.
    */
-  constructor(private readonly physics: Physics, private readonly haunt: THREE.Vector3, seed = 0xf1a) {
+  constructor(protected readonly physics: Physics, protected readonly haunt: THREE.Vector3, seed = 0xf1a) {
     this.random = new Random(seed);
     this.arrive();
   }

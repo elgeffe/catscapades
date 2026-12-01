@@ -129,7 +129,14 @@ async function boot(): Promise<void> {
       human: () => (simulation.human ? humanPoint.copy(simulation.human.position).setY(1.5) : null),
     }),
   );
-  simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
+  // A cat that has a name is called by it when something has gone wrong, though not every time.
+  let outbursts = 0;
+  simulation.listen({
+    says: (text, mood) => {
+      const named = settings.name !== "" && (mood === "cross" || mood === "alarmed") && (outbursts++) % 2 === 0;
+      hud.speak(named ? `${settings.name}! ${text}` : text, mood);
+    },
+  });
 
   let ending = -1;
   let ended = false;
@@ -210,6 +217,8 @@ async function boot(): Promise<void> {
     if (document.hidden) pause();
   });
   window.addEventListener("keydown", (event) => {
+    // Not while a name is being typed: a cat may have a space in its name.
+    if (event.target instanceof HTMLInputElement) return;
     if (mode === "title" && (event.code === "Enter" || event.code === "Space")) play();
   });
 
@@ -281,7 +290,8 @@ async function boot(): Promise<void> {
       const content = controller.leisure.act !== "none" ? 0 : Math.max(settled, controller.bliss);
       audio.setPurr(controller.spooked > 0 ? 0 : content, simulation.cat.rig.pose.breath);
       const fly = simulation.fly;
-      audio.setBuzz(fly && fly.state === "flying" ? fly.position : null, fly ? fly.velocity.length() : 0);
+      // Only a fly buzzes.
+      audio.setBuzz(fly && fly.kind === "fly" && fly.state === "flying" ? fly.position : null, fly ? fly.velocity.length() : 0);
     } else {
       // Nothing is moving while a card is up, and a fly that hangs in one place is not a fly.
       audio.setBuzz(null);

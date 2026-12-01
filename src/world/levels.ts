@@ -1,5 +1,6 @@
 import type { Physics } from "../physics/physics";
 import { buildGarden } from "./garden";
+import { buildGym } from "./gym";
 import { buildLevel, type Level } from "./level";
 import { buildStreet } from "./street";
 
@@ -21,13 +22,14 @@ export interface Place {
   build(physics: Physics, visual?: boolean): Level;
   /** Whether the person is about. */
   readonly human: boolean;
-  readonly fly: boolean;
+  /** What there is to hunt, if anything. */
+  readonly fly: "fly" | "bird" | false;
 }
 
 export const PLACES: Readonly<Record<LevelId, Place>> = {
-  // The flat first thing in the morning, before anybody else is up: the same rooms, and nobody to mind.
-  tutorial: { build: buildLevel, human: false, fly: false },
-  flat: { build: buildLevel, human: true, fly: true },
-  garden: { build: buildGarden, human: true, fly: true },
+  // The spare room first thing in the morning, before anybody else is up.
+  tutorial: { build: buildGym, human: false, fly: false },
+  flat: { build: buildLevel, human: true, fly: "fly" },
+  garden: { build: buildGarden, human: true, fly: "bird" },
   street: { build: buildStreet, human: false, fly: false },
 };

@@ -11,6 +11,8 @@ import { propName } from "../world/names";
 import type { Prop } from "../world/props";
 import { FollowCamera } from "./camera";
 import { DotView } from "./dot-view";
+import { Bird } from "./bird";
+import { BirdView } from "./bird-view";
 import { FlyView } from "./fly-view";
 import { Graphics, type Quality } from "./graphics";
 import type { InputState } from "./input";
@@ -81,6 +83,7 @@ export class Game {
 
   private readonly kibble: THREE.Mesh;
   private readonly flyView: FlyView | null;
+  private readonly birdView: BirdView | null;
   /** True once the cat has got its mouth to the fly it caught. */
   private flyEaten = false;
   private readonly dotView = new DotView();
@@ -139,8 +142,10 @@ export class Game {
     this.kibble.visible = false;
     scene.add(this.kibble);
 
-    this.flyView = simulation.fly ? new FlyView() : null;
+    this.flyView = simulation.fly?.kind === "fly" ? new FlyView() : null;
     if (this.flyView) scene.add(this.flyView.group, this.flyView.haze);
+    this.birdView = simulation.fly instanceof Bird ? new BirdView() : null;
+    if (this.birdView) scene.add(this.birdView.group);
     scene.add(this.dotView.group);
 
     this.aimMarker = createAimMarker();
@@ -276,6 +281,7 @@ export class Game {
       else if (controller.eating > 0 && controller.eating < 0.6) this.flyEaten = true;
       this.flyView.update(fly, this.flyEaten, dt, this.graphics.camera.quaternion);
     }
+    if (fly instanceof Bird) this.birdView?.update(fly, dt);
     this.dotView.update(simulation.dot, dt);
 
     const kibble = simulation.kibble;
@@ -335,7 +341,7 @@ export class Game {
     else if (simulation.focus) out.push({ action: "swipe", text: `Swat the ${propName(simulation.focus.kind)}` });
     if (simulation.pushable) out.push({ action: "swipe", text: "Hold to push it slowly" });
     const quarry = simulation.pounceTarget();
-    if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? "fly" : quarry === "dot" ? "red dot" : propName(quarry.kind)}` });
+    if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? simulation.fly?.kind ?? "fly" : quarry === "dot" ? "red dot" : propName(quarry.kind)}` });
     else if (simulation.lapAhead) out.push({ action: "jump", text: "Jump up on their lap" });
     // Where the list is there to teach, what to press for the next thing on it, unless that button has just been spoken for.
     const hints = this.tasks.current?.hints.filter((hint) => !out.some((prompt) => prompt.action === hint.action));

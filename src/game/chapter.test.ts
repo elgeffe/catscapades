@@ -6,8 +6,8 @@ import { Simulation } from "./simulation";
 import { Tasks, type TaskId } from "./tasks";
 
 /**
- * The first chapter, played through by a scripted cat: finding its feet in
- * the flat before anybody is up, the garden, and the street. (The flat
+ * The first chapter, played through by a scripted cat: the gym before
+ * anybody is up, the garden, and the street. (The flat
  * itself, with its twenty things to do, is played in `tasks.test.ts`.)
  */
 
@@ -49,7 +49,7 @@ function facing(prop: { position: THREE.Vector3 }, heading: number, off: number,
   return [prop.position.x - Math.sin(yaw) * off, y, prop.position.z - Math.cos(yaw) * off, heading];
 }
 
-describe("finding its feet", () => {
+describe("the cat gym", () => {
   it("shows one thing to do at a time, and the next when that is done", async () => {
     const { tasks } = await day("tutorial");
     expect(tasks.tally).toEqual({ done: 0, total: 1 });
@@ -57,7 +57,7 @@ describe("finding its feet", () => {
     expect(tasks.current?.hints.length).toBeGreaterThan(0);
   });
 
-  it("is in the flat, with nobody else up and nothing buzzing about", async () => {
+  it("has nobody else in it and nothing buzzing about", async () => {
     const sim = await Simulation.create({ level: "tutorial" });
     expect(sim.human).toBeNull();
     expect(sim.fly).toBeNull();
@@ -70,28 +70,65 @@ describe("finding its feet", () => {
     expect(today.tasks.current?.id).toBe("out");
   });
 
-  it("can be got through from getting out of bed to lying down again", async () => {
+  it("asks for a held jump to cross the long gap: a tap will not do it", async () => {
+    const today = await day("tutorial");
+    const { sim } = today;
+    const at = new THREE.Vector3();
+    // On the red block, looking along the wall at the blue one.
+    play(today, [4.2, 0.9, -3.4, -90], "idle:0.3,w+jump:0.12,idle:1.6");
+    sim.cat.locomotion.centre(at);
+    // Wherever a tap took it, it was not across.
+    expect(at.x).toBeGreaterThan(2.2);
+    play(today, [4.2, 0.9, -3.4, -90], "idle:0.3,w+jump:1.4,idle:1.6");
+    sim.cat.locomotion.centre(at);
+    expect(at.x).toBeLessThan(2.0);
+    expect(at.x).toBeGreaterThan(0.9);
+    expect(at.y).toBeCloseTo(0.8, 1);
+  });
+
+  it("can be got round, from getting out of bed to lying down again", async () => {
     const today = await day("tutorial");
     const { sim, tasks, ticked } = today;
     let finished = false;
     tasks.onFinished = () => (finished = true);
 
-    play(today, null, "idle:0.3,n:1.6,idle:0.3");
+    play(today, null, "idle:0.3,e:1.8,idle:0.3");
     expect(ticked).toEqual(["out"]);
     // A trot is not a run.
-    play(today, [0.5, 0, -1.8, 0], "idle:0.3,n:0.8,idle:0.5");
+    play(today, null, "e:0.8,idle:0.5");
     expect(ticked).not.toContain("run");
-    play(today, [0.5, 0, -1.8, 0], "idle:0.3,n+run:1.3,idle:0.6");
+    play(today, [-3, 0, 3, 90], "idle:0.3,e+run:1.3,idle:0.6");
     expect(ticked).toContain("run");
-    play(today, [-2.7, 0, -1.0, -90], "idle:0.3,w+jump:0.5,idle:1.8");
-    expect(ticked).toContain("up");
-    play(today, [-2.05, 0.41, -1.6, 180], "idle:0.3,swipe:0.6,swipe:0.6,swipe:0.6,idle:2");
-    expect(ticked).toContain("table");
-    play(today, [0.85, 0, -2.3, 180], "idle:0.3,s+jump:0.6,idle:1.5,s+jump:0.6,idle:1.5");
-    expect(ticked).toContain("tree");
-    play(today, [0.64, 0.06, -2.9, 180], "idle:0.4,scratch:2.5,idle:0.4");
+    // Up the three steps, a tap for each.
+    play(today, [4.2, 0, 3.5, 180], "idle:0.3,s+jump:0.3,idle:1.2,s+jump:0.3,idle:1.2,s+jump:0.3,idle:1.2");
+    expect(ticked).toContain("steps");
+    // From platform to platform, and onto the red block in the corner.
+    play(today, null, "s+jump:0.7,idle:1.4,s+jump:0.7,idle:1.4");
+    expect(ticked).not.toContain("hop");
+    play(today, null, "s+jump:0.7,idle:1.4");
+    expect(ticked).toContain("hop");
+    // The long one.
+    play(today, null, "w+jump:1.4,idle:1.6");
+    expect(ticked).toContain("leap");
+    // Up the wall, a shelf at a time.
+    play(today, null, "w+jump:0.8,idle:1.5");
+    expect(ticked).not.toContain("shelf");
+    play(today, null, "w+jump:0.8,idle:1.5");
+    expect(ticked).toContain("shelf");
+    // Down, and along the beam.
+    play(today, null, "n+jump:0.5,idle:1.5");
+    expect(sim.cat.locomotion.centre(new THREE.Vector3()).y).toBeLessThan(0.1);
+    play(today, [0.9, 0, 0.6, -90], "idle:0.3,w+jump:0.4,idle:1.2,w:0.8");
+    expect(ticked).not.toContain("beam");
+    play(today, null, "w:3.2,idle:0.3");
+    expect(ticked).toContain("beam");
+    play(today, [1.9, 0, 1.75, 180], "idle:0.4,scratch:2.5,idle:0.4");
     expect(ticked).toContain("claws");
-    play(today, [-0.3, 0, -2.2, 0], "idle:0.3,jump:0.9,idle:2");
+    // Up on the end of the bench, and a paw for each tin.
+    play(today, [-4.25, 0, 0.7, 180], "idle:0.3,s+jump:0.4,idle:1.3");
+    for (let tin = 0; tin < 3 && !ticked.includes("swat"); tin += 1) play(today, null, "s:0.45,idle:0.3,swipe:0.6,swipe:0.6,swipe:0.6,idle:1");
+    expect(ticked).toContain("swat");
+    play(today, [-2.4, 0, -2.9, 0], "idle:0.3,jump:0.9,idle:2");
     expect(ticked).toContain("pounce");
     // The pounce that did that also sent the mouse flying, and that was not the picking up of it.
     expect(ticked).not.toContain("carry");
@@ -99,7 +136,7 @@ describe("finding its feet", () => {
     play(today, facing(mouse, 90, 0.32, 0), "idle:0.3,grab:0.8");
     expect(sim.carried?.kind).toBe("toyMouse");
     expect(ticked).toContain("carry");
-    play(today, [-0.55, 0.05, -2.95, 0], "idle:0.4,grab:0.6,idle:1.2");
+    play(today, [-4.1, 0.05, 2.75, 0], "idle:0.4,grab:0.6,idle:1.2");
     expect(ticked).toContain("bed");
     play(today, null, "meow:0.6");
     expect(ticked).toContain("meow");
@@ -107,12 +144,12 @@ describe("finding its feet", () => {
     play(today, null, "sit:1.5,sit:3");
     expect(ticked).toContain("lie");
     expect(finished).toBe(true);
-    expect(tasks.tally).toEqual({ done: 11, total: 11 });
+    expect(tasks.tally).toEqual({ done: 14, total: 14 });
   });
 });
 
 describe("the garden", () => {
-  it("has somebody in it, working at the garden table, and a fly", async () => {
+  it("has somebody in it, working at the garden table, and a bird", async () => {
     const sim = await Simulation.create({ level: "garden" });
     expect(sim.human).not.toBeNull();
     expect(sim.fly).not.toBeNull();
@@ -123,6 +160,60 @@ describe("the garden", () => {
     const { sim } = await day("garden");
     expect(sim.sunlit(new THREE.Vector3(0, 0.2, 0))).toBe(true);
     expect(sim.sunlit(new THREE.Vector3(-3.9, 0.2, -3.2))).toBe(false);
+  });
+
+  it("has a bird that sees a cat coming at a walk, and not one that creeps", async () => {
+    const today = await day("garden");
+    const bird = today.sim.fly!;
+    expect(bird.kind).toBe("bird");
+    const spot = new THREE.Vector3(1, 0.004, -2);
+    bird.perchAt(spot, 60);
+    play(today, [1, 0, 2, 180], "idle:0.3,s:2.5");
+    // Long gone, and up out of reach.
+    expect(bird.state).toBe("perched");
+    expect(bird.position.y).toBeGreaterThan(1.5);
+    expect(today.sim.pounceTarget()).toBeNull();
+
+    bird.perchAt(spot, 60);
+    play(today, [1, 0, 2, 180], "idle:0.3,s+sneak:6.2,idle:0.3");
+    expect(bird.position.distanceTo(spot)).toBeLessThan(0.01);
+    expect(today.sim.pounceTarget()).toBe("fly");
+  });
+
+  it("lets go of a bird it has caught, which is not seen again for a while", async () => {
+    const today = await day("garden");
+    const bird = today.sim.fly!;
+    let caught = 0;
+    today.sim.listen({ catch: () => (caught += 1) });
+    bird.perchAt(new THREE.Vector3(1, 0.004, -2), 60);
+    let eaten = false;
+    play(today, [1, 0, -0.9, 180], "idle:0.5,jump:0.9,idle:1.2");
+    expect(caught).toBe(1);
+    for (let tenth = 0; tenth < 50; tenth += 1) {
+      play(today, null, "idle:0.1");
+      eaten ||= today.sim.controller.eating > 0;
+    }
+    // Nothing is eaten.
+    expect(eaten).toBe(false);
+    expect(bird.state).toBe("away");
+    expect(bird.about).toBe(false);
+  });
+
+  it("has a bird that comes down to the lawn of its own accord, and goes up again", async () => {
+    const today = await day("garden");
+    const bird = today.sim.fly!;
+    let down = false;
+    let up = false;
+    // The cat out of the way, round the side of the house.
+    today.sim.teleport(new THREE.Vector3(-6, 0, 4.6), 0);
+    for (let second = 0; second < 60 && !(down && up); second += 1) {
+      play(today, null, "idle:1");
+      if (bird.state !== "perched") continue;
+      if (bird.position.y < 0.1) down = true;
+      else if (down) up = true;
+    }
+    expect(down).toBe(true);
+    expect(up).toBe(true);
   });
 
   it("can be got through, and ends at the side gate", async () => {
@@ -153,9 +244,10 @@ describe("the garden", () => {
     const gnome = sim.props.byTag("gnome")[0]!;
     play(today, facing(gnome, 90, 0.36, 0), "idle:0.3,swipe:0.6,swipe:0.6,swipe:0.6,swipe:0.6,idle:2");
     expect(ticked).toContain("gnome");
-    sim.fly?.perchAt(new THREE.Vector3(0, 0.004, 1.0), 30);
-    play(today, [0, 0, 0, 0], "idle:0.3,jump:0.9,idle:2.5");
-    expect(ticked).toContain("fly");
+    // Crept up on from the far side of the lawn, and sprung at from a cat's length off.
+    sim.fly?.perchAt(new THREE.Vector3(1, 0.004, -2), 60);
+    play(today, [1, 0, 0.5, 180], "idle:0.3,s+sneak:3,idle:0.2,jump:0.9,idle:2.5");
+    expect(ticked).toContain("bird");
     const sock = sim.props.byTag("sock")[0]!;
     play(today, facing(sock, 90, 0.32, 0), "idle:0.3,grab:0.8");
     expect(sim.carried?.kind).toBe("sock");

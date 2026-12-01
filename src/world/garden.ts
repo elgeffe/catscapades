@@ -232,7 +232,15 @@ export function buildGarden(physics: Physics, visual = true): Level {
     bounds: zone(WEST - 1.6, 0, SOUTH, EAST, 5.6, NORTH),
     scratchPosts: [appleTree],
     bowl: bowlPlace.food,
-    flyHaunt: new THREE.Vector3(5.2, 1.2, -0.8),
+    // The middle of the lawn, where the bird comes down, and the places it goes up to when it has seen something.
+    flyHaunt: new THREE.Vector3(1.2, 0, -2.6),
+    perches: [
+      new THREE.Vector3(-1.5, 1.805, SOUTH),
+      new THREE.Vector3(2.5, 1.805, SOUTH),
+      new THREE.Vector3(5.5, 1.805, SOUTH),
+      new THREE.Vector3(EAST, 1.805, -2.4),
+      new THREE.Vector3(-5.3, roof + 0.005, -4.6),
+    ],
     rugs: [],
     rugThickness: 0.012,
   };

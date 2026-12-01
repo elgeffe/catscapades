@@ -47,11 +47,14 @@ const tutorial: ListSpec = {
   order: "steps",
   tasks: [
     { id: "out", text: "Get out of bed", hints: [{ action: "move", text: "Walk" }, { action: "look", text: "Look round" }] },
-    { id: "run", text: "Run, to see if you still can", hints: [{ action: "run", text: "Hold to run" }] },
-    { id: "up", text: "Get up on the sofa", hints: [{ action: "jump", text: "Walk up to it and jump" }] },
-    { id: "table", text: "Knock the mug off the coffee table", hints: [{ action: "jump", text: "Jump across" }, { action: "swipe", text: "Tap to swat. Hold to push" }] },
-    { id: "tree", text: "Climb to the top of your tree", hints: [{ action: "jump", text: "Hold to aim, let go to leap" }] },
-    { id: "claws", text: "Sharpen your claws on its post", goal: 4, hints: [{ action: "scratch", text: "Face the post and hold" }] },
+    { id: "run", text: "Run the length of the mat", hints: [{ action: "run", text: "Hold to run" }] },
+    { id: "steps", text: "Get to the top of the steps", hints: [{ action: "jump", text: "Walk up to a step and tap" }] },
+    { id: "hop", text: "Cross the platforms to the red block", hints: [{ action: "jump", text: "Hold to aim, let go to leap" }] },
+    { id: "leap", text: "Leap to the blue block in one go", hints: [{ action: "jump", text: "Hold longer to leap further" }] },
+    { id: "shelf", text: "Climb to the top shelf", hints: [{ action: "jump", text: "Face a shelf, hold, let go" }] },
+    { id: "beam", text: "Walk the beam from end to end", hints: [{ action: "jump", text: "Jump down, then up on one end" }] },
+    { id: "claws", text: "Sharpen your claws on the post", goal: 4, hints: [{ action: "scratch", text: "Face the post and hold" }] },
+    { id: "swat", text: "Clear the bench", goal: 3, hints: [{ action: "jump", text: "Get up on it" }, { action: "swipe", text: "Tap to swat. Hold to push" }] },
     { id: "pounce", text: "Pounce on the toy mouse", hints: [{ action: "jump", text: "Face it, hold, then let go" }] },
     { id: "carry", text: "Pick the mouse up", hints: [{ action: "grab", text: "Pick up" }] },
     { id: "bed", text: "Put it in your bed", hints: [{ action: "grab", text: "Put down" }] },
@@ -59,17 +62,23 @@ const tutorial: ListSpec = {
     { id: "lie", text: "Sit down. Then lie down.", hints: [{ action: "sit", text: "Sit, and again to lie down" }] },
   ],
   watch(simulation, ticker) {
-    const zones = simulation.level.zones;
+    const zones = simulation.level.zones as Record<"catBed" | "stepsTop" | "launch" | "landing" | "topShelf" | "beam" | "beamWest" | "beamEast", Zone>;
     const start = simulation.level.catStart.position;
+    const swatted = new Set<Prop>();
     let ran = 0;
     let lain = 0;
+    /** True from standing on the block the long leap starts from until its paws next touch anything else. */
+    let launched = false;
+    /** Which end of the beam it set out from, if it is on its way along it. */
+    let walking: "west" | "east" | null = null;
+    const knocked = (prop: Prop): void => {
+      if (prop.tag !== "skittle" || swatted.has(prop) || ticker.get("swat").hidden) return;
+      swatted.add(prop);
+      ticker.advance("swat");
+    };
     simulation.listen({
-      fall: (prop) => {
-        if (prop.tag === "coffeeMug") ticker.advance("table");
-      },
-      shatter: (prop) => {
-        if (prop.tag === "coffeeMug") ticker.advance("table");
-      },
+      fall: knocked,
+      shatter: knocked,
       scratch: () => ticker.advance("claws"),
       pounce: () => ticker.advance("pounce"),
       pickUp: () => ticker.advance("carry"),
@@ -83,10 +92,31 @@ const tutorial: ListSpec = {
       // A real run: long enough at a gallop to have got somewhere.
       ran = locomotion.gait === "gallop" && !ticker.get("run").hidden ? ran + dt : 0;
       if (ran > 0.8) ticker.advance("run");
-      if (at && inZone(zones.sofa as Zone, at)) ticker.advance("up");
-      if (at && inZone(zones.treeTop as Zone, at)) ticker.advance("tree");
+      if (at) {
+        if (inZone(zones.stepsTop, at)) ticker.advance("steps");
+        if (inZone(zones.launch, at)) {
+          ticker.advance("hop");
+          launched = true;
+        } else {
+          // Straight from the one to the other: by way of the floor is a walk, and not what was asked for.
+          if (launched && inZone(zones.landing, at)) ticker.advance("leap");
+          launched = false;
+        }
+        if (inZone(zones.topShelf, at)) ticker.advance("shelf");
+        // All the way along the top of it, and no getting down half-way.
+        if (!inZone(zones.beam, at)) walking = null;
+        else if (inZone(zones.beamWest, at)) {
+          if (walking === "east") ticker.advance("beam");
+          walking = "west";
+        } else if (inZone(zones.beamEast, at)) {
+          if (walking === "west") ticker.advance("beam");
+          walking = "east";
+        }
+      }
+      // Whatever was knocked off before it was asked for is still off: it does not have to be put back and knocked off again.
+      if (!ticker.get("swat").hidden) for (const prop of simulation.props.all) if (prop.tag === "skittle" && prop.fallen) knocked(prop);
       for (const prop of simulation.props.all) {
-        if (prop.spec.carry !== undefined && prop.disturbed && resting(prop, zones.catBed as Zone)) ticker.advance("bed");
+        if (prop.spec.carry !== undefined && prop.disturbed && resting(prop, zones.catBed)) ticker.advance("bed");
       }
       lain = at && controller.posture === "lie" ? lain + dt : 0;
       if (lain > SETTLED) ticker.advance("lie");
@@ -211,7 +241,7 @@ const garden: ListSpec = {
     { id: "laptop", text: "Sit on the laptop. It followed you out." },
     { id: "sausage", text: "Steal a sausage from the barbecue" },
     { id: "gnome", text: "Knock the gnome off his stump" },
-    { id: "fly", text: "Catch the fly" },
+    { id: "bird", text: "Stalk the bird on the lawn. Catch it." },
     { id: "sock", text: "Bury a sock in the flower bed" },
     { id: "can", text: "Tip over the watering can" },
     { id: "basket", text: "Sit in the clean washing" },
@@ -235,7 +265,7 @@ const garden: ListSpec = {
       scratch: (where) => {
         if (clawed(zones.appleTree, where)) ticker.advance("tree");
       },
-      catch: () => ticker.advance("fly"),
+      catch: () => ticker.advance("bird"),
       moment: (moment) => {
         if (moment === "scold") ticker.advance("scold");
       },

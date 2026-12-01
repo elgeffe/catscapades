@@ -39,8 +39,26 @@ in about a dozen headless pictures, from above and from behind the cat.
 sofa, a gamepad on the new cards, and whether the lists are any fun.
 
 What is known to be thin: the person in the garden says a few new things but
-otherwise has the flat's day; the street has nobody in it by design, and
-could do with a passer-by; the lesson is lit like the afternoon.
+otherwise has the house's day; the street has nobody in it by design, and
+could do with a passer-by.
+
+**Later the same day**, on what the owner said after reading the above:
+
+- The tutorial is a room of its own, the cat gym (`src/world/gym.ts`), laid
+  out as a round of fourteen steps. The house is no longer used for it.
+- A held jump reaches further (`POWER_REACH` in `src/cat/jump.ts`): about a
+  metre further across, 1.3 m further out and down. A tap is unchanged, and
+  so is anything the cat does of its own accord. The whole suite passes with
+  it, but where in the house it now lets a cat get to has not been looked at.
+- The garden has a bird and not a fly (`src/game/bird.ts`, a subclass of
+  `Fly`, so that everything the cat's eyes and paws do about a fly they do
+  about it). Its numbers (`TOO_CLOSE`, `CREEP`, `SEEN_FROM`) were set by
+  reasoning and by a scripted cat, and want playing with.
+- The cat can be given a name (`Settings.name`), the settings read
+  "Chonkiness" and "Quality", the cat is thirteen, and what the player reads
+  calls the flat "the house". In the code it is still `flat` and `level.ts`.
+- `docs/STORY.md` has a finale: one chain of chaos through the whole house,
+  set off with a single paw. Written down only.
 
 ## Where it stood before that
 
