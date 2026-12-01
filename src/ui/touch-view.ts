@@ -88,4 +88,8 @@ const CSS = `
 .touch-chip { pointer-events: auto; touch-action: none; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 22px;
   background: rgba(34, 25, 20, 0.6); color: #fdf6e7; font: 600 14px/1 "Avenir Next", "Segoe UI", system-ui, sans-serif; backdrop-filter: blur(6px); }
 .touch-chip:active { background: rgba(217, 87, 63, 0.85); }
+/* A phone held upright has no room for a row beside the to-do note: the chips go down the right edge instead. */
+@media (max-width: 600px) {
+  .touch-corner { flex-direction: column; align-items: flex-end; }
+}
 `;
