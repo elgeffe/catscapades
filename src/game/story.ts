@@ -85,10 +85,27 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
       text: [
         "They were very good blankets. You did not hear the doors shut, or the engine, or anything else for some hours.",
         "When you wake the van has stopped, and nothing outside it smells of home.",
-        "Chapter 2, The big city, is not built yet.",
       ],
     },
     loading: ["Putting the bins out", "Sweeping the pavement", "Parking the van"],
+  },
+  market: {
+    chapter: "Chapter 2 · The big city",
+    title: "The market",
+    intro: [
+      "The doors are open. Outside there are cobbles, and stalls going up, and more people than you have met in thirteen years, none of whom is yours.",
+      "It smells of fish and oranges and several hundred pigeons. Home is not in any direction you can smell. First things first: find out where this is. Then breakfast.",
+    ],
+    start: "Get out of the van",
+    outro: {
+      title: "To be continued",
+      text: [
+        "From the top of the fire escape there are roofs, and more roofs, and chimneys, all the way to a line of hills that you have seen before, very small, from the bedroom window.",
+        "That way, then. Over the top of everything.",
+        "The rooftops are not built yet.",
+      ],
+    },
+    loading: ["Putting up the stalls", "Counting the oranges", "Annoying the pigeons"],
   },
 };
 

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Physics } from "../physics/physics";
 import { Builder } from "./builder";
+import type { Mover } from "./mover";
 import * as furniture from "./furniture";
 import { COLOURS } from "./furniture";
 import { buildCeiling, buildFloor, buildOutside, buildWall, door, window as windowOpening, WALL_HEIGHT } from "./house";
@@ -51,6 +52,16 @@ export interface Station {
   readonly entry?: THREE.Vector3;
   /** What their hands are busy with here. */
   readonly focus?: THREE.Vector3;
+}
+
+/** Somewhere a stranger stands or sits. */
+export interface Post {
+  readonly position: THREE.Vector3;
+  readonly yaw: number;
+  /** The height of what they sit on here, if they sit. */
+  readonly seat?: number;
+  /** How long they stay, seconds, where this is one stop on a round. */
+  readonly wait?: number;
 }
 
 export interface LampSpec {
@@ -122,6 +133,18 @@ export interface Level {
   /** The rugs, and how thick they are. */
   readonly rugs: readonly Rug[];
   readonly rugThickness: number;
+  /** True after dark: no sun, a little moon, and whatever lamps there are. */
+  readonly night?: boolean;
+  /** Places the scene played here goes by, by whatever names it knows them: where somebody stands, where the pigeons come down. */
+  readonly spots?: Readonly<Record<string, THREE.Vector3>>;
+  /** Where the people of a place stand, sit and walk to, by who they are: one post, or the stops of a round. */
+  readonly posts?: Readonly<Record<string, readonly Post[]>>;
+  /** Ways along the ground, by name: a beat somebody walks, the way a tram goes. */
+  readonly routes?: Readonly<Record<string, readonly THREE.Vector3[]>>;
+  /** The parts of the place that move, by name: a tram, an awning, a hatch. */
+  readonly movers?: Readonly<Record<string, Mover>>;
+  /** A cat whose middle is below this has fallen off the place altogether, and is put back where it last stood safely. */
+  readonly pit?: number;
 }
 
 /** A rug: where the middle of it is, how far it reaches along its own x and z, and how it is turned. */

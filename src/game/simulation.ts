@@ -16,6 +16,11 @@ import { Props, type Prop } from "../world/props";
 import { CatBody } from "./cat-body";
 import { Dot, type DotCat } from "./dot";
 import { Bird } from "./bird";
+import { Cast } from "../cast/cast";
+import type { CastModels, CastWorld, PlayerCat } from "../cast/world";
+import { emptyRecord, type Choices, type StoryRecord } from "./record";
+import { SCENES } from "./scenes";
+import type { Scene } from "./scenes/scene";
 import { Fly, type FlyThreat } from "./fly";
 
 /**
@@ -66,8 +71,14 @@ export interface SimulationEvents {
   dot?(): void;
   /** The cat has its head in a full bowl. */
   eat?(): void;
-  /** The person said something. */
-  says?(text: string, mood: HumanMood): void;
+  /** Somebody said something: the person who lives here, or, if `where` is given, somebody else, there. */
+  says?(text: string, mood: HumanMood, where?: THREE.Vector3): void;
+  /** Something has happened that the story of the place may care about: "flock:up:pigeons", "warden:netted". */
+  story?(beat: string, where?: THREE.Vector3): void;
+  /** A line that could go more than one way has gone one of them. */
+  choice?(line: keyof Choices, way: string): void;
+  /** The cat has been put back where it last was safe: it fell, or it was caught. */
+  rescue?(why: string): void;
   /** Something happened to the person: they tripped, they came running, they filled the bowl... */
   moment?(moment: HumanMoment): void;
 }
@@ -87,6 +98,12 @@ export interface SimulationOptions {
   readonly fly?: boolean;
   /** Which place this is. Left out, it is the flat. */
   readonly level?: LevelId;
+  /** False leaves the place without its scene: nobody in it but the cat, and nothing going on. */
+  readonly scene?: boolean;
+  /** What the story remembers of how it has gone so far. Nothing, if left out. */
+  readonly record?: StoryRecord;
+  /** Where the pictures of whoever else is here come from. Left out, they are not seen. */
+  readonly models?: CastModels;
 }
 
 const va = new THREE.Vector3();
@@ -140,7 +157,10 @@ const SWAT_LEAD = 0.14;
 /** How far in front of its chest a fly has the cat's paw twitching, metres. Rather further than the paw goes. */
 const SWAT_NEAR = 0.45;
 
-export class Simulation implements HumanWorld {
+/** How often where the cat stands is taken note of as somewhere to put it back, seconds. */
+const SAFE_EVERY = 0.4;
+
+export class Simulation implements HumanWorld, CastWorld {
   static async create(options: SimulationOptions = {}): Promise<Simulation> {
     const physics = await Physics.create();
     return new Simulation(physics, options);
@@ -169,6 +189,34 @@ export class Simulation implements HumanWorld {
   /** How much is left in the food bowl, 0..1. */
   kibble = 0;
   time = 0;
+  /** Everybody else: strangers, other cats, birds, dogs. Empty where there is nobody. */
+  readonly cast = new Cast();
+  /** The player's cat as everybody else sees it. */
+  readonly player: PlayerCat = {
+    chest: new THREE.Vector3(),
+    centre: new THREE.Vector3(),
+    head: new THREE.Vector3(),
+    yaw: 0,
+    speed: 0,
+    ground: 0,
+    posture: "stand",
+    sneaking: false,
+    puffed: 0,
+    blinking: 0,
+    airborne: false,
+    carrying: null,
+    meowed: false,
+  };
+  readonly record: StoryRecord;
+  readonly models: CastModels | null;
+  /** What goes on here, if anything does. */
+  readonly scene: Scene | null;
+  /** Where the cat last stood that it could be put back: somewhere solid, with nothing after it. */
+  readonly safe = { position: new THREE.Vector3(), yaw: 0 };
+  /** Seconds for which wherever the cat is is no place to put it back to: something is after it. */
+  hunted = 0;
+  private safeClock = 0;
+  private meowing = false;
   private readonly listeners: SimulationEvents[] = [];
   private readonly pawPrevious = new THREE.Vector3();
   private readonly batted = new Set<Prop>();
@@ -220,6 +268,7 @@ export class Simulation implements HumanWorld {
       bite: (mouth) => this.bite(mouth),
       release: (velocity) => this.release(velocity),
       onMeow: (loudness, seconds) => {
+        this.meowing = true;
         this.emit("meow", loudness, seconds);
         this.noise(this.cat.locomotion.chest, 0.55 * loudness, "meow");
       },
@@ -276,6 +325,12 @@ export class Simulation implements HumanWorld {
       : place.fly === "bird" ? new Bird(physics, this.level.flyHaunt, this.level.perches ?? [])
       : new Fly(physics, this.level.flyHaunt);
     this.dot = new Dot(physics);
+    this.record = options.record ?? emptyRecord();
+    this.models = options.models ?? null;
+    this.safe.position.copy(this.level.catStart.position);
+    this.safe.yaw = this.level.catStart.yaw;
+    this.updatePlayer();
+    this.scene = options.scene === false ? null : (SCENES[this.levelId]?.(this) ?? null);
   }
 
   /** Adds someone to tell about what happens. */
@@ -294,6 +349,7 @@ export class Simulation implements HumanWorld {
   noise(position: THREE.Vector3, loudness: number, cause: NoiseCause): void {
     this.emit("noise", position, loudness, cause);
     this.human?.hear(position, loudness, cause);
+    this.cast.hear(position, loudness);
     if (this.fly && loudness > 0.3 && this.fly.position.distanceToSquared(position) < 2.5 * 2.5) this.fly.scare(position);
   }
 
@@ -448,6 +504,101 @@ export class Simulation implements HumanWorld {
     this.emit("says", text, mood);
   }
 
+  // ---- what everybody else can do to the world ------------------------------------------------
+
+  say(text: string, mood: HumanMood, where: THREE.Vector3): void {
+    this.emit("says", text, mood, where);
+  }
+
+  tell(beat: string, where?: THREE.Vector3): void {
+    // How it goes between this cat and others is its name among cats: word gets round.
+    const [what, how, who] = beat.split(":");
+    if (what === "standoff" && who) {
+      const record = this.record;
+      if (how === "friends" && !record.friends.includes(who)) {
+        record.friends.push(who);
+        record.name = Math.min(5, record.name + 1);
+      } else if (how === "faced") record.name = Math.max(-5, record.name - 1);
+    }
+    this.emit("story", beat, where);
+  }
+
+  /** A line that could go more than one way has gone one: it is remembered, and whoever keeps the record is told. */
+  choose<K extends keyof Choices>(line: K, way: NonNullable<Choices[K]>): void {
+    if (this.record.choices[line] !== undefined) return;
+    this.record.choices[line] = way;
+    this.emit("choice", line, way);
+  }
+
+  snatch(): Prop | null {
+    const prop = this.carried;
+    if (!prop) return null;
+    this.carried = null;
+    this.controller.drop();
+    this.props.release(prop, va.set(0, 0, 0));
+    return prop;
+  }
+
+  /**
+   * Puts the cat back where it last was safe, or at `to`, with nothing in
+   * its mouth. It is the worst that happens to it anywhere: nothing that has
+   * been ticked is lost.
+   */
+  rescue(why: string, to?: { readonly position: THREE.Vector3; readonly yaw: number }): void {
+    const dropped = this.snatch();
+    if (dropped) this.props.place(dropped, dropped.home, dropped.homeYaw);
+    const spot = to ?? this.safe;
+    this.teleport(spot.position, spot.yaw);
+    this.hunted = 0;
+    this.emit("rescue", why);
+  }
+
+  /** Brings what everybody else sees of the cat up to date. */
+  private updatePlayer(): void {
+    const player = this.player;
+    const locomotion = this.cat.locomotion;
+    const controller = this.controller;
+    player.chest.copy(locomotion.chest);
+    this.catCentre(player.centre);
+    player.head.copy(this.cat.rig.pose.headPosition);
+    player.yaw = locomotion.yaw;
+    player.speed = Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
+    player.ground = locomotion.frontPoint.y;
+    player.posture = controller.posture;
+    player.sneaking = locomotion.crouch > 0.5 && player.speed < 0.7;
+    player.puffed = controller.puffed;
+    player.blinking = controller.blinking;
+    player.airborne = this.catAirborne;
+    player.carrying = this.carried;
+    player.meowed = this.meowing;
+    this.meowing = false;
+  }
+
+  /** Moves everybody else on, and sees that the cat has not fallen off the world. */
+  private updateCast(dt: number): void {
+    this.updatePlayer();
+    this.cast.update(dt);
+    this.scene?.update(dt);
+    const player = this.player;
+    this.hunted = Math.max(0, this.hunted - dt);
+    const pit = this.level.pit;
+    if (pit !== undefined && player.centre.y < pit) {
+      this.rescue("fell");
+      return;
+    }
+    this.safeClock += dt;
+    if (this.safeClock < SAFE_EVERY) return;
+    this.safeClock = 0;
+    if (this.hunted > 0 || player.airborne || this.controller.jump.active || this.controller.held || this.controller.spooked > 0 || player.speed > 2.4) return;
+    // Solid ground, with some of it all round: not the very edge of a roof.
+    const at = player.centre;
+    for (const [dx, dz] of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]] as const) {
+      if (!this.physics.groundBelow(at.x + dx, at.z + dz, player.ground + 0.25, player.ground - 0.25, groundSample)) return;
+    }
+    this.safe.position.set(at.x, player.ground, at.z);
+    this.safe.yaw = player.yaw;
+  }
+
   humanMoment(moment: HumanMoment): void {
     this.emit("moment", moment);
   }
@@ -509,6 +660,7 @@ export class Simulation implements HumanWorld {
     this.updateCarry();
     if (controller.eating > 0 && !this.snacking) this.kibble = Math.max(0, this.kibble - dt / 3.4);
     if (!inHands) this.updateHuman(dt);
+    this.updateCast(dt);
     this.updateFly(dt);
     this.updateDot(dt);
     this.physics.step(dt);

@@ -43,10 +43,14 @@ export interface CatCommand {
   sit: boolean;
   /** Held. */
   scratch: boolean;
+  /** Held: back arched, coat on end, tail like a brush. It is how a cat says no. */
+  puff: boolean;
+  /** Held: the eyes are closed, slowly, and opened again when it is let go. It is how a cat says it means no harm. */
+  blink: boolean;
 }
 
 export function createCommand(): CatCommand {
-  return { moveX: 0, moveZ: 0, sprint: false, sneak: false, jump: false, swipe: false, paw: false, grab: false, meow: false, sit: false, scratch: false };
+  return { moveX: 0, moveZ: 0, sprint: false, sneak: false, jump: false, swipe: false, paw: false, grab: false, meow: false, sit: false, scratch: false, puff: false, blink: false };
 }
 
 /** How the cat finds out about the world, and how the world finds out about the cat. */
@@ -365,6 +369,14 @@ export class CatController {
   private spookYaw = 0;
   private spookLeap = false;
   private readonly spookCommand: CatCommand = createCommand();
+  /** 0..1 as it makes itself bigger than it is, and 0..1 as its eyes are closed on purpose. */
+  puffed = 0;
+  blinking = 0;
+  /** Which way to turn to while it stands with nothing else to turn it, radians; null to stay as it is. */
+  face: number | null = null;
+  /** How far shut its eyes are held from outside, 0..1: a cat that is not the player's has no other way to be asleep. */
+  lids = 0;
+  private readonly puffTail = { lift: 1.15, curl: 0.04, sway: 0, hook: 0.06 };
   private readonly mouthLocal = new THREE.Vector3();
   private readonly headBone: THREE.Bone;
   /**
@@ -626,7 +638,12 @@ export class CatController {
     cat.deepBreath = leisure.deepBreath;
     cat.taut = leisure.taut;
     this.sleepLid = damp(this.sleepLid, leisure.asleep ? 1 : 0, 1.5, dt);
-    cat.eyesClosed = Math.max(this.sleepLid, leisure.eyes, this.strokedLids);
+    // Making itself big is for a cat on its feet, and a slow blink for one that has not got the wind up.
+    const big = command.puff && !hang.active && !jump.active && this.posture !== "lie";
+    this.puffed = damp(this.puffed, big ? 1 : 0, big ? 7 : 4, dt);
+    this.blinking = damp(this.blinking, command.blink && this.spooked <= 0 && !big ? 1 : 0, command.blink ? 3.2 : 9, dt);
+    if (this.puffed > 0.02) cat.mood.annoyed = Math.max(cat.mood.annoyed, this.puffed);
+    cat.eyesClosed = Math.max(this.sleepLid, leisure.eyes, this.strokedLids, this.blinking, this.lids);
 
     // ---- in somebody's hands: nothing to decide but how much of a fight to make of it ----
     if (hang.active && this.inHands(dt, command, wantsMove ? moveLength : 0)) return;
@@ -857,7 +874,8 @@ export class CatController {
     wantSpeed *= upright;
     if (this.swipePhase !== "none" || this.dipTime >= 0 || leisure.paw) wantSpeed = Math.min(wantSpeed, 0.3);
     locomotion.desiredVelocity.set(Math.sin(wantYaw) * wantSpeed, 0, Math.cos(wantYaw) * wantSpeed);
-    locomotion.faceTo = wantSpeed === 0 && upright > 0.9 ? faceTo : null;
+    // Somebody outside may have a view on which way it should be looking while it stands there: a cat that is not the player's has no stick to be turned by.
+    locomotion.faceTo = wantSpeed === 0 && upright > 0.9 ? faceTo ?? this.face : null;
     this.quarryLostFor = this.quarryLost ? this.quarryLostFor + dt : 0;
     if (this.push.lengthSq() > 1e-4) {
       if (this.posture !== "stand") this.setPosture("stand");
@@ -1034,7 +1052,11 @@ export class CatController {
       locomotion.headOffset.y += lerp(0.022, 0.006, back) * turn;
       locomotion.headOffset.z -= lerp(0.012, 0.03, back) * turn;
     }
-    if (leisure.tailUp) {
+    if (this.puffed > 0.25) {
+      // Straight up and stiff, with a shake in it.
+      this.puffTail.sway = Math.sin(cat.time * 31) * 0.05 * this.puffed;
+      cat.tailOverride = this.puffTail;
+    } else if (leisure.tailUp) {
       cat.tailOverride = STRETCH_TAIL;
     } else if (this.nudging && this.posture === "stand") {
       // Up, hooked over, and going slowly from side to side: it is enjoying this.
@@ -1050,7 +1072,7 @@ export class CatController {
       cat.tailOverride = COIL_TAIL;
     } else if (
       cat.tailOverride === SIT_TAIL || cat.tailOverride === LIE_TAIL || cat.tailOverride === STRETCH_TAIL || cat.tailOverride === COIL_TAIL
-      || cat.tailOverride === this.nudgeTail || cat.tailOverride === this.fussTail
+      || cat.tailOverride === this.nudgeTail || cat.tailOverride === this.fussTail || cat.tailOverride === this.puffTail
     ) {
       cat.tailOverride = null;
     }
@@ -1167,11 +1189,13 @@ export class CatController {
     const stand = upright * (1 - smoothstep(0.15, 0.6, locomotion.speed));
     // Sat or lying it can still round its back, a little.
     const supple = stand + (1 - upright) * lerp(0.4, 0.2, clamp01(this.lieValue));
-    locomotion.arch = felt.back * ARCH_UP * supple - felt.rump * RUMP_HOLLOW * stand;
+    // Puffed up, its back is as high as it will go and it stands as tall as its legs let it.
+    const puff = this.puffed * (1 - clamp01(this.lieValue * 3));
+    locomotion.arch = clamp(felt.back * ARCH_UP * supple - felt.rump * RUMP_HOLLOW * stand + puff * PUFF_ARCH, -1, 1);
     const giveFront = felt.give * (1 - this.handCame) * GIVE;
     const giveRear = felt.give * this.handCame * GIVE;
-    locomotion.heave.front = stand * (felt.back * BACK_RISE * 0.8 - felt.rump * RUMP_DIP - giveFront);
-    locomotion.heave.rear = stand * (felt.back * BACK_RISE + felt.rump * RUMP_RISE - giveRear);
+    locomotion.heave.front = stand * (felt.back * BACK_RISE * 0.8 - felt.rump * RUMP_DIP - giveFront) + puff * upright * PUFF_RISE;
+    locomotion.heave.rear = stand * (felt.back * BACK_RISE + felt.rump * RUMP_RISE - giveRear) + puff * upright * PUFF_RISE;
 
     // ---- its head and its face ----
     // Fast asleep it stirs for a hand, and no more.
@@ -2034,6 +2058,9 @@ const BLISS_LIDS = 0.5;
 const MEET_RISE = 0.036;
 /** How far the back arches up under a hand going down it, 0..1, and how far each end of the cat comes up on its legs to do it, metres. */
 const ARCH_UP = 0.85;
+/** How far a cat making itself big arches its back, 0..1, and how much taller it stands, metres. */
+const PUFF_ARCH = 1;
+const PUFF_RISE = 0.014;
 const BACK_RISE = 0.011;
 /**
  * A hand at the root of the tail: how far the hips go up after it, metres,

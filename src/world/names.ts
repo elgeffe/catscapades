@@ -12,6 +12,11 @@ const NAMES: Partial<Record<PropKind, string>> = {
   yarn: "ball of wool",
   tin: "tin",
   box: "box",
+  bigFish: "fish",
+  flowerBucket: "bucket of flowers",
+  bucket: "bucket of ice",
+  scrap: "scraps",
+  peg: "clothes peg",
 };
 
 export function propName(kind: PropKind): string {

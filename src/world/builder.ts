@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Physics } from "../physics/physics";
+import type RAPIER from "@dimforge/rapier3d-compat";
+import type { Physics, ShapeSpec } from "../physics/physics";
 import { bake, fabricSurface, pileSurface, plankSurface, plasterSurface, tileSurface, woodSurface, type SurfaceMaps } from "./textures";
 
 /**
@@ -108,9 +109,19 @@ export class Builder {
   private frameYaw = 0;
   private pieces = 0;
 
-  /** `visual: false` builds colliders only (for tests and headless simulation). */
-  constructor(readonly physics: Physics, readonly visual = true) {
+  /**
+   * `visual: false` builds colliders only (for tests and headless simulation).
+   * Given a `carrier`, what is built is a part of the place that moves: its
+   * colliders are the carrier's, and it is described about the carrier's own
+   * origin (see `Mover`).
+   */
+  constructor(readonly physics: Physics, readonly visual = true, private readonly carrier: RAPIER.RigidBody | null = null) {
     this.materials = createSurfaceMaterials();
+  }
+
+  private collider(spec: ShapeSpec, at: THREE.Vector3, yaw: number, layer: "ground" | "obstacle"): void {
+    if (this.carrier) this.physics.attach(this.carrier, spec, at, yaw, layer);
+    else this.physics.addStatic(spec, at, yaw, layer);
   }
 
   /** Sets the frame the next pieces are described in: an origin on the floor and a heading. */
@@ -135,7 +146,7 @@ export class Builder {
     const collide = options.collide ?? "ground";
     if (collide) {
       this.toWorld(centre, position);
-      this.physics.addStatic({ type: "box", half: [size[0] / 2, size[1] / 2, size[2] / 2] }, position, this.frameYaw + yaw, collide);
+      this.collider({ type: "box", half: [size[0] / 2, size[1] / 2, size[2] / 2] }, position, this.frameYaw + yaw, collide);
     }
     if (!this.visual) return this;
     const round = Math.min(options.round ?? 0, size[0] / 2 - 1e-4, size[1] / 2 - 1e-4, size[2] / 2 - 1e-4);
@@ -152,7 +163,7 @@ export class Builder {
   /** An invisible solid: a simple collider standing in for something whose mesh is more detailed. */
   solid(centre: Vec3, size: Vec3, layer: "ground" | "obstacle" = "ground", yaw = 0): this {
     this.toWorld(centre, position);
-    this.physics.addStatic({ type: "box", half: [size[0] / 2, size[1] / 2, size[2] / 2] }, position, this.frameYaw + yaw, layer);
+    this.collider({ type: "box", half: [size[0] / 2, size[1] / 2, size[2] / 2] }, position, this.frameYaw + yaw, layer);
     return this;
   }
 
@@ -168,7 +179,7 @@ export class Builder {
     const collide = options.collide ?? "ground";
     if (collide) {
       this.toWorld(centre, position);
-      this.physics.addStatic({ type: "cylinder", halfHeight: height / 2, radius: Math.max(radius, options.radiusTop ?? radius) }, position, 0, collide);
+      this.collider({ type: "cylinder", halfHeight: height / 2, radius: Math.max(radius, options.radiusTop ?? radius) }, position, 0, collide);
     }
     if (!this.visual) return this;
     const geometry = new THREE.CylinderGeometry(options.radiusTop ?? radius, radius, height, options.segments ?? 20, 1, options.open ?? false);
