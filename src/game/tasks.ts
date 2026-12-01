@@ -90,6 +90,9 @@ export interface Task {
   hidden: boolean;
 }
 
+/** Anything that can be written down and read back again. */
+export type Kept = null | boolean | number | string | readonly Kept[] | { readonly [key: string]: Kept };
+
 /** What the watcher of a place is given to tick things off with. */
 export interface Ticker {
   advance(id: TaskId): void;
@@ -104,6 +107,20 @@ export interface Ticker {
   rewrite(id: TaskId, way: string, text: string): void;
   /** Something for the back of the page, in other words than the usual if `text` is given. */
   find(id: string, text?: string): void;
+  /**
+   * For a watcher with something of its own to remember across a
+   * checkpoint: a choice made, a count kept, what is on the back of the
+   * page. `save` is asked at every tick; `load` is handed back what it said
+   * when the game carries on from there. Call it once, while watching starts.
+   */
+  keep(save: () => Kept, load: (kept: Kept) => void): void;
+}
+
+/** How the list stood at a tick: enough to put it back as it was. */
+export interface ListState {
+  readonly tasks: readonly { readonly id: string; readonly count: number; readonly done: boolean; readonly hidden: boolean }[];
+  /** What each watcher asked to keep, in the order it asked. */
+  readonly kept: readonly Kept[];
 }
 
 export interface ListSpec {
@@ -139,6 +156,7 @@ export class Tasks {
   private readonly look: (dt: number) => void;
   /** When the newest thing on the list turned up: what happened at that very moment was done for the one before. */
   private revealed = -1;
+  private readonly keepers: { save: () => Kept; load: (kept: Kept) => void }[] = [];
 
   constructor(private readonly simulation: Simulation) {
     const spec = LISTS[simulation.levelId];
@@ -167,6 +185,81 @@ export class Tasks {
       stepped: (id, step) => this.get(id).steps.some((part) => part.id === step && part.done),
       rewrite: (id, way, text) => this.rewrite(id, way, text),
       find: (id, text) => this.find(id, text),
+      keep: (save, load) => void this.keepers.push({ save, load }),
+    });
+    // What the list itself has to remember that a tick does not say: which steps are done, which way a line went, and the back of the page.
+    // It asks last, so that what a watcher kept before there was any of this is still found where it was left.
+    this.keepers.push({ save: () => this.written(), load: (kept) => this.rewritten(kept) });
+  }
+
+  private written(): Kept {
+    return {
+      lines: this.list
+        .filter((task) => task.near || task.way !== null || task.steps.some((part) => part.done))
+        .map((task) => ({ id: task.id, near: task.near, way: task.way, text: task.text, steps: task.steps.filter((part) => part.done).map((part) => part.id) })),
+      finds: this.finds.filter((find) => find.found).map((find) => ({ id: find.id, text: find.text })),
+    };
+  }
+
+  private rewritten(kept: Kept): void {
+    if (typeof kept !== "object" || kept === null || Array.isArray(kept)) return;
+    const { lines, finds } = kept as { readonly [key: string]: Kept };
+    for (const line of Array.isArray(lines) ? lines : []) {
+      if (typeof line !== "object" || line === null || Array.isArray(line)) continue;
+      const mark = line as { readonly [key: string]: Kept };
+      const task = typeof mark.id === "string" ? this.byId.get(mark.id as TaskId) : undefined;
+      if (!task) continue;
+      task.near = mark.near === true;
+      if (typeof mark.way === "string" && typeof mark.text === "string") {
+        task.way = mark.way;
+        task.text = mark.text;
+      }
+      const done = Array.isArray(mark.steps) ? mark.steps : [];
+      for (const part of task.steps) part.done = task.done || done.includes(part.id);
+    }
+    for (const entry of Array.isArray(finds) ? finds : []) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
+      const mark = entry as { readonly [key: string]: Kept };
+      const find = this.finds.find((candidate) => candidate.id === mark.id);
+      if (!find) continue;
+      find.found = true;
+      if (typeof mark.text === "string") find.text = mark.text;
+    }
+  }
+
+  /** How the list stands, for a checkpoint. */
+  snapshot(): ListState {
+    return {
+      tasks: this.list.map(({ id, count, done, hidden }) => ({ id, count, done, hidden })),
+      kept: this.keepers.map((keeper) => keeper.save()),
+    };
+  }
+
+  /**
+   * Puts the list back as a checkpoint had it, without telling anybody: it
+   * is as if it had always been so. Lines it does not know of (a list that
+   * has changed since) are left as they start.
+   */
+  restore(state: ListState): void {
+    for (const mark of state.tasks) {
+      const task = this.byId.get(mark.id as TaskId);
+      if (!task) continue;
+      task.count = Math.min(task.goal, Math.max(0, Math.floor(mark.count)));
+      task.done = mark.done || task.count >= task.goal;
+      if (task.done) task.count = task.goal;
+      task.hidden = mark.hidden && !task.done;
+    }
+    this.finished = this.last.done;
+    // A tick is kept before whatever it brings on to the list turns up: bring that on now.
+    if (this.spec.order === "steps") {
+      const next = this.list.find((task) => !task.done);
+      if (next) next.hidden = false;
+    } else if (this.last.hidden && this.list.filter((task) => task !== this.last && !task.done).length <= (this.spec.spare ?? 0)) {
+      this.last.hidden = false;
+    }
+    this.keepers.forEach((keeper, index) => {
+      const kept = state.kept[index];
+      if (kept !== undefined) keeper.load(kept);
     });
   }
 

@@ -1,12 +1,15 @@
 import * as THREE from "three";
 import { GameAudio } from "./audio/audio";
+import { MAX_CHONK } from "./cat/anatomy";
 import { coatById, COATS } from "./cat/coat";
 import { createCommand } from "./cat/controller";
 import { Game } from "./game/game";
 import { createInputState, Input } from "./game/input";
 import { Script } from "./game/script";
-import { finished, loadProgress, saveProgress } from "./game/progress";
+import { finished } from "./game/progress";
+import { currentBasket, loadSaves, storeSaves } from "./game/saves";
 import { loadSettings, saveSettings } from "./game/settings";
+import { STORY } from "./game/story";
 import { Hud, type Prompt } from "./ui/hud";
 import { isLevelId, type LevelId } from "./world/levels";
 
@@ -68,12 +71,16 @@ function fail(error: unknown): void {
 
 async function boot(): Promise<void> {
   const settings = loadSettings();
+  // Each basket has its own cat: what it is called and what it looks like go with it.
+  const saves = loadSaves();
+  const basket = currentBasket(saves);
+  Object.assign(settings, basket.cat);
   // The address bar wins over what was saved, so that a link can show a particular cat.
   settings.quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? settings.quality;
   settings.coat = coatById(params.get("coat") ?? settings.coat).id;
-  settings.chonk = Math.min(1, Math.max(0, number("chonk", settings.chonk)));
+  settings.chonk = Math.min(MAX_CHONK, Math.max(0, number("chonk", settings.chonk)));
   // A picture is of the flat unless it says otherwise; a game picks up where the player left off.
-  const progress = loadProgress();
+  const progress = basket;
   const asked = params.get("level");
   const level: LevelId = isLevelId(asked) ? asked : capture ? "flat" : progress.level;
   const game = await Game.create(canvas, {
@@ -104,7 +111,25 @@ async function boot(): Promise<void> {
   resize();
   window.addEventListener("resize", resize);
 
-  const hud = new Hud(document.body, game.tasks.list, settings, coats, { level, reached: progress.reached });
+  // Carry on from the last tick here, if there was one: the room is tidy again, and the list as it was.
+  const checkpoint = basket.checkpoints[level];
+  if (checkpoint) game.resume(checkpoint);
+  const hud = new Hud(document.body, game.tasks.list, settings, coats, { level, reached: progress.reached }, {
+    resumed: checkpoint ? game.tasks.tally : null,
+    baskets: saves.baskets.map((cat) => (cat ? `${cat.cat.name || "No name yet"} · ${STORY[cat.level].title}` : null)),
+    current: saves.current,
+  });
+  /** Writes the baskets down; if the browser will not keep them, says so once and plays on. */
+  let warned = false;
+  const keep = (): boolean => {
+    const kept = storeSaves(saves);
+    if (!kept && !warned) {
+      warned = true;
+      hud.notice("This browser is not keeping anything", "Play on: it lasts till the tab shuts");
+    }
+    return kept;
+  };
+  keep();
   const audio = new GameAudio();
   window.__audio = audio;
   audio.setVolume(settings.volume);
@@ -144,9 +169,17 @@ async function boot(): Promise<void> {
 
   game.tasks.onProgress = (task) => {
     hud.progress(task);
-    if (task.done) audio.tick();
+    if (!task.done) return;
+    audio.tick();
+    // Every tick is a checkpoint.
+    basket.checkpoints[level] = game.checkpoint();
+    if (keep()) hud.kept();
   };
   game.tasks.onFinished = () => {
+    // Done is done, whatever happens next: the place after this one is open from now on, and there is no last tick to go back to.
+    finished(progress, level);
+    delete basket.checkpoints[level];
+    keep();
     // Let the nap settle in before the curtain.
     ending = 3.2;
   };
@@ -172,9 +205,6 @@ async function boot(): Promise<void> {
   const finish = (): void => {
     mode = "end";
     ended = true;
-    // Done is done, whatever is pressed next: the place after this one is open from now on.
-    finished(progress, level);
-    saveProgress(progress);
     hud.showEnd(game.day);
     // The day's last notes are the fanfare's, in a key of its own.
     audio.setMusic(false);
@@ -184,17 +214,36 @@ async function boot(): Promise<void> {
 
   hud.onStart = play;
   hud.onResume = play;
-  hud.onRestart = () => location.reload();
-  hud.onLevel = (to) => {
-    progress.level = to;
-    saveProgress(progress);
-    // The address is not to go on asking for the place that was asked for last time.
+  // The address is not to go on asking for the place that was asked for last time.
+  const reload = (): void => {
     const url = new URL(location.href);
     url.searchParams.delete("level");
     location.assign(url);
   };
+  hud.onRestart = () => {
+    delete basket.checkpoints[level];
+    keep();
+    location.reload();
+  };
+  // The tick is already kept: building the place again from it is all there is to do.
+  hud.onLastTick = () => location.reload();
+  hud.onLevel = (to) => {
+    progress.level = to;
+    keep();
+    reload();
+  };
+  hud.onBasket = (index, empty) => {
+    if (empty) saves.baskets[index] = null;
+    else saves.current = index;
+    keep();
+    reload();
+  };
   hud.onSettings = (_settings, changed, settled) => {
-    if (settled) saveSettings(settings);
+    if (settled) {
+      saveSettings(settings);
+      basket.cat = { name: settings.name, coat: settings.coat, chonk: settings.chonk };
+      keep();
+    }
     // The cat is changed where it stands, and the picture as it is being drawn: nothing is started again.
     if (changed === "coat") game.setCoat(settings.coat);
     else if (changed === "chonk") game.setChonk(settings.chonk);

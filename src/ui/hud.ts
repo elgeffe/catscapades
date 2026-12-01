@@ -1,4 +1,5 @@
 import type { Quality } from "../game/graphics";
+import { MAX_CHONK } from "../cat/anatomy";
 import { NAME_LENGTH, tidyName, type Settings } from "../game/settings";
 import { nextLevel, STORY } from "../game/story";
 import type { Task } from "../game/tasks";
@@ -33,6 +34,16 @@ export interface Chapter {
   readonly level: LevelId;
   /** How far along the places the player may go. */
   readonly reached: number;
+}
+
+/** What has been kept: the baskets there are, and whether this place carried on from a tick. */
+export interface Saved {
+  /** How the list stood at the tick this place carried on from; null if it started from the top. */
+  readonly resumed: { readonly done: number; readonly total: number } | null;
+  /** What is in each basket: a few words about the cat, or null if it is empty. */
+  readonly baskets: readonly (string | null)[];
+  /** Which basket is being played. */
+  readonly current: number;
 }
 
 export interface CoatChoice {
@@ -85,6 +96,32 @@ function button(label: string, className: string, onClick: () => void): HTMLButt
   return node;
 }
 
+/**
+ * A button for something that cannot be taken back. While `risky` says
+ * there is something to lose, the first press only asks, in so many words,
+ * and a second press within a few seconds does it.
+ */
+function careful(label: string, asking: string, className: string, risky: () => boolean, onClick: () => void): HTMLButtonElement {
+  let armed = 0;
+  const node = button(label, className, () => {
+    if (!risky() || armed) {
+      window.clearTimeout(armed);
+      armed = 0;
+      node.textContent = label;
+      onClick();
+      return;
+    }
+    node.textContent = asking;
+    node.classList.add("asking");
+    armed = window.setTimeout(() => {
+      armed = 0;
+      node.textContent = label;
+      node.classList.remove("asking");
+    }, 3500);
+  });
+  return node;
+}
+
 export class Hud {
   /** The player has asked to begin. */
   onStart: (() => void) | null = null;
@@ -93,6 +130,10 @@ export class Hud {
   onRestart: (() => void) | null = null;
   /** Go and play somewhere else. */
   onLevel: ((level: LevelId) => void) | null = null;
+  /** Put things back as they were at the last tick. */
+  onLastTick: (() => void) | null = null;
+  /** Play the cat in another basket; or, with `empty`, let the cat in this one go and start a new one. */
+  onBasket: ((index: number, empty: boolean) => void) | null = null;
   /**
    * A setting changed: `changed` says which. `settled` is false while a
    * slider is still being dragged, and there may be more to come.
@@ -109,13 +150,18 @@ export class Hud {
   private readonly tab: HTMLElement;
   private readonly prompts: HTMLElement;
   private readonly toast: HTMLElement;
+  private readonly paw: HTMLElement;
+  private pawTimer = 0;
+  /** Whether there is a tick in this place to go back to. */
+  private checkpoint: boolean;
+  private readonly lastTick: HTMLButtonElement;
   private readonly speech: HTMLElement;
   private readonly title: HTMLElement;
   private readonly pause: HTMLElement;
   private readonly end: HTMLElement;
   private readonly endStats: HTMLElement;
   private readonly rows = new Map<string, { item: HTMLElement; count: HTMLElement }>();
-  private readonly toasts: { text: string; fresh: boolean }[] = [];
+  private readonly toasts: { text: string; fresh: boolean; label?: string }[] = [];
   /** One for each control on a menu: shows what its setting is now. The same setting can be on more than one menu. */
   private readonly controls: (() => void)[] = [];
   private toastTimer = 0;
@@ -125,7 +171,16 @@ export class Hud {
   private playing = false;
   private gamepad = false;
 
-  constructor(parent: HTMLElement, private readonly tasks: readonly Task[], private readonly settings: Settings, private readonly coats: readonly CoatChoice[], private readonly chapter: Chapter = { level: "flat", reached: LEVEL_ORDER.length - 1 }) {
+  constructor(
+    parent: HTMLElement,
+    private readonly tasks: readonly Task[],
+    private readonly settings: Settings,
+    private readonly coats: readonly CoatChoice[],
+    private readonly chapter: Chapter = { level: "flat", reached: LEVEL_ORDER.length - 1 },
+    private readonly saved: Saved = { resumed: null, baskets: [], current: 0 },
+  ) {
+    this.checkpoint = saved.resumed !== null;
+    this.lastTick = button("Back to the last tick", "", () => this.onLastTick?.());
     const root = el("div");
     root.id = "hud";
     this.root = root;
@@ -147,6 +202,12 @@ export class Hud {
     this.prompts = el("div", "prompts");
     this.toast = el("div", "toast");
     this.speech = el("div", "speech");
+    this.paw = el("div", "paw");
+    // Four toes and a pad: drawn here so that there is no picture to load.
+    this.paw.innerHTML =
+      '<svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="27" rx="9.5" ry="8"/><ellipse cx="8" cy="16" rx="3.6" ry="4.6" transform="rotate(-20 8 16)"/>' +
+      '<ellipse cx="15.5" cy="9.5" rx="3.6" ry="4.8" transform="rotate(-6 15.5 9.5)"/><ellipse cx="24.5" cy="9.5" rx="3.6" ry="4.8" transform="rotate(6 24.5 9.5)"/>' +
+      '<ellipse cx="32" cy="16" rx="3.6" ry="4.6" transform="rotate(20 32 16)"/></svg>';
 
     this.title = this.buildTitle();
     this.pause = this.buildPause();
@@ -155,7 +216,7 @@ export class Hud {
     this.end = this.buildEnd();
     this.end.hidden = true;
 
-    root.append(this.note, this.tab, this.prompts, this.toast, this.speech, this.title, this.pause, this.end);
+    root.append(this.note, this.tab, this.prompts, this.toast, this.speech, this.paw, this.title, this.pause, this.end);
     parent.append(root);
     this.refreshNote();
   }
@@ -266,7 +327,7 @@ export class Hud {
           this.changed("coat");
         },
       ),
-      this.slider("Chonkiness", 0, 1, () => settings.chonk, (value, settled) => {
+      this.slider("Chonkiness", 0, MAX_CHONK, () => settings.chonk, (value, settled) => {
         settings.chonk = value;
         this.changed("chonk", settled);
       }),
@@ -291,9 +352,14 @@ export class Hud {
     const wordmark = el("h1", "wordmark");
     wordmark.append("Cat", el("em", "", "scapades"));
     const card = STORY[this.chapter.level];
-    const start = button(card.start, "primary", () => this.onStart?.());
     const buttons = el("div", "buttons");
-    buttons.append(start);
+    const resumed = this.saved.resumed;
+    if (resumed) {
+      // Carrying on comes first; starting from the top asks before it throws the ticks away.
+      const carry = button("Carry on", "primary", () => this.onStart?.());
+      carry.append(el("small", "", `${resumed.done} of ${resumed.total} done`));
+      buttons.append(carry, careful("Start this again", "Lose those ticks?", "", () => this.checkpoint, () => this.onRestart?.()));
+    } else buttons.append(button(card.start, "primary", () => this.onStart?.()));
     const story = el("div", "story");
     story.append(el("small", "", card.chapter), el("h2", "", card.title), ...card.intro.map((line) => el("p", "", line)));
     // The places there are to play in, so that one already done can be gone back to.
@@ -308,12 +374,30 @@ export class Hud {
       places.append(place);
     });
     main.append(wordmark, el("p", "tagline", "The unfinished business of a small domestic menace."), story, buttons, places);
+    if (this.saved.baskets.length > 1) main.append(this.basketRow());
 
     const side = el("div", "panel side");
     side.append(el("h2", "", "The cat"), ...this.catRows(), this.pictureRow());
     side.append(el("h2", "", "How to be a cat"), this.keys());
     screen.append(main, side);
     return screen;
+  }
+
+  /** The baskets, each with a cat in it or waiting for one. */
+  private basketRow(): HTMLElement {
+    const row = el("div", "places baskets");
+    row.append(el("span", "label", "Baskets"));
+    this.saved.baskets.forEach((cat, index) => {
+      const here = index === this.saved.current;
+      const pick = button(cat ?? "Empty", "small", () => {
+        if (!here) this.onBasket?.(index, false);
+      });
+      if (here) pick.classList.add("here");
+      if (!cat) pick.classList.add("empty");
+      row.append(pick);
+    });
+    row.append(careful("Let this cat go", "Gone for good?", "small quiet", () => true, () => this.onBasket?.(this.saved.current, true)));
+    return row;
   }
 
   private buildPause(): HTMLElement {
@@ -344,8 +428,10 @@ export class Hud {
     const buttons = el("div", "buttons");
     buttons.append(
       button("Back to it", "primary", () => this.onResume?.()),
-      button("Start this again", "", () => this.onRestart?.()),
+      this.lastTick,
+      careful("Start this again", "Lose those ticks?", "", () => this.checkpoint, () => this.onRestart?.()),
     );
+    this.lastTick.hidden = !this.checkpoint;
     panel.append(buttons);
     const side = el("div", "panel side");
     side.append(el("h2", "", "How to be a cat"), this.keys());
@@ -429,6 +515,19 @@ export class Hud {
     this.refreshNote();
   }
 
+  /** Things have been kept: a paw print shows in the corner for a moment. */
+  kept(): void {
+    this.checkpoint = true;
+    this.lastTick.hidden = false;
+    this.paw.dataset.show = "true";
+    this.pawTimer = 1.6;
+  }
+
+  /** Says something in the toast that is not a tick: once, for something the player should know. */
+  notice(text: string, label: string): void {
+    this.toasts.push({ text, fresh: true, label });
+  }
+
   toggleList(): void {
     this.listOpen = !this.listOpen;
     this.refreshNote();
@@ -497,6 +596,10 @@ export class Hud {
   }
 
   update(dt: number): void {
+    if (this.pawTimer > 0) {
+      this.pawTimer -= dt;
+      if (this.pawTimer <= 0) this.paw.dataset.show = "false";
+    }
     if (this.speechTimer > 0) {
       this.speechTimer -= dt;
       if (this.speechTimer <= 0) this.speech.dataset.show = "false";
@@ -510,7 +613,8 @@ export class Hud {
       if (next) {
         const mark = el("span", "mark", next.fresh ? "+" : "✓");
         const words = next.fresh ? el("span", "", next.text) : el("s", "", next.text);
-        this.toast.replaceChildren(mark, words, el("small", "", next.fresh ? "One more thing" : "Done"));
+        if (next.label) mark.textContent = "!";
+        this.toast.replaceChildren(mark, words, el("small", "", next.label ?? (next.fresh ? "One more thing" : "Done")));
         this.toast.dataset.show = "true";
         this.toastTimer = 3.1;
       }
