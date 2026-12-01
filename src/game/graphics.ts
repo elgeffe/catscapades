@@ -183,6 +183,10 @@ class GradePass extends Pass {
  * did it as dark smudges round everything.
  */
 const FILL = { everywhere: 0.2, around: 1.3, overhead: 1.5 } as const;
+/** The afternoon: what every place is lit by unless it says it is dawn or night. */
+const SUN = { colour: 0xffe0b8, intensity: 5.2 } as const;
+const AROUND = { sky: 0x8e97a6, ground: 0xf3dcc0 } as const;
+const OVERHEAD_COLOUR = 0xfff3e4;
 /**
  * How high the light from overhead starts, metres: over the top of the
  * wardrobe and under the tops of the doorways, or each of those would lay a
@@ -233,16 +237,16 @@ export class Graphics {
     scene.environmentIntensity = FILL.everywhere;
     pmrem.dispose();
 
-    this.around = new THREE.HemisphereLight(0x8e97a6, 0xf3dcc0, FILL.around);
+    this.around = new THREE.HemisphereLight(AROUND.sky, AROUND.ground, FILL.around);
     scene.add(this.around);
-    this.sun = new THREE.DirectionalLight(0xffe0b8, 5.2);
+    this.sun = new THREE.DirectionalLight(SUN.colour, SUN.intensity);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.setScalar(quality === "low" ? 2048 : 4096);
     this.sun.shadow.bias = -0.00035;
     this.sun.shadow.normalBias = 0.018;
     scene.add(this.sun, this.sun.target);
 
-    this.overhead = new THREE.DirectionalLight(0xfff3e4, FILL.overhead);
+    this.overhead = new THREE.DirectionalLight(OVERHEAD_COLOUR, FILL.overhead);
     this.overhead.castShadow = true;
     // A coarse map on purpose: the coarser it is, the softer the edge of what it draws.
     this.overhead.shadow.mapSize.setScalar(OVERHEAD_MAP[quality]);
@@ -357,6 +361,50 @@ export class Graphics {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.buildComposer();
+  }
+
+  /**
+   * Takes away everything of the place that was being drawn, so that another
+   * can be set out in its stead: what is in the scene, its lamps, the time
+   * of day. The renderer and the three lights it always has stay. Whatever
+   * is in `keep` is taken out of the scene and not thrown away (the cat, and
+   * the person's body, which go from one place to the next).
+   */
+  clearPlace(keep: readonly THREE.Object3D[]): void {
+    const kept = new Set<THREE.Object3D>(keep);
+    const mine = new Set<THREE.Object3D>([this.around, this.sun, this.sun.target, this.overhead, this.overhead.target]);
+    const scene = this.scene;
+    for (const child of [...scene.children]) {
+      if (mine.has(child)) continue;
+      scene.remove(child);
+      if (kept.has(child)) continue;
+      child.traverse((object) => {
+        if (kept.has(object)) return;
+        const mesh = object as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(material)) for (const each of material) each.dispose();
+        else material?.dispose();
+        (object as THREE.Light & { shadow?: THREE.LightShadow }).shadow?.map?.dispose();
+      });
+    }
+    this.shaded.length = 0;
+    this.special.length = 0;
+    this.sun.color.set(SUN.colour);
+    this.sun.intensity = SUN.intensity;
+    this.around.color.set(AROUND.sky);
+    this.around.groundColor.set(AROUND.ground);
+    this.around.intensity = FILL.around;
+    this.overhead.color.set(OVERHEAD_COLOUR);
+    this.overhead.intensity = FILL.overhead;
+    scene.environmentIntensity = FILL.everywhere;
+    (scene.background as THREE.Texture | null)?.dispose();
+    scene.background = skyTexture();
+  }
+
+  /** The new place is set out: what is drawn differently from everything else is known again, so the passes are built again. */
+  placeSet(): void {
+    if (this.composer) this.buildComposer();
   }
 
   setQuality(quality: Quality): void {
