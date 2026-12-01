@@ -478,8 +478,11 @@ export class Hud {
   private addRow(task: Task, fresh: boolean): void {
     const item = el("li", "task");
     const count = el("span", "count");
-    const text = el("span", "text", task.text);
-    item.append(el("span", "box"), text, count);
+    // The words sit in an inline span inside the column, so that a strike drawn on them breaks with each line they wrap onto.
+    const column = el("span", "text");
+    const text = el("span", "words", task.text);
+    column.append(text);
+    item.append(el("span", "box"), column, count);
     if (fresh) item.classList.add("new");
     // What a line takes, where it takes more than one thing: written under it once the cat has been to look.
     const steps = el("li", "steps");
