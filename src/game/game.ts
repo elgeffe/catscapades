@@ -58,6 +58,14 @@ const LOST_AFTER = 0.4;
 const centre = new THREE.Vector3();
 const projected = new THREE.Vector3();
 
+/** Everybody else is the same two bodies in other clothes: a stranger is the person's, dressed again, and costs nothing to grow. */
+function castModels(humanModel: HumanModel, quality: Quality): CastModels {
+  return {
+    human: (colours) => new HumanModel(colours, {}, humanModel),
+    cat: (coat, build) => new CatModel({ build: { ...DEFAULT_BUILD, ...build }, coat, shells: OTHER_CAT_SHELLS[quality], cell: OTHER_CAT_CELL }),
+  };
+}
+
 export class Game {
   static async create(canvas: HTMLCanvasElement, options: GameOptions): Promise<Game> {
     await options.onProgress?.("Growing a cat");
@@ -71,14 +79,34 @@ export class Game {
     await options.onProgress?.(loading[0]);
     const humanModel = new HumanModel();
     await options.onProgress?.(loading[1]);
-    // Everybody else is the same two bodies in other clothes: a stranger is the person's, dressed again, and costs nothing to grow.
-    const models: CastModels = {
-      human: (colours) => new HumanModel(colours, {}, humanModel),
-      cat: (coat, build) => new CatModel({ build: { ...DEFAULT_BUILD, ...build }, coat, shells: OTHER_CAT_SHELLS[options.quality], cell: OTHER_CAT_CELL }),
-    };
-    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level, models, record: options.record });
+    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level, models: castModels(humanModel, options.quality), record: options.record });
     await options.onProgress?.(loading[2]);
-    return new Game(canvas, simulation, model, humanModel, options.quality, options.shells);
+    return new Game({ graphics: new Graphics(canvas, options.quality), model, humanModel, grower: null, build: null }, simulation, options.shells);
+  }
+
+  /**
+   * Leaves this place for another, without loading the page again. The
+   * renderer, the cat (coat, build, and whatever it is part-way through
+   * growing into) and the person's body all go along; everything else of
+   * this place is let go of. This game is no use afterwards: carry on with
+   * the one this returns.
+   */
+  async goTo(options: { readonly level: LevelId; readonly record: StoryRecord; readonly onProgress?: (label: string) => Promise<void> | void }): Promise<Game> {
+    const loading = STORY[options.level].loading;
+    await options.onProgress?.(loading[0]);
+    this.graphics.clearPlace([this.model.group, this.humanModel.group]);
+    this.simulation.physics.dispose();
+    await options.onProgress?.(loading[1]);
+    const simulation = await Simulation.create({
+      visual: true,
+      model: this.model,
+      humanModel: this.humanModel,
+      level: options.level,
+      models: castModels(this.humanModel, this.graphics.quality),
+      record: options.record,
+    });
+    await options.onProgress?.(loading[2]);
+    return new Game({ graphics: this.graphics, model: this.model, humanModel: this.humanModel, grower: this.grower, build: this.build }, simulation, this.shells);
   }
 
   readonly graphics: Graphics;
@@ -111,23 +139,27 @@ export class Game {
   /** The ground under the middle of the cat the last time it was on its feet and nobody had hold of it, and which way it faced. */
   private readonly safe = { at: new THREE.Vector3(), yaw: 0 };
 
+  readonly model: CatModel;
+  readonly humanModel: HumanModel;
+
   private constructor(
-    canvas: HTMLCanvasElement,
+    /** What goes from one place to the next; the grower and the build are null for the first place. */
+    shared: { readonly graphics: Graphics; readonly model: CatModel; readonly humanModel: HumanModel; readonly grower: CatGrower | null; readonly build: CatBuild | null },
     readonly simulation: Simulation,
-    readonly model: CatModel,
-    readonly humanModel: HumanModel,
-    quality: Quality,
     /** A fur shell count asked for outright, whatever the picture quality. */
     private readonly shells?: number,
   ) {
-    this.build = model.anatomy.build;
+    const model = shared.model;
+    const humanModel = shared.humanModel;
+    this.model = model;
+    this.humanModel = humanModel;
+    this.build = shared.build ?? model.anatomy.build;
     // A cat that is to change shape is grown on another thread, where there are threads to be had.
-    this.grower = new CatGrower(
-      model,
-      typeof Worker === "undefined" ? null : () => threadWorker(new Worker(new URL("../cat/hide.worker.ts", import.meta.url), { type: "module" })),
-    );
+    this.grower =
+      shared.grower ??
+      new CatGrower(model, typeof Worker === "undefined" ? null : () => threadWorker(new Worker(new URL("../cat/hide.worker.ts", import.meta.url), { type: "module" })));
     this.grower.onGrown = () => simulation.cat.regrown();
-    const graphics = new Graphics(canvas, quality);
+    const graphics = shared.graphics;
     this.graphics = graphics;
     const scene = graphics.scene;
     scene.add(simulation.level.group, simulation.props.group, model.group);
@@ -214,6 +246,7 @@ export class Game {
     this.camera = new FollowCamera(graphics.camera, simulation.physics);
     simulation.cat.centre(centre);
     this.camera.snap(centre, simulation.cat.locomotion.yaw);
+    graphics.placeSet();
     this.present(0);
   }
 

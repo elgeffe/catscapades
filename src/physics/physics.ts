@@ -111,6 +111,11 @@ export class Physics {
     this.environment = new PhysicsEnvironment(this);
   }
 
+  /** Lets go of the world: for when a place is left for another, and nothing is to ask this one anything again. */
+  dispose(): void {
+    this.world.free();
+  }
+
   step(dt: number): void {
     this.world.timestep = dt;
     this.world.step();

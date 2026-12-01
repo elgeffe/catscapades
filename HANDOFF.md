@@ -17,6 +17,15 @@ of the saves and baskets of pull request 10. The owner asked for chapter 2
 can use. **All of it is built: the systems, the market, the rooftops and the night
 shift.** Each leaves things out, and `docs/STORY.md` says which.
 
+- Changing place no longer reloads the page. `Game.goTo` in
+  `src/game/game.ts` keeps the renderer (`Graphics`), the cat's model and its
+  grower, and the person's body; `Graphics.clearPlace` throws away the rest of
+  the scene and puts the light back to the afternoon, `Physics.dispose` frees
+  the old Rapier world, and `boot()` in `src/main.ts` builds a new HUD for
+  each place (`enter()`). The AO pass is built again after each place
+  (`Graphics.placeSet`) because it takes its list of special meshes when made.
+  Tried in a headless browser once (market to gym, then walked); not over many
+  switches, so a slow leak would not have shown.
 - `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
   a person with a post or a round, one thing they guard and a temper;
   `other-cat.ts` is another cat and the standoff with it (puff up, or sit

@@ -780,7 +780,11 @@ scripted cat gets through every item on the to-do list.
   round either. The person's day in the garden is the flat's day with the
   furniture moved outdoors.
 - Nobody lives in the street, and the cars do not move.
-- Going from one place to the next loads the page again.
+- Going from one place to the next stays in the page (`Game.goTo`): the
+  renderer, the cat's body and the person's body are kept, and everything
+  else (the world, the physics, the list, the HUD) is built again. It has
+  been tried in a headless browser from the market's title to the gym's and
+  played on from there, not on a phone or over many switches in a row.
 - A place can be at dawn (`dawn` on its level, `Graphics.setDawn`: the gym
   and the market) or at night (`night`, `Graphics.setNight`: the night
   shift). Everywhere else is the same afternoon.
