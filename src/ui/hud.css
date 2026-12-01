@@ -743,3 +743,18 @@
   color: var(--ink-soft);
   font-style: italic;
 }
+
+/* Put back where it last had its feet under it: a moment of dark, and then somewhere else. */
+.blink {
+  position: fixed;
+  inset: 0;
+  background: #14110e;
+  pointer-events: none;
+  animation: blink 0.9s ease-out forwards;
+}
+
+@keyframes blink {
+  0% { opacity: 1; }
+  35% { opacity: 1; }
+  100% { opacity: 0; }
+}

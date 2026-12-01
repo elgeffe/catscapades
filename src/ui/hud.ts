@@ -505,6 +505,15 @@ export class Hud {
     );
   }
 
+  /** The cat has been put back somewhere: the picture shuts its eyes for a moment, as anybody would. */
+  blink(): void {
+    const lid = el("div", "blink");
+    this.root.append(lid);
+    lid.addEventListener("animationend", () => lid.remove());
+    // Where animations are switched off, nothing would ever take it away again.
+    window.setTimeout(() => lid.remove(), 1200);
+  }
+
   /** Something has been found that was on no list. */
   found(find: Find, quietly = false): void {
     this.back.hidden = false;

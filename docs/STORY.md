@@ -628,12 +628,15 @@ street; the pegs, the duvet and the line; the loft, whose hatch comes untied
 when the line has been crossed; dinner through the skylight in three steps;
 the tom, who is proud, patrols his roof, can be stared down or brought the
 sandwich, and is remembered either way; his place in the sun; the water
-tank, and the hoarding towards the hills. Five finds: the trumpet, the
-sunbather's towel, the aerial, the chimney and the loft's roof. **Left out
+tank, and the hoarding towards the hills. Six finds: the trumpet, the
+sunbather's towel, the aerial, the chimney, the loft's roof, and how far
+down it is. **Left out
 for now:** the grey cat and her kittens, the crows, the weathervane, the
 easel, and the cat coming away from the chimney a different colour. The
-duvet lands on a balcony and not on anybody. A cat cannot fall off a roof:
-it will not walk off an edge, and it only jumps at what it can reach.
+duvet lands on a balcony and not on anybody. A cat can fall off a roof, and is put back
+where it last had its feet under it: walking and creeping it stops at an
+edge, but run flat out at one, or jumped at with nowhere to land, an edge
+with no wall on it is gone over.
 
 ### 3. The night shift
 

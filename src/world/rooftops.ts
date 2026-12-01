@@ -27,7 +27,7 @@ import type { PropKind } from "./prop-catalogue";
 
 /** How far down the streets are, and how far a cat falls before it is fetched back. */
 const DOWN = -14;
-const PIT = -2.2;
+const PIT = -4.5;
 const SOUTH = -4;
 const NORTH = 4;
 /** The four roofs, by their west and east edges. */
