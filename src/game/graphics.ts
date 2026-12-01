@@ -304,6 +304,24 @@ export class Graphics {
     this.scene.background = skyTexture(DAWN_SKY);
   }
 
+  /**
+   * Makes it night. There is no sun: what was the sun is a moon, high up,
+   * thin and blue. Everything else is turned well down, so that what lights
+   * the place is the lamps that are in it.
+   */
+  setNight(): void {
+    this.sun.color.set(0x9db4e6);
+    this.sun.intensity = 1.1;
+    this.around.color.set(0x55648c);
+    this.around.groundColor.set(0x2a2630);
+    this.around.intensity = 1.25;
+    this.overhead.color.set(0x8fa3cc);
+    this.overhead.intensity = 0.7;
+    this.scene.environmentIntensity = 0.08;
+    (this.scene.background as THREE.Texture | null)?.dispose();
+    this.scene.background = skyTexture(NIGHT_SKY);
+  }
+
   addLamps(lamps: readonly LampSpec[]): void {
     for (const lamp of lamps) {
       if (!lamp.shaded) {
@@ -410,6 +428,9 @@ type Sky = readonly (readonly [number, string])[];
 const AFTERNOON_SKY: Sky = [[0, "#7fb2e0"], [0.45, "#bcd9ef"], [0.52, "#f3e6cf"], [1, "#d9c9a8"]];
 /** Still blue overhead, and peach and gold where the sun has just come up. */
 const DAWN_SKY: Sky = [[0, "#6f8fc4"], [0.3, "#c3a9c4"], [0.42, "#f8a988"], [0.52, "#ffc27a"], [1, "#d8b88e"]];
+
+/** Dark overhead, and the glow of the town low down. */
+const NIGHT_SKY: Sky = [[0, "#0b1020"], [0.4, "#141a30"], [0.52, "#3a3040"], [1, "#1a1a22"]];
 
 /** A soft sky to see through the windows: an afternoon one unless told otherwise. */
 function skyTexture(sky: Sky = AFTERNOON_SKY): THREE.Texture {

@@ -13,7 +13,7 @@ the plan those are written from.
 | | The street | Built |
 | Chapter 2: The big city | The market | Built |
 | | The rooftops | Built |
-| | The night shift | Outline only |
+| | The night shift | Built |
 | Chapter 3: The big wild | The pound, The campsite, The high country | Outline only |
 | The finale | Everything (the return home) | Outline only |
 
@@ -494,7 +494,7 @@ opposite. It is the same record the choices are kept in.
 
 ## Chapter 2: The big city
 
-*The market and the rooftops are built. The night shift is outline only.*
+*All three places are built. What each leaves out is said at the end of its section.*
 
 The cat wakes up a long way from the cushion. It is not frightened, because
 it is a cat, but the list has changed without being asked: the first line of
@@ -694,6 +694,27 @@ the district with a torch, a van and a net.
   an excellent cardboard box, in a dry doorway, exactly the right size. It is
   the warden's. The card afterwards: "It was exactly the right size. That
   ought to have been a clue."
+
+**What of this is built** (`src/world/night.ts`,
+`src/game/scenes/night.ts`, the `night` list in `src/game/lists-city.ts`):
+a street with a tram line, a row of three restaurants and the alley behind
+them. The warden walks a beat with a torch that is a real cone of light,
+comes to look at any loud noise (a bin going over, the taxi's horn), and
+nets a cat that waits to be netted, which puts it back at the start with
+nothing lost. Three dinners: one for tipping the bins, one for sitting
+politely by the cook, one off a window sill along a ledge over a chained
+dog. The tram goes from one end of the street to the other and back, and a
+cat on it goes too, sat down if it likes. The choice is which of the keys,
+the torch and the net is in the cat's mouth when the tram gets to the end
+of the line; the warden then has no torch, or no net. The tom is
+remembered: beaten, he has had the first dinner; fed, he is sat in the
+passage and the first chase is called off. Four finds: the window sill, the
+taxi, the man with the umbrella, the lamp post. **Left out for now:** the
+station, the photo booth and the piano; the bin cats and their queen; the
+black cat at the tram stop; the heron, the moths and the rats; kitchens
+that keep to a clock; the tom actually walking through the beam (the warden
+only says that he did). The tram comes every half a minute and not every
+two.
 
 ## Chapter 3: The big wild
 
@@ -1021,9 +1042,8 @@ In rough order of how much each one unlocks. **The first five are built**, in
 a warden), `src/game/tasks.ts` (steps, lines that are rewritten, finds for
 the back of the page), `src/game/record.ts` (what was chosen and who was
 met, kept in the basket) and `src/game/scenes/` (what happens between the
-cast and the cat in one place). The market and the rooftops use all of them but the warden and the cat that
-cannot be faced down, which are tested on their own and wait for the night
-shift and chapter 3.
+cast and the cat in one place). Chapter 2 uses all of them but the cat that cannot be faced down, which is
+tested on its own and waits for chapter 3.
 
 1. **More than one kind of person.** Everything the person does now assumes
    one household. Strangers need a lighter version: a beat to walk, a thing

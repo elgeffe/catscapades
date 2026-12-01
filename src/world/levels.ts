@@ -3,6 +3,7 @@ import { buildGarden } from "./garden";
 import { buildGym } from "./gym";
 import { buildLevel, type Level } from "./level";
 import { buildMarket } from "./market";
+import { buildNight } from "./night";
 import { buildRooftops } from "./rooftops";
 import { buildStreet } from "./street";
 
@@ -12,9 +13,9 @@ import { buildStreet } from "./street";
  * knows where things are there.
  */
 
-export type LevelId = "tutorial" | "flat" | "garden" | "street" | "market" | "rooftops";
+export type LevelId = "tutorial" | "flat" | "garden" | "street" | "market" | "rooftops" | "night";
 
-export const LEVEL_ORDER: readonly LevelId[] = ["tutorial", "flat", "garden", "street", "market", "rooftops"];
+export const LEVEL_ORDER: readonly LevelId[] = ["tutorial", "flat", "garden", "street", "market", "rooftops", "night"];
 
 export function isLevelId(value: string | null): value is LevelId {
   return value !== null && (LEVEL_ORDER as readonly string[]).includes(value);
@@ -37,4 +38,5 @@ export const PLACES: Readonly<Record<LevelId, Place>> = {
   // The city. Nobody lives in any of it: who is about is a matter for each place's scene (`src/game/scenes`).
   market: { build: buildMarket, human: false, fly: false },
   rooftops: { build: buildRooftops, human: false, fly: false },
+  night: { build: buildNight, human: false, fly: false },
 };

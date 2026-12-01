@@ -565,6 +565,25 @@ export class CatLocomotion {
   }
 
   /**
+   * What the cat is standing on has moved, and the cat with it: everything
+   * about where it stands goes along by that much, and nothing about how it
+   * stands changes. A cat sat on a tram stays sat.
+   */
+  carry(dx: number, dz: number): void {
+    for (const girdle of [this.front, this.rear]) {
+      girdle.point.x += dx;
+      girdle.point.z += dz;
+    }
+    for (const id of LEG_IDS) {
+      const foot = this.feet[id];
+      for (const point of [foot.position, foot.landing, foot.lift]) {
+        point.x += dx;
+        point.z += dz;
+      }
+    }
+  }
+
+  /**
    * Picks up from a pose something else left the cat in (the end of a jump):
    * the girdles and paws are taken as they stand and the cat carries on at
    * `speed` along its heading.

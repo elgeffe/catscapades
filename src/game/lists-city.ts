@@ -217,3 +217,71 @@ export const rooftops: ListSpec = {
     };
   },
 };
+
+// ---- the night shift -----------------------------------------------------------------------------
+
+const TAKEN: Record<string, string> = {
+  keys: "Took the warden's keys for a ride on the tram",
+  torch: "Took the warden's torch for a ride on the tram",
+  net: "Took the warden's net for a ride on the tram",
+};
+
+export const night: ListSpec = {
+  order: "day",
+  spare: 1,
+  tasks: [
+    { id: "dinners", text: "Dine at three restaurants, round the back", goal: 3 },
+    { id: "tram", text: "Ride the tram to the end of the line" },
+    { id: "beam", text: "Be in the torchlight, and then not be" },
+    {
+      id: "warden",
+      text: "Take something of the warden's for a ride",
+      steps: [
+        { id: "taken", text: "Something out of the van is yours now" },
+        { id: "ride", text: "...and it has been to the end of the line" },
+      ],
+    },
+    { id: "poster", text: "Pass the lamp post on the corner" },
+    { id: "box", text: "Have a sit in that box" },
+  ],
+  finds: [
+    { id: "date", text: "Sat on the sill and watched two people not eat their dinner" },
+    { id: "taxi", text: "Found the horn" },
+    { id: "umbrella", text: "Waited for the tram with a man who wanted to wait alone" },
+    { id: "lamp", text: "Sat under your own photograph, facing the other way" },
+  ],
+  watch(simulation, ticker) {
+    const zones = simulation.level.zones as Record<"poster" | "box" | "van", Zone>;
+    let boxTime = 0;
+    let lampTime = 0;
+    simulation.listen({
+      story: (beat) => {
+        const [what, which] = beat.split(":");
+        if (what === "dinner") ticker.advance("dinners");
+        else if (beat === "tram:rode") ticker.advance("tram");
+        else if (beat === "beam:slipped") ticker.advance("beam");
+        else if (beat === "warden:taken") ticker.step("warden", "taken");
+        else if (what === "robbed" && which) {
+          ticker.rewrite("warden", which, TAKEN[which] ?? "Took something of the warden's for a ride");
+          ticker.step("warden", "taken");
+          ticker.step("warden", "ride");
+        } else if (beat === "date:watched") ticker.find("date");
+        else if (beat === "taxi:horn") ticker.find("taxi");
+        else if (beat === "umbrella:moved") ticker.find("umbrella");
+      },
+    });
+    return (dt) => {
+      const controller = simulation.controller;
+      const at = standing(simulation);
+      if (at) {
+        if (inZone(zones.poster, at)) ticker.advance("poster");
+        if (inZone(zones.van, at)) ticker.near("warden");
+      }
+      const sat = at !== null && controller.posture !== "stand";
+      lampTime = sat && inZone(zones.poster, at) ? lampTime + dt : 0;
+      if (lampTime > SETTLED) ticker.find("lamp");
+      boxTime = sat && !ticker.get("box").hidden && inZone(zones.box, at) ? boxTime + dt : 0;
+      if (boxTime > SETTLED) ticker.advance("box");
+    };
+  },
+};

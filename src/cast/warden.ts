@@ -58,6 +58,7 @@ export class Warden {
   private unseen = 0;
   private sweep = 0;
   private replan = 0;
+  private dazzled = 0;
 
   constructor(private readonly world: CastWorld, readonly stranger: Stranger, private readonly paths: Paths, spec: Partial<WardenSpec> = {}) {
     this.spec = { ...DEFAULTS, ...spec };
@@ -90,7 +91,8 @@ export class Warden {
   /** Something made a noise. Loud enough, and near enough, and they go and look. */
   hear(where: THREE.Vector3, loudness: number): void {
     if (this.state !== "beat" || loudness < 0.4) return;
-    if (where.distanceTo(this.stranger.position) > 16) return;
+    // A crash carries the length of a street. Something only just loud enough does not.
+    if (where.distanceTo(this.stranger.position) > 8 + loudness * 24) return;
     this.investigate(where, "What was that?");
   }
 
@@ -116,7 +118,8 @@ export class Warden {
       : body.yaw + Math.sin(this.sweep * 0.9) * 0.3;
     this.beamYaw += angleDelta(this.beamYaw, wantYaw) * (1 - Math.exp(-6 * dt));
 
-    this.seeing = this.lit(cat.centre);
+    this.dazzled = Math.max(0, this.dazzled - dt);
+    this.seeing = this.dazzled <= 0 && this.lit(cat.centre);
     const near = Math.hypot(cat.centre.x - body.position.x, cat.centre.z - body.position.z);
     if (this.seeing) {
       // Sat still in it, or creeping, a cat takes longer to be sure of than one running across it.
@@ -165,6 +168,12 @@ export class Warden {
         break;
       }
     }
+  }
+
+  /** Something else has their attention: whatever they were after, they are not after it now, and for `dazzled` seconds they see nothing else either. */
+  callOff(line: string | null, dazzled = 0): void {
+    this.dazzled = dazzled;
+    if (this.state !== "beat") this.lose(line);
   }
 
   private walking(): boolean {
