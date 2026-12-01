@@ -1842,6 +1842,11 @@ export class CatController {
   }
 
   /** Takes the paw off the thing and puts it back on the floor. */
+  /** Takes the paw off whatever it is laid against, as if it had been finished with (a thing that will go no further). */
+  letGo(): void {
+    if (this.nudging) this.endNudge();
+  }
+
   private endNudge(): void {
     const id = this.swipePaw;
     if (id && this.cat.locomotion.feet[id].held) {

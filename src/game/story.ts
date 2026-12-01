@@ -191,6 +191,23 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
     },
     loading: ["Piling up the snow", "Teaching the marmots to whistle", "Waking the lynx"],
   },
+  home: {
+    chapter: "The finale",
+    title: "Everything",
+    intro: [
+      "Home. The person cried, and fed you twice, and fell asleep on the sofa with the posters still in their lap. While you were away they put everything breakable up high and pushed it well back, and bought a robot vacuum, for the company.",
+      "The house has not changed at all. You have been to the city and up a mountain, and there is one thing left on the list, which is all of it, at once.",
+    ],
+    start: "Look at the mug",
+    outro: {
+      title: "The end",
+      text: [
+        "They laughed until they had to sit down again, in the middle of what used to be a house, and then they picked you up, and you let them.",
+        "The list is not finished. It was never going to be. But you know that now, and you have stopped minding.",
+      ],
+    },
+    loading: ["Pushing things back from the edge", "Charging the vacuum", "Finding the sun"],
+  },
 };
 
 /** The place that comes after `level`, or null after the last that there is. */

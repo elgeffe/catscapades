@@ -17,7 +17,7 @@ the plan those are written from.
 | Chapter 3: The big wild | The pound | Built |
 | | The campsite | Built |
 | | The high country | Built |
-| The finale | Everything (the return home) | Outline only |
+| The finale | Everything (the return home) | Built (the house only) |
 
 ## The cat
 
@@ -981,7 +981,7 @@ level left.
 
 ## The finale: Everything
 
-*Outline only. Nothing here is built.*
+*Built in the house alone; see "As built" at the end of this section.*
 
 The last level, and the only one that is a single piece of mischief. The cat
 is home. It has been to the city and up a mountain, it has every trick it
@@ -1104,6 +1104,35 @@ now, and has stopped minding.
 **The card at the end** counts it up: links in the chain, things knocked off
 things, things broken, the biggest thing moved, how far the ball got, and
 how long it all took from the mug to the bowl.
+
+**As built** (`src/world/home.ts`, `src/game/scenes/home.ts`,
+`src/game/lists-home.ts`): the house of chapter 1 as it was, with the
+person asleep on the sofa, the robot vacuum going round the sitting room
+and the dining end, the cat food on top of the fridge, the cat's blanket in
+its bed, and on the floor whatever came down the mountain
+(`choices.keepsake`). The plan is written already, one line per link:
+the book on the window seat, the lamp, the vase on the bookcase, the yarn
+on top of the cat tree, the vase on the dining table, the fruit bowl, the
+mug on the desk, and the keepsake put in the bed. A thing pushed to within
+a paw of an edge teeters there and stays (only a hard knock sends it
+over), and is poised; dotted lines run from the mug through each poised
+link to the next, bright where the next one is ready too. The person gets
+up for water every fifty seconds and puts one poised thing back; a crash
+wakes them, and they put back two. The vacuum bumps what is on the floor
+and goes the other way when swatted. One swat at the mug, with anything
+poised, and the camera follows the chain: each poised link goes over in
+turn and the rest stay standing; the yarn rolls off the tree and across
+the room picking up what is on the floor, the vacuum too if it is in the
+way; the food tips into the bowl, the blanket slides into the sun with
+the keepsake on it if it was in the bed, and the person gets up and
+laughs. Then the last line: a nap in the sun, on the blanket. Finds: the
+vacuum turned, the vacuum rolled up, the person woken, five things in the
+ball. **Left out for now:** the garden and the street joined on, so the
+chain stays indoors; the fridge, the tablecloth, the books stood on end,
+the washing line, the bins and the car; the cats on the wall and the
+robin; the person picking the cat up; the counting card at the end. The
+links are fixed, not found: the player chooses which to make ready, not
+what they are.
 
 ## One new thing at a time
 

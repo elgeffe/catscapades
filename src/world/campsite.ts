@@ -240,6 +240,7 @@ export function buildCampsite(physics: Physics, visual = true): Level {
     m.box("wood", 0x6f8a7c, [HUT_DOOR / 2, (hutH - 0.3) / 2, 0], [HUT_DOOR, hutH - 0.3, 0.04], { collide: "obstacle", grain: "y" });
   });
   // Lying along the inside edge of the open door, at its foot: in the way of its swinging shut, and of nothing else.
+  group.add(movers.hutDoor.group);
   put("stick", HUT.x - HUT_DOOR / 2 + 0.17, 0.02, HUT.z + hutD / 2 + 0.5, 0, { tag: "stick" });
   physics.refresh();
 

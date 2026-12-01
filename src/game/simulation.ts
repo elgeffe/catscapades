@@ -227,6 +227,14 @@ export class Simulation implements HumanWorld, CastWorld {
   readonly scene: Scene | null;
   /** The lamps of the place (by their tags) that are out tonight: the scene says, as it is set out. */
   readonly unlit = new Set<string>();
+  /** Something the camera should follow instead of the cat, while it is set: the chain going off, in the finale. */
+  watching: THREE.Vector3 | null = null;
+  /**
+   * Dotted lines the scene wants drawn, from one thing to what it would hit
+   * if it went: `lit` when the far end is ready too, so the line joins up.
+   * The scene keeps the list; whoever draws the game draws it.
+   */
+  readonly guides: { readonly from: THREE.Vector3; readonly to: THREE.Vector3; lit: boolean }[] = [];
   /** Where the cat last stood that it could be put back: somewhere solid, with nothing after it. */
   readonly safe = { position: new THREE.Vector3(), yaw: 0 };
   /** Seconds for which wherever the cat is is no place to put it back to: something is after it. */

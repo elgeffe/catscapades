@@ -13,6 +13,7 @@ import { FollowCamera } from "./camera";
 import { DotView } from "./dot-view";
 import { Bird } from "./bird";
 import { BirdView } from "./bird-view";
+import { GuideView } from "./guide-view";
 import { CastView } from "./cast-view";
 import type { CastModels } from "../cast/world";
 import type { StoryRecord } from "./record";
@@ -118,6 +119,7 @@ export class Game {
   /** What the day has cost the household so far. */
   readonly stats = { knocked: 0, broken: 0, shooed: 0, meows: 0 };
   private readonly aimMarker: THREE.Group;
+  private readonly guideView = new GuideView();
   private aimShown = 0;
   /** 0..1 as the marker closes in on something to pounce on. */
   private aimTight = 0;
@@ -214,6 +216,7 @@ export class Game {
       graphics.special.push({ mesh: fur.skinMesh, material: flat });
     }
 
+    scene.add(this.guideView.group);
     this.aimMarker = createAimMarker();
     this.aimMarker.visible = false;
     scene.add(this.aimMarker);
@@ -333,7 +336,11 @@ export class Game {
     const controller = simulation.controller;
     cat.centre(centre);
     const velocity = cat.locomotion.velocity;
-    this.camera.update(dt, centre, cat.heading, Math.hypot(velocity.x, velocity.z));
+    // The chain in the finale takes the camera away from the cat, and gives it back.
+    const watching = simulation.watching;
+    if (watching) this.camera.update(dt, watching, this.camera.yaw, 0);
+    else this.camera.update(dt, centre, cat.heading, Math.hypot(velocity.x, velocity.z));
+    this.guideView.update(simulation.guides);
 
     // Where the cat will land.
     const aiming = controller.aiming && controller.aimValid;
