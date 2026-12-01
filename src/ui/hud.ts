@@ -1,4 +1,5 @@
 import type { Quality } from "../game/graphics";
+import { MAX_CHONK } from "../cat/anatomy";
 import { NAME_LENGTH, tidyName, type Settings } from "../game/settings";
 import { nextLevel, STORY } from "../game/story";
 import type { Task } from "../game/tasks";
@@ -266,7 +267,7 @@ export class Hud {
           this.changed("coat");
         },
       ),
-      this.slider("Chonkiness", 0, 1, () => settings.chonk, (value, settled) => {
+      this.slider("Chonkiness", 0, MAX_CHONK, () => settings.chonk, (value, settled) => {
         settings.chonk = value;
         this.changed("chonk", settled);
       }),

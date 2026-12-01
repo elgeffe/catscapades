@@ -1,3 +1,4 @@
+import { MAX_CHONK } from "../cat/anatomy";
 import type { Quality } from "./graphics";
 
 /**
@@ -50,7 +51,7 @@ export function loadSettings(): Settings {
     if (quality) settings.quality = quality;
     if (typeof values.coat === "string") settings.coat = values.coat;
     if (typeof values.name === "string") settings.name = tidyName(values.name);
-    settings.chonk = between(values.chonk, 0, 1, settings.chonk);
+    settings.chonk = between(values.chonk, 0, MAX_CHONK, settings.chonk);
     settings.volume = between(values.volume, 0, 1, settings.volume);
     if (typeof values.music === "boolean") settings.music = values.music;
     settings.sensitivity = between(values.sensitivity, 0.3, 2.5, settings.sensitivity);
