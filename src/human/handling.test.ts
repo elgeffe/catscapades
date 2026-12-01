@@ -104,7 +104,7 @@ describe("where they stand to get a hand to something", () => {
     const nav = sim.human!.nav;
     // The mug's place on the coffee table, from between the table and the sofa.
     const mug = theOne(sim, "mug", -2.05, -2.0);
-    const from = sim.level.nav.nodes.sofaSide as readonly [number, number];
+    const from = sim.home.nav.nodes.sofaSide as readonly [number, number];
     const off = nav.approach(from[0], from[1], mug.home, 0.42, 1.08, path);
     expect(off).toBeGreaterThan(0.42);
     expect(off).toBeLessThan(0.8);
@@ -116,7 +116,7 @@ describe("where they stand to get a hand to something", () => {
     const sim = await house();
     const nav = sim.human!.nav;
     const lamp = sim.props.byTag("deskLamp")[0]!;
-    const from = sim.level.nav.nodes.study as readonly [number, number];
+    const from = sim.home.nav.nodes.study as readonly [number, number];
     const off = nav.approach(from[0], from[1], lamp.home, 0.42, 1.08, path);
     expect(off).toBeLessThan(0.9);
     const desk = sim.level.zones.desk;
@@ -129,8 +129,8 @@ describe("where they stand to get a hand to something", () => {
     const sim = await house();
     const nav = sim.human!.nav;
     const lamp = sim.props.byTag("bedLamp")[0]!;
-    const from = sim.level.nav.nodes.bedroom as readonly [number, number];
-    const south = sim.level.nav.nodes.bedroomSouth as readonly [number, number];
+    const from = sim.home.nav.nodes.bedroom as readonly [number, number];
+    const south = sim.home.nav.nodes.bedroomSouth as readonly [number, number];
     expect(nav.approach(from[0], from[1], lamp.home, 0.42, 1.08, path)).toBeLessThan(0.6);
     expect(path.some((point) => Math.hypot(point.x - south[0], point.z - south[1]) < 0.01)).toBe(true);
     expect(end(from).z).toBeLessThan(-2.7);
@@ -142,7 +142,7 @@ describe("where they stand to get a hand to something", () => {
     const nav = sim.human!.nav;
     // A frame on the cabinet against the wall between the living room and the bedroom, asked for from the bedroom.
     const frame = theOne(sim, "frame", 2.1, 0.25);
-    const from = sim.level.nav.nodes.bedroom as readonly [number, number];
+    const from = sim.home.nav.nodes.bedroom as readonly [number, number];
     expect(nav.approach(from[0], from[1], frame.home, 0.42, 1.08, path)).toBeLessThan(0.8);
     expect(end(from).x).toBeLessThan(2.1);
     expect(path.length).toBeGreaterThan(1);
@@ -151,7 +151,7 @@ describe("where they stand to get a hand to something", () => {
   it("is nowhere, for something in the middle of the bed", async () => {
     const sim = await house();
     const nav = sim.human!.nav;
-    const from = sim.level.nav.nodes.bedroom as readonly [number, number];
+    const from = sim.home.nav.nodes.bedroom as readonly [number, number];
     expect(nav.approach(from[0], from[1], new THREE.Vector3(5.0, 0.62, -1.7), 0.42, 0.86, path)).toBe(Infinity);
     expect(path).toHaveLength(0);
   });

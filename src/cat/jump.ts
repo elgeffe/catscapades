@@ -118,7 +118,7 @@ const HIND_KEYS: readonly Key[] = [
 
 const SCAN_START = 0.12;
 const SCAN_STEP = 0.04;
-const SCAN_COUNT = 54;
+const SCAN_COUNT = 68;
 /** Height difference between neighbouring samples that counts as an edge rather than a step. */
 const EDGE = 0.13;
 const SAME = 0.05;
@@ -128,6 +128,14 @@ const REARS = [0.5, 1] as const;
 /** The steepest it leans into a jump, and how nearly upright it stands reared right up, radians above level. */
 const STEEPEST = 1.35;
 const REARED = 1.5;
+/**
+ * How much further a jump held to full power carries than one tapped, metres:
+ * up onto something, out and down onto something, and across to something
+ * level. This is the long leap: off the bed and onto a stool on the far side
+ * of the rug, or from the table to the worktop without touching the floor. A
+ * tap is as it always was, so the near thing is still what a tap goes for.
+ */
+const POWER_REACH = { up: 0.45, down: 1.3, over: 1.05 } as const;
 /** How much higher a jump held to full power goes than one tapped, metres. */
 const POWER_LIFT = 0.1;
 /** Sideways offsets of the lines `plan` looks along, metres; straight ahead first. */
@@ -381,6 +389,8 @@ export class CatJump {
     const half = locomotion.restLength / 2;
     const top = base + MAX_JUMP_UP + 0.01;
     const bottom = base - MAX_JUMP_DOWN;
+    // Only a jump that is really being held is stretched: the little there is in one the cat makes of its own accord changes nothing.
+    const stretch = clamp01((power - 0.2) / 0.8);
     const startX = origin.x + dz * shift;
     const startZ = origin.z - dx * shift;
     // A cat with something over it (a table top, the next shelf up a cat tree) cannot get onto
@@ -429,9 +439,9 @@ export class CatJump {
       const kind: JumpKind = rise > EDGE ? "up" : rise < -EDGE ? "down" : "over";
       if (want === "up" ? kind !== "up" : want === "rest" && kind === "up") continue;
       let reachable: boolean;
-      if (kind === "up") reachable = rise <= MAX_JUMP_UP && distance <= lerp(1.5, 0.9, rise / MAX_JUMP_UP) + speed * 0.12;
-      else if (kind === "down") reachable = distance <= 0.85 + speed * 0.2;
-      else reachable = distance <= 1.25 + speed * 0.15;
+      if (kind === "up") reachable = rise <= MAX_JUMP_UP && distance <= lerp(1.5, 0.9, rise / MAX_JUMP_UP) + speed * 0.12 + stretch * POWER_REACH.up;
+      else if (kind === "down") reachable = distance <= 0.85 + speed * 0.2 + stretch * POWER_REACH.down;
+      else reachable = distance <= 1.25 + speed * 0.15 + stretch * POWER_REACH.over;
       // Nothing much taller than both ends can be cleared on the way.
       if (passed - Math.max(base, h) > 0.75) reachable = false;
       if (!reachable) continue;

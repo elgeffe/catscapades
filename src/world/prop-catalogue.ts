@@ -684,6 +684,117 @@ export const PROPS = {
       return group(mesh(box(0.008, 0.003, 0.12, 0.001), material("metal", tint), 0, 0, -0.01), bowl);
     },
   },
+  flowerpot: {
+    shapes: [cyl(0.06, 0.066)],
+    mass: 0.5,
+    fragile: 3,
+    loudness: 0.6,
+    sound: "ceramic",
+    radius: 0.07,
+    tint: 0xc0704a,
+    build(tint) {
+      const soil = mesh(new THREE.CircleGeometry(0.056, 18), material("matte", 0x4a372b), 0, 0.045, 0);
+      soil.rotation.x = -Math.PI / 2;
+      const stem = mesh(new THREE.CylinderGeometry(0.004, 0.005, 0.11, 6), material("matte", 0x5f8a4a), 0, 0.1, 0);
+      const leaf = mesh(new THREE.SphereGeometry(0.03, 8, 6), material("matte", 0x6a9a52), 0.02, 0.08, 0.005);
+      leaf.scale.set(1, 0.3, 0.6);
+      const bloom = mesh(new THREE.SphereGeometry(0.028, 10, 8), material("matte", 0xe9b93c), 0, 0.165, 0);
+      bloom.scale.y = 0.6;
+      return group(mesh(vessel(0.045, 0.066, 0.12, 0.008, 20), material("matte", tint)), soil, stem, leaf, bloom);
+    },
+  },
+  gnome: {
+    shapes: [cyl(0.13, 0.07)],
+    mass: 0.9,
+    friction: 0.7,
+    fragile: 3.6,
+    loudness: 0.65,
+    sound: "ceramic",
+    radius: 0.1,
+    tint: 0xc8372d,
+    build(tint) {
+      const coat = mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.13, 16), material("ceramic", 0x3f6f9a), 0, -0.065, 0);
+      const head = mesh(new THREE.SphereGeometry(0.045, 14, 10), material("ceramic", 0xe8b796), 0, 0.03, 0);
+      const beard = mesh(new THREE.ConeGeometry(0.04, 0.08, 12), material("ceramic", 0xf3efe7), 0, -0.015, 0.03);
+      beard.rotation.x = Math.PI;
+      const hat = mesh(new THREE.ConeGeometry(0.048, 0.1, 14), material("ceramic", tint), 0, 0.1, 0);
+      return group(coat, head, beard, hat);
+    },
+  },
+  sausage: {
+    shapes: [cube(0.032, 0.032, 0.13)],
+    mass: 0.08,
+    friction: 0.9,
+    loudness: 0.08,
+    sound: "soft",
+    radius: 0.07,
+    tint: 0x9a5a3c,
+    carry: [0, 0, 0],
+    ccd: true,
+    build(tint) {
+      const body = mesh(new THREE.CapsuleGeometry(0.016, 0.1, 6, 10), material("plastic", tint));
+      body.rotation.x = Math.PI / 2;
+      return group(body);
+    },
+  },
+  wateringCan: {
+    // The spout is solid too, so that it lies on its side the way one does.
+    shapes: [cyl(0.11, 0.085), { type: "box", half: [0.07, 0.012, 0.012], offset: [0.15, 0.03, 0], share: 0.05 }],
+    mass: 1.0,
+    friction: 0.6,
+    angularDamping: 0.5,
+    loudness: 0.75,
+    sound: "metal",
+    liquid: 0x8fb9d6,
+    radius: 0.13,
+    tint: 0x4f8a5c,
+    build(tint) {
+      const spout = mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.2, 10), material("metal", tint), 0.15, 0.03, 0);
+      spout.rotation.z = -Math.PI / 2 + 0.5;
+      const rose = mesh(new THREE.CylinderGeometry(0.03, 0.014, 0.03, 12), material("metal", tint), 0.235, 0.08, 0);
+      rose.rotation.z = -Math.PI / 2 + 0.5;
+      const handle = mesh(new THREE.TorusGeometry(0.07, 0.008, 8, 18, Math.PI), material("metal", tint), -0.085, 0.02, 0);
+      handle.rotation.z = Math.PI / 2;
+      const water = mesh(new THREE.CircleGeometry(0.078, 20), material("matte", 0x6f9fbd), 0, 0.07, 0);
+      water.rotation.x = -Math.PI / 2;
+      water.name = "liquid";
+      return group(mesh(vessel(0.08, 0.085, 0.22, 0.004, 24), material("metal", tint)), spout, rose, handle, water);
+    },
+  },
+  ball: {
+    shapes: [{ type: "ball", radius: 0.09 }],
+    mass: 0.15,
+    restitution: 0.55,
+    linearDamping: 0.5,
+    angularDamping: 0.6,
+    loudness: 0.2,
+    sound: "plastic",
+    radius: 0.09,
+    tint: 0xd9573f,
+    build(tint) {
+      const band = mesh(new THREE.TorusGeometry(0.088, 0.008, 8, 28), material("plastic", 0xf3efe7));
+      band.rotation.x = Math.PI / 2;
+      return group(mesh(new THREE.SphereGeometry(0.09, 22, 16), material("plastic", tint)), band);
+    },
+  },
+  sandwich: {
+    shapes: [cube(0.11, 0.045, 0.11)],
+    mass: 0.1,
+    friction: 0.9,
+    loudness: 0.06,
+    sound: "soft",
+    radius: 0.07,
+    tint: 0xe9d3a4,
+    carry: [0, 0, 0.02],
+    ccd: true,
+    build(tint) {
+      return group(
+        mesh(box(0.11, 0.016, 0.11, 0.004), material("fabric", tint), 0, 0.0145, 0),
+        mesh(box(0.115, 0.012, 0.115), material("matte", 0x6f9a52)),
+        mesh(box(0.11, 0.016, 0.11, 0.004), material("fabric", tint), 0, -0.0145, 0),
+      );
+    },
+  },
 } satisfies Record<string, PropSpec>;
 
 export type PropKind = keyof typeof PROPS;

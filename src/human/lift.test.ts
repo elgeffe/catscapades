@@ -267,7 +267,7 @@ describe("a cat that stays where it has been told not to be", () => {
     expect(sim.catGround).toBeLessThan(0.03);
     expect(inZone(sim.level.zones.desk, cat)).toBe(false);
     expect(Math.hypot(cat.x - ON_DESK.x, cat.z - ON_DESK.z)).toBeGreaterThan(1.8);
-    expect(Math.min(...sim.level.setDowns.map((spot) => Math.hypot(spot.x - cat.x, spot.z - cat.z)))).toBeLessThan(0.5);
+    expect(Math.min(...sim.home.setDowns.map((spot) => Math.hypot(spot.x - cat.x, spot.z - cat.z)))).toBeLessThan(0.5);
     expect(Math.hypot(cat.x - human.position.x, cat.z - human.position.z)).toBeGreaterThan(0.3);
 
     // That was not getting out of it.
@@ -334,7 +334,7 @@ describe("a cat that stays where it has been told not to be", () => {
     const cat = sim.catCentre(new THREE.Vector3());
     expect(sim.catGround).toBeLessThan(0.03);
     // By its bowls: the nearest open floor to the kitchen.
-    const bowls = sim.level.setDowns[1] as THREE.Vector3;
+    const bowls = sim.home.setDowns[1] as THREE.Vector3;
     expect(Math.hypot(cat.x - bowls.x, cat.z - bowls.z)).toBeLessThan(0.5);
     // It came down beside them and not onto their feet: it was facing them, so it turned.
     expect(Math.hypot(cat.x - human.position.x, cat.z - human.position.z)).toBeGreaterThan(0.3);

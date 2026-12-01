@@ -11,10 +11,14 @@ import { propName } from "../world/names";
 import type { Prop } from "../world/props";
 import { FollowCamera } from "./camera";
 import { DotView } from "./dot-view";
+import { Bird } from "./bird";
+import { BirdView } from "./bird-view";
 import { FlyView } from "./fly-view";
 import { Graphics, type Quality } from "./graphics";
 import type { InputState } from "./input";
+import type { LevelId } from "../world/levels";
 import { Simulation } from "./simulation";
+import { STORY } from "./story";
 import { Tasks } from "./tasks";
 
 /**
@@ -26,6 +30,8 @@ export interface GameOptions {
   readonly quality: Quality;
   readonly coat: string;
   readonly chonk: number;
+  /** Which place to play in. */
+  readonly level: LevelId;
   /** Fur shell count; leave out to follow the quality setting. */
   readonly shells?: number;
   /** Called between the slow parts of loading, so that a loading screen can say what is going on. */
@@ -52,11 +58,12 @@ export class Game {
       shells: options.shells ?? SHELLS[options.quality],
       cell: CELL[options.quality],
     });
-    await options.onProgress?.("Waking the human");
+    const loading = STORY[options.level].loading;
+    await options.onProgress?.(loading[0]);
     const humanModel = new HumanModel();
-    await options.onProgress?.("Furnishing the flat");
-    const simulation = await Simulation.create({ visual: true, model, humanModel });
-    await options.onProgress?.("Opening the curtains");
+    await options.onProgress?.(loading[1]);
+    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level });
+    await options.onProgress?.(loading[2]);
     return new Game(canvas, simulation, model, humanModel, options.quality, options.shells);
   }
 
@@ -76,6 +83,7 @@ export class Game {
 
   private readonly kibble: THREE.Mesh;
   private readonly flyView: FlyView | null;
+  private readonly birdView: BirdView | null;
   /** True once the cat has got its mouth to the fly it caught. */
   private flyEaten = false;
   private readonly dotView = new DotView();
@@ -102,8 +110,10 @@ export class Game {
     const graphics = new Graphics(canvas, quality);
     this.graphics = graphics;
     const scene = graphics.scene;
-    scene.add(simulation.level.group, simulation.props.group, model.group, humanModel.group);
-    graphics.setSun(simulation.level.sun, simulation.level.bounds);
+    scene.add(simulation.level.group, simulation.props.group, model.group);
+    if (simulation.human) scene.add(humanModel.group);
+    graphics.setSun(simulation.level.sun, simulation.level.bounds, simulation.level.openAir);
+    if (simulation.level.dawn) graphics.setDawn();
     graphics.addLamps(simulation.level.lamps);
 
     // Fur, eyes and whiskers take no part in ambient occlusion; the cat does, as one solid shape the size
@@ -129,13 +139,14 @@ export class Game {
       new THREE.SphereGeometry(0.07, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.95, flatShading: true }),
     );
-    this.kibble.position.copy(simulation.level.bowl);
-    this.kibble.position.y -= 0.03;
+    if (simulation.level.bowl) this.kibble.position.copy(simulation.level.bowl).y -= 0.03;
     this.kibble.visible = false;
     scene.add(this.kibble);
 
-    this.flyView = simulation.fly ? new FlyView() : null;
+    this.flyView = simulation.fly?.kind === "fly" ? new FlyView() : null;
     if (this.flyView) scene.add(this.flyView.group, this.flyView.haze);
+    this.birdView = simulation.fly instanceof Bird ? new BirdView() : null;
+    if (this.birdView) scene.add(this.birdView.group);
     scene.add(this.dotView.group);
 
     this.aimMarker = createAimMarker();
@@ -271,6 +282,7 @@ export class Game {
       else if (controller.eating > 0 && controller.eating < 0.6) this.flyEaten = true;
       this.flyView.update(fly, this.flyEaten, dt, this.graphics.camera.quaternion);
     }
+    if (fly instanceof Bird) this.birdView?.update(fly, dt);
     this.dotView.update(simulation.dot, dt);
 
     const kibble = simulation.kibble;
@@ -330,8 +342,11 @@ export class Game {
     else if (simulation.focus) out.push({ action: "swipe", text: `Swat the ${propName(simulation.focus.kind)}` });
     if (simulation.pushable) out.push({ action: "swipe", text: "Hold to push it slowly" });
     const quarry = simulation.pounceTarget();
-    if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? "fly" : quarry === "dot" ? "red dot" : propName(quarry.kind)}` });
+    if (quarry) out.push({ action: "jump", text: `Hold to pounce on the ${quarry === "fly" ? simulation.fly?.kind ?? "fly" : quarry === "dot" ? "red dot" : propName(quarry.kind)}` });
     else if (simulation.lapAhead) out.push({ action: "jump", text: "Jump up on their lap" });
+    // Where the list is there to teach, what to press for the next thing on it, unless that button has just been spoken for.
+    const hints = this.tasks.current?.hints.filter((hint) => !out.some((prompt) => prompt.action === hint.action));
+    if (hints) out.unshift(...hints);
     return out;
   }
 

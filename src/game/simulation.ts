@@ -9,11 +9,13 @@ import { clamp } from "../core/math";
 import { Human, type HumanMoment, type HumanMood, type HumanWorld } from "../human/human";
 import type { HumanModel } from "../human/human-model";
 import { Physics } from "../physics/physics";
-import { buildLevel, type Level } from "../world/level";
+import type { Home, Level } from "../world/level";
+import { PLACES, type LevelId } from "../world/levels";
 import type { PropKind } from "../world/prop-catalogue";
 import { Props, type Prop } from "../world/props";
 import { CatBody } from "./cat-body";
 import { Dot, type DotCat } from "./dot";
+import { Bird } from "./bird";
 import { Fly, type FlyThreat } from "./fly";
 
 /**
@@ -83,6 +85,8 @@ export interface SimulationOptions {
   readonly human?: boolean;
   /** False leaves it without a fly. */
   readonly fly?: boolean;
+  /** Which place this is. Left out, it is the flat. */
+  readonly level?: LevelId;
 }
 
 const va = new THREE.Vector3();
@@ -116,6 +120,8 @@ const NUDGE_FORESIGHT = 0.5;
 const NUDGE_STEP = 0.05;
 /** How far off the cat will catch somebody's eye while it is about it, metres. */
 const AUDIENCE_RANGE = 9;
+/** How far up towards the sun to look for whatever is throwing a shadow, out of doors, metres. */
+const SKY = 30;
 /** How thick through somebody standing with the cat in their hands is, metres from the middle of them. */
 const HOLDER_GIRTH = 0.2;
 /** How near a lap the cat has to be before it is worth asking whether it could jump up on it, metres; and how near the middle of it a jump has to land to count. */
@@ -140,6 +146,7 @@ export class Simulation implements HumanWorld {
     return new Simulation(physics, options);
   }
 
+  readonly levelId: LevelId;
   readonly level: Level;
   readonly props: Props;
   readonly cat: Cat;
@@ -190,7 +197,9 @@ export class Simulation implements HumanWorld {
   private touchNear = 0;
 
   private constructor(readonly physics: Physics, options: SimulationOptions) {
-    this.level = buildLevel(physics, options.visual ?? false);
+    this.levelId = options.level ?? "flat";
+    const place = PLACES[this.levelId];
+    this.level = place.build(physics, options.visual ?? false);
     this.props = new Props(physics);
     this.props.spawnAll(this.level.props);
     this.cat = new Cat(physics.environment, { model: options.model });
@@ -261,8 +270,11 @@ export class Simulation implements HumanWorld {
       onSpill: (prop, where) => this.emit("spill", prop, where),
       onFall: (prop, drop) => this.emit("fall", prop, drop),
     };
-    this.human = options.human === false ? null : new Human(this, options.humanModel ?? null);
-    this.fly = options.fly === false ? null : new Fly(physics, this.level.flyHaunt);
+    // Nobody is in who does not live here, or who is out for the morning.
+    this.human = options.human === false || !place.human || !this.level.home ? null : new Human(this, options.humanModel ?? null);
+    this.fly = options.fly === false || !place.fly ? null
+      : place.fly === "bird" ? new Bird(physics, this.level.flyHaunt, this.level.perches ?? [])
+      : new Fly(physics, this.level.flyHaunt);
     this.dot = new Dot(physics);
   }
 
@@ -287,10 +299,17 @@ export class Simulation implements HumanWorld {
 
   // ---- what the person can see of the world, and do to it ----------------------------------
 
+  /** What makes this place somewhere a person lives. Only they ask, and they are only here if it is. */
+  get home(): Home {
+    const home = this.level.home;
+    if (!home) throw new Error(`Nobody lives in "${this.levelId}".`);
+    return home;
+  }
+
   /** True when the cat has its nose over a full bowl. */
   get canEat(): boolean {
-    if (!this.bowlFull || this.carried) return false;
     const bowl = this.level.bowl;
+    if (!bowl || !this.bowlFull || this.carried) return false;
     const mouth = this.controller.mouth(vc);
     return Math.hypot(mouth.x - bowl.x, mouth.z - bowl.z) < 0.3 && Math.abs(mouth.y - bowl.y) < 0.45;
   }
@@ -514,6 +533,12 @@ export class Simulation implements HumanWorld {
   /** True if the sun reaches `point` through a window. */
   sunlit(point: THREE.Vector3): boolean {
     const sun = this.level.sun;
+    if (this.level.openAir) {
+      // Out of doors it is in the sun unless something stands between: a fence, a shed, a tree.
+      va.copy(sun).multiplyScalar(-1);
+      vb.copy(point).addScaledVector(va, 0.2);
+      return this.physics.raycast(vb, va, SKY, "solid") >= SKY;
+    }
     for (const opening of this.level.sunWindows) {
       const travel = opening.along === "x" ? sun.z : sun.x;
       if (Math.abs(travel) < 1e-4) continue;
@@ -626,7 +651,8 @@ export class Simulation implements HumanWorld {
    */
   private reachFly(): boolean {
     const fly = this.fly;
-    if (!fly || fly.state !== "flying") return false;
+    // A bird on the wing is not to be had with a paw.
+    if (!fly || fly.kind !== "fly" || fly.state !== "flying") return false;
     const locomotion = this.cat.locomotion;
     const chest = locomotion.chest;
     const point = this.swatPoint.copy(fly.position).addScaledVector(fly.velocity, SWAT_LEAD);
@@ -710,8 +736,10 @@ export class Simulation implements HumanWorld {
     const rise = fly.position.y - paws.y;
     if (Math.hypot(fly.position.x - paws.x, fly.position.z - paws.z) > CATCH_REACH || rise < -0.05 || rise > 0.2) return false;
     fly.catch();
-    this.snacking = true;
     this.emit("catch", "pounce");
+    // A fly is eaten where it lies. A bird is held for as long as it will be, which is not long.
+    if (fly.kind !== "fly") return false;
+    this.snacking = true;
     return true;
   }
 
@@ -846,7 +874,7 @@ export class Simulation implements HumanWorld {
     this.pawPrevious.copy(position);
     const locomotion = this.cat.locomotion;
     const fly = this.fly;
-    if (fly?.about && fly.position.distanceToSquared(position) < SWAT_REACH * SWAT_REACH) {
+    if (fly?.about && fly.kind === "fly" && fly.position.distanceToSquared(position) < SWAT_REACH * SWAT_REACH) {
       // Knocked down, and that is the end of it.
       fly.catch();
       fly.velocity.set(velocity.x * 0.25, 0, velocity.z * 0.25);
@@ -942,7 +970,7 @@ export class Simulation implements HumanWorld {
   private bite(mouth: THREE.Vector3): boolean {
     if (this.carried) return false;
     const bowl = this.level.bowl;
-    if (this.bowlFull && Math.hypot(mouth.x - bowl.x, mouth.z - bowl.z) < 0.22 && Math.abs(mouth.y - bowl.y) < 0.25) {
+    if (bowl && this.bowlFull && Math.hypot(mouth.x - bowl.x, mouth.z - bowl.z) < 0.22 && Math.abs(mouth.y - bowl.y) < 0.25) {
       // Dinner comes before theft.
       this.controller.eat(bowl, this.kibble * 3.4);
       this.emit("eat");

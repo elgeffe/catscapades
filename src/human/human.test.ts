@@ -86,13 +86,13 @@ describe("the walking network", () => {
     const human = (await Simulation.create()).human;
     expect(human).not.toBeNull();
     const nav = human!.nav;
-    for (const [a, b] of sim.level.nav.edges) {
-      const from = sim.level.nav.nodes[a] as readonly [number, number];
-      const to = sim.level.nav.nodes[b] as readonly [number, number];
+    for (const [a, b] of sim.home.nav.edges) {
+      const from = sim.home.nav.nodes[a] as readonly [number, number];
+      const to = sim.home.nav.nodes[b] as readonly [number, number];
       expect(nav.clear(from[0], from[1], to[0], to[1]), `${a} to ${b}`).toBeGreaterThan(0.999);
     }
-    for (const [name, station] of Object.entries(sim.level.stations)) {
-      const node = sim.level.nav.nodes[station.node] as readonly [number, number];
+    for (const [name, station] of Object.entries(sim.home.stations)) {
+      const node = sim.home.nav.nodes[station.node] as readonly [number, number];
       const stand = station.entry ?? station.position;
       expect(nav.clear(node[0], node[1], stand.x, stand.z), `${station.node} to ${name}`).toBeGreaterThan(0.999);
     }
@@ -102,8 +102,8 @@ describe("the walking network", () => {
     const sim = await Simulation.create();
     const human = sim.human!;
     const path: THREE.Vector3[] = [];
-    expect(sim.level.setDowns.length).toBeGreaterThan(1);
-    for (const spot of sim.level.setDowns) {
+    expect(sim.home.setDowns.length).toBeGreaterThan(1);
+    for (const spot of sim.home.setDowns) {
       // From the desk, where the day starts; from the far end of the kitchen; and from the sofa.
       for (const [x, z] of [[human.position.x, human.position.z], [-3.2, 3.0], [-1.6, -1.6]] as const) {
         const which = `${spot.x}, ${spot.z} from ${x.toFixed(1)}, ${z.toFixed(1)}`;
@@ -122,7 +122,7 @@ describe("the human", () => {
     const sim = await Simulation.create();
     const human = sim.human!;
     expect(human.body.sitting).toBeGreaterThan(0.9);
-    const coffee = sim.level.stations.coffee;
+    const coffee = sim.home.stations.coffee;
     const took = until(sim, 70, () => human.activity.kind === "station" && human.activity.name === "coffee" && human.activity.stage === "use");
     expect(took).toBeGreaterThan(0);
     expect(Math.hypot(human.position.x - coffee.position.x, human.position.z - coffee.position.z)).toBeLessThan(0.15);
@@ -211,7 +211,7 @@ describe("the human", () => {
   it("fills the bowl for a cat that asks, and the cat eats", async () => {
     const sim = await Simulation.create();
     const diary = watch(sim);
-    const bowl = sim.level.bowl;
+    const bowl = sim.home.bowl;
     sim.teleport(new THREE.Vector3(bowl.x - 0.3, 0, bowl.z), HALF);
     for (let index = 0; index < 3; index += 1) {
       press(sim, "meow");
@@ -314,7 +314,8 @@ describe("the human", () => {
     for (const line of called) expect(POUNCE_LINES).toContain(line);
     for (let index = 1; index < called.length; index += 1) expect(called[index]).not.toBe(called[index - 1]);
     for (const moment of ["scold", "shoo", "alarm"] as const) expect(diary.moments).not.toContain(moment);
-  });
+    // Most of a minute and a half of play: it takes about as long to work out as a test is given unless it asks for more.
+  }, 20000);
 
   it("can be asked for it: a meow in front of the sofa wakes them, and out it comes", async () => {
     const sim = await Simulation.create();
