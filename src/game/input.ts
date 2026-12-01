@@ -329,6 +329,8 @@ const STROKE_DISTANCE = 36;
 const DEAD = 0.12;
 const GALLOP = 1.22;
 const DRAG = 1.55;
+/** CSS pixels a finger gathering for a leap must be dragged before it aims the leap. */
+const AIM_DEAD = 16;
 /** Share of the screen's width, from the left, where a new thumb becomes the stick. */
 const LEFT_ZONE = 0.42;
 
@@ -386,8 +388,8 @@ interface Finger {
 /** What the touch overlay needs to draw, in CSS pixels. Read-only outside this file. */
 export interface TouchView {
   stick: { x: number; y: number; knobX: number; knobY: number; radius: number; gait: ReturnType<typeof stickGait> } | null;
-  /** A finger gathering for a leap, and for how long it has been. */
-  coil: { x: number; y: number; seconds: number } | null;
+  /** A finger gathering for a leap, and for how long it has been; `aimX`/`aimY` is where it has been dragged to aim, if it has. */
+  coil: { x: number; y: number; seconds: number; aimX: number | null; aimY: number | null } | null;
   push: { x: number; y: number } | null;
 }
 
@@ -554,6 +556,8 @@ export class TouchControls {
     this.view.coil = null;
     this.view.push = null;
     const radius = clampNumber(Math.min(window.innerWidth, window.innerHeight) * 0.13, 46, 72);
+    let aimX = 0;
+    let aimY = 0;
 
     for (const finger of this.fingers.values()) {
       const age = now - finger.time;
@@ -610,10 +614,21 @@ export class TouchControls {
           finger.lastX = finger.x;
           finger.lastY = finger.y;
           break;
-        case "coil":
+        case "coil": {
           frame.jump = true;
-          this.view.coil = { x: finger.x0, y: finger.y0, seconds: age - HOLD_TIME };
+          // Drag the same finger to aim: up is away from the camera, as on the stick. The leap only
+          // takes its direction from it, the cat stays where it is while it gathers.
+          const dx = finger.x - finger.x0;
+          const dy = finger.y - finger.y0;
+          const length = Math.hypot(dx, dy);
+          const aiming = length > AIM_DEAD;
+          if (aiming) {
+            aimX = dx / length;
+            aimY = -dy / length;
+          }
+          this.view.coil = { x: finger.x0, y: finger.y0, seconds: age - HOLD_TIME, aimX: aiming ? finger.x : null, aimY: aiming ? finger.y : null };
           break;
+        }
         case "push":
           frame.paw = true;
           this.view.push = { x: finger.x0, y: finger.y0 };
@@ -627,6 +642,14 @@ export class TouchControls {
         case "cat":
           break;
       }
+    }
+
+    // A leap being aimed by its own finger goes where that finger says, whatever the thumb is doing.
+    if (aimX !== 0 || aimY !== 0) {
+      frame.moveX = aimX;
+      frame.moveY = aimY;
+      frame.sprint = false;
+      frame.sneak = false;
     }
 
     frame.swipe = this.pulses.has("swipe");
