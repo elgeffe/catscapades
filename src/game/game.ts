@@ -13,6 +13,10 @@ import { FollowCamera } from "./camera";
 import { DotView } from "./dot-view";
 import { Bird } from "./bird";
 import { BirdView } from "./bird-view";
+import { GuideView } from "./guide-view";
+import { CastView } from "./cast-view";
+import type { CastModels } from "../cast/world";
+import type { StoryRecord } from "./record";
 import { FlyView } from "./fly-view";
 import { Graphics, type Quality } from "./graphics";
 import type { InputState } from "./input";
@@ -33,6 +37,8 @@ export interface GameOptions {
   readonly chonk: number;
   /** Which place to play in. */
   readonly level: LevelId;
+  /** What the story remembers of how it has gone so far. */
+  readonly record?: StoryRecord;
   /** Fur shell count; leave out to follow the quality setting. */
   readonly shells?: number;
   /** Called between the slow parts of loading, so that a loading screen can say what is going on. */
@@ -42,6 +48,9 @@ export interface GameOptions {
 const SHELLS: Record<Quality, number> = { low: 8, medium: 16, high: 24 };
 /** How finely the cat's skin is sampled at each picture quality, metres. */
 const CELL: Record<Quality, number> = { low: 0.0036, medium: 0.003, high: 0.003 };
+/** Other cats are seen from further off, and there may be several: they are made more coarsely. */
+const OTHER_CAT_SHELLS: Record<Quality, number> = { low: 5, medium: 8, high: 12 };
+const OTHER_CAT_CELL = 0.0055;
 /** The longest step the simulation is asked to take in one go. */
 const MAX_STEP = 1 / 50;
 /** How long what was being stalked has to have been gone before the player is told it got away, seconds. */
@@ -49,6 +58,14 @@ const LOST_AFTER = 0.4;
 
 const centre = new THREE.Vector3();
 const projected = new THREE.Vector3();
+
+/** Everybody else is the same two bodies in other clothes: a stranger is the person's, dressed again, and costs nothing to grow. */
+function castModels(humanModel: HumanModel, quality: Quality): CastModels {
+  return {
+    human: (colours) => new HumanModel(colours, {}, humanModel),
+    cat: (coat, build) => new CatModel({ build: { ...DEFAULT_BUILD, ...build }, coat, shells: OTHER_CAT_SHELLS[quality], cell: OTHER_CAT_CELL }),
+  };
+}
 
 export class Game {
   static async create(canvas: HTMLCanvasElement, options: GameOptions): Promise<Game> {
@@ -63,9 +80,34 @@ export class Game {
     await options.onProgress?.(loading[0]);
     const humanModel = new HumanModel();
     await options.onProgress?.(loading[1]);
-    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level });
+    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level, models: castModels(humanModel, options.quality), record: options.record });
     await options.onProgress?.(loading[2]);
-    return new Game(canvas, simulation, model, humanModel, options.quality, options.shells);
+    return new Game({ graphics: new Graphics(canvas, options.quality), model, humanModel, grower: null, build: null }, simulation, options.shells);
+  }
+
+  /**
+   * Leaves this place for another, without loading the page again. The
+   * renderer, the cat (coat, build, and whatever it is part-way through
+   * growing into) and the person's body all go along; everything else of
+   * this place is let go of. This game is no use afterwards: carry on with
+   * the one this returns.
+   */
+  async goTo(options: { readonly level: LevelId; readonly record: StoryRecord; readonly onProgress?: (label: string) => Promise<void> | void }): Promise<Game> {
+    const loading = STORY[options.level].loading;
+    await options.onProgress?.(loading[0]);
+    this.graphics.clearPlace([this.model.group, this.humanModel.group]);
+    this.simulation.physics.dispose();
+    await options.onProgress?.(loading[1]);
+    const simulation = await Simulation.create({
+      visual: true,
+      model: this.model,
+      humanModel: this.humanModel,
+      level: options.level,
+      models: castModels(this.humanModel, this.graphics.quality),
+      record: options.record,
+    });
+    await options.onProgress?.(loading[2]);
+    return new Game({ graphics: this.graphics, model: this.model, humanModel: this.humanModel, grower: this.grower, build: this.build }, simulation, this.shells);
   }
 
   readonly graphics: Graphics;
@@ -77,6 +119,7 @@ export class Game {
   /** What the day has cost the household so far. */
   readonly stats = { knocked: 0, broken: 0, shooed: 0, meows: 0 };
   private readonly aimMarker: THREE.Group;
+  private readonly guideView = new GuideView();
   private aimShown = 0;
   /** 0..1 as the marker closes in on something to pounce on. */
   private aimTight = 0;
@@ -88,36 +131,45 @@ export class Game {
   /** True once the cat has got its mouth to the fly it caught. */
   private flyEaten = false;
   private readonly dotView = new DotView();
+  private readonly castView: CastView;
+  /** Where whoever spoke last is, if it was not the cat's own person. */
+  private readonly speaker = new THREE.Vector3();
+  private strangerSpoke = false;
   private readonly grower: CatGrower;
   /** The cat as it has been asked for, which it may not have finished growing into yet. */
   private build: CatBuild;
   /** The ground under the middle of the cat the last time it was on its feet and nobody had hold of it, and which way it faced. */
   private readonly safe = { at: new THREE.Vector3(), yaw: 0 };
 
+  readonly model: CatModel;
+  readonly humanModel: HumanModel;
+
   private constructor(
-    canvas: HTMLCanvasElement,
+    /** What goes from one place to the next; the grower and the build are null for the first place. */
+    shared: { readonly graphics: Graphics; readonly model: CatModel; readonly humanModel: HumanModel; readonly grower: CatGrower | null; readonly build: CatBuild | null },
     readonly simulation: Simulation,
-    readonly model: CatModel,
-    readonly humanModel: HumanModel,
-    quality: Quality,
     /** A fur shell count asked for outright, whatever the picture quality. */
     private readonly shells?: number,
   ) {
-    this.build = model.anatomy.build;
+    const model = shared.model;
+    const humanModel = shared.humanModel;
+    this.model = model;
+    this.humanModel = humanModel;
+    this.build = shared.build ?? model.anatomy.build;
     // A cat that is to change shape is grown on another thread, where there are threads to be had.
-    this.grower = new CatGrower(
-      model,
-      typeof Worker === "undefined" ? null : () => threadWorker(new Worker(new URL("../cat/hide.worker.ts", import.meta.url), { type: "module" })),
-    );
+    this.grower =
+      shared.grower ??
+      new CatGrower(model, typeof Worker === "undefined" ? null : () => threadWorker(new Worker(new URL("../cat/hide.worker.ts", import.meta.url), { type: "module" })));
     this.grower.onGrown = () => simulation.cat.regrown();
-    const graphics = new Graphics(canvas, quality);
+    const graphics = shared.graphics;
     this.graphics = graphics;
     const scene = graphics.scene;
     scene.add(simulation.level.group, simulation.props.group, model.group);
     if (simulation.human) scene.add(humanModel.group);
     graphics.setSun(simulation.level.sun, simulation.level.bounds, simulation.level.openAir);
     if (simulation.level.dawn) graphics.setDawn();
-    graphics.addLamps(simulation.level.lamps);
+    if (simulation.level.night) graphics.setNight();
+    graphics.addLamps(simulation.level.lamps.filter((lamp) => !lamp.tag || !simulation.unlit.has(lamp.tag)));
 
     // Fur, eyes and whiskers take no part in ambient occlusion; the cat does, as one solid shape the size
     // of its coat. (The size of its skin will not do: the floor round the skin is in the cat's shade, and
@@ -151,7 +203,20 @@ export class Game {
     this.birdView = simulation.fly instanceof Bird ? new BirdView() : null;
     if (this.birdView) scene.add(this.birdView.group);
     scene.add(this.dotView.group);
+    this.castView = new CastView(simulation.cast);
+    scene.add(this.castView.group);
+    for (const other of simulation.cast.cats) {
+      const fur = other.model;
+      if (!fur) continue;
+      fur.group.traverse((object) => {
+        if ((object as THREE.Mesh).isMesh && object !== fur.skinMesh) object.userData.noAO = true;
+      });
+      const flat = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending });
+      installCreatureShader(flat, fur.fur.uniforms, "coat");
+      graphics.special.push({ mesh: fur.skinMesh, material: flat });
+    }
 
+    scene.add(this.guideView.group);
     this.aimMarker = createAimMarker();
     this.aimMarker.visible = false;
     scene.add(this.aimMarker);
@@ -167,6 +232,14 @@ export class Game {
         stats.broken += 1;
       },
       meow: () => (stats.meows += 1),
+      says: (_text, _mood, where) => {
+        this.strangerSpoke = where !== undefined;
+        if (where) this.speaker.copy(where);
+      },
+      story: (beat) => {
+        // Seen off by a stranger is seen off.
+        if (beat.startsWith("shoo:")) stats.shooed += 1;
+      },
       moment: (moment) => {
         // Carried off is seen off as well.
         if (moment === "shoo" || moment === "lift") stats.shooed += 1;
@@ -176,6 +249,7 @@ export class Game {
     this.camera = new FollowCamera(graphics.camera, simulation.physics);
     simulation.cat.centre(centre);
     this.camera.snap(centre, simulation.cat.locomotion.yaw);
+    graphics.placeSet();
     this.present(0);
   }
 
@@ -225,6 +299,8 @@ export class Game {
     command.sneak = input.sneak;
     command.jump = input.jump;
     command.scratch = input.scratch;
+    command.puff = input.puff;
+    command.blink = input.blink;
     command.swipe = input.swipe;
     command.paw = input.paw;
     command.grab = input.grab;
@@ -260,7 +336,11 @@ export class Game {
     const controller = simulation.controller;
     cat.centre(centre);
     const velocity = cat.locomotion.velocity;
-    this.camera.update(dt, centre, cat.heading, Math.hypot(velocity.x, velocity.z));
+    // The chain in the finale takes the camera away from the cat, and gives it back.
+    const watching = simulation.watching;
+    if (watching) this.camera.update(dt, watching, this.camera.yaw, 0);
+    else this.camera.update(dt, centre, cat.heading, Math.hypot(velocity.x, velocity.z));
+    this.guideView.update(simulation.guides);
 
     // Where the cat will land.
     const aiming = controller.aiming && controller.aimValid;
@@ -290,6 +370,7 @@ export class Game {
     }
     if (fly instanceof Bird) this.birdView?.update(fly, dt);
     this.dotView.update(simulation.dot, dt);
+    this.castView.update(dt);
 
     const kibble = simulation.kibble;
     this.kibble.visible = kibble > 0.02;
@@ -360,7 +441,7 @@ export class Game {
 
   /** The day's figures, for the end card. */
   get day(): DayStats {
-    return { seconds: this.time, ...this.stats };
+    return { seconds: this.time, ...this.stats, found: this.tasks.found };
   }
 
   /** What the buttons would do at this moment. */
@@ -383,6 +464,14 @@ export class Game {
       return out;
     }
     if (controller.eating > 0 || controller.pinning > 0) return out;
+    // Squared up to another cat, there are two things to be done about it, and neither is on any other button.
+    const other = simulation.cast.standoff;
+    if (other) {
+      out.push({ action: "puff", text: "Hold to make yourself big" }, { action: controller.posture === "stand" ? "sit" : "blink", text: controller.posture === "stand" ? "Sit down..." : "Hold to shut your eyes, slowly" });
+      return out;
+    }
+    const scenePrompt = simulation.scene?.prompt?.();
+    if (scenePrompt) out.push(scenePrompt);
     if (controller.nudging) {
       // One thing at a time, and this one takes as long as it takes.
       out.push({ action: "swipe", text: "Keep holding to push" });
@@ -420,6 +509,10 @@ export class Game {
 
   /** Just above the human's head, where a speech bubble goes. Returns false if there is nobody in. */
   speechPoint(out: THREE.Vector3): boolean {
+    if (this.strangerSpoke) {
+      out.copy(this.speaker);
+      return true;
+    }
     const human = this.simulation.human;
     if (!human) return false;
     human.body.crown(out);

@@ -191,6 +191,8 @@ function sampleKeys(keys: readonly Key[], time: number, out: { x: number; y: num
 
 export class CatJump {
   phase: Phase = "idle";
+  /** How much of its usual reach the cat has: less when it is soaked, and so cold and heavy. 1 is all of it. */
+  reach = 1;
   /** Where the jump in progress (or the last one) is going. */
   readonly target = createJumpTarget();
   /** Called as the hind paws leave the ground. */
@@ -409,7 +411,9 @@ export class CatJump {
       return found;
     };
 
-    for (let index = 0; index < SCAN_COUNT; index += 1) heights[index] = heightAt(SCAN_START + index * SCAN_STEP);
+    // Past what it has the legs for today, there might as well be nothing.
+    const sees = Math.max(10, Math.round(SCAN_COUNT * clamp01(this.reach)));
+    for (let index = 0; index < SCAN_COUNT; index += 1) heights[index] = index < sees ? heightAt(SCAN_START + index * SCAN_STEP) : Number.NaN;
 
     // ---- every place the ground changes level is somewhere a cat might land ----------
     let count = 0;

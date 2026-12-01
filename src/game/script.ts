@@ -16,6 +16,7 @@ import { DEG } from "../core/math";
  *   scratch        hold the scratch button
  *   swipe grab meow sit    press that button once, at the start of the step
  *   push           press the swat button and keep it down (let go when the step ends)
+ *   puff blink     hold the button that makes the cat big, or the one that shuts its eyes slowly
  *   idle           nothing
  */
 interface Step {
@@ -71,6 +72,8 @@ export class Script {
     command.grab = false;
     command.meow = false;
     command.sit = false;
+    command.puff = false;
+    command.blink = false;
     const step = this.steps[this.index];
     if (!step) return command;
     let scale = 1;
@@ -111,6 +114,8 @@ export class Script {
       else if (key === "grab") command.grab = this.fresh;
       else if (key === "meow") command.meow = this.fresh;
       else if (key === "sit") command.sit = this.fresh;
+      else if (key === "puff") command.puff = true;
+      else if (key === "blink") command.blink = true;
       else if (key !== "idle") throw new Error(`Unknown key "${key}" in script.`);
     }
     const length = Math.hypot(command.moveX, command.moveZ);

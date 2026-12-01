@@ -111,6 +111,11 @@ export class Physics {
     this.environment = new PhysicsEnvironment(this);
   }
 
+  /** Lets go of the world: for when a place is left for another, and nothing is to ask this one anything again. */
+  dispose(): void {
+    this.world.free();
+  }
+
   step(dt: number): void {
     this.world.timestep = dt;
     this.world.step();
@@ -199,6 +204,26 @@ export class Physics {
     const shapes: readonly ShapeSpec[] = "type" in spec ? [spec] : spec;
     for (const shape of shapes) this.world.createCollider(this.shape(shape).setCollisionGroups(GROUPS[layer]).setFriction(0.5), body);
     return body;
+  }
+
+  /**
+   * A piece of the place that can be moved: a tram, an awning, a hatch. It is
+   * made empty and given its shapes with `attach`, each on the layer it would
+   * be on if it stood still.
+   */
+  addCarrier(): RAPIER.RigidBody {
+    return this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+  }
+
+  /** Gives a carrier a shape, placed and turned about the vertical within the carrier's own frame. */
+  attach(body: RAPIER.RigidBody, spec: ShapeSpec, position: THREE.Vector3, yaw = 0, layer: "ground" | "obstacle" = "ground"): RAPIER.Collider {
+    const desc = this.shape({ ...spec, offset: undefined })
+      .setTranslation(position.x, position.y, position.z)
+      .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
+      .setCollisionGroups(GROUPS[layer])
+      .setFriction(0.8)
+      .setRestitution(0.05);
+    return this.world.createCollider(desc, body);
   }
 
   /** Puts a kinematic body somewhere, turned about the vertical. `now` moves it at once; otherwise it gets there with the next step, shoving what is in the way. */

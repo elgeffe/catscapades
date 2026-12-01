@@ -360,10 +360,17 @@ export function car(b: Builder, x: number, z: number, yaw: number, tint = 0x4f7b
  * packing cases and a heap of the blankets things are wrapped in. Returns
  * the height of the floor inside.
  */
-export function van(b: Builder, x: number, z: number): number {
+export interface VanOptions {
+  /** How high the floor of the load space is. */
+  readonly floor?: number;
+  /** False leaves off the tail lift, for a place that works its own (a `Mover`). */
+  readonly lift?: boolean;
+}
+
+export function van(b: Builder, x: number, z: number, options: VanOptions = {}): number {
   const width = 2.2;
   const cargo = 4.5;
-  const floor = 0.95;
+  const floor = options.floor ?? 0.95;
   const top = 2.95;
   const white = 0xeeeae0;
   b.at(x, 0, z, 0);
@@ -381,8 +388,10 @@ export function van(b: Builder, x: number, z: number): number {
   b.box("matte", 0xd9573f, [0.3, 2.1, width / 2 + 0.002], [2.6, 0.5, 0.004], { collide: false, shadow: false });
   b.box("matte", 0xd9573f, [0.3, 2.1, -width / 2 - 0.002], [2.6, 0.5, 0.004], { collide: false, shadow: false });
   // The tail lift, let down half-way and left there.
-  b.box("metal", 0x8e9499, [cargo / 2 + 0.55, 0.45, 0], [1.1, 0.06, width - 0.2], { collide: false });
-  b.solid([cargo / 2 + 0.55, 0.24, 0], [1.1, 0.48, width - 0.2]);
+  if (options.lift !== false) {
+    b.box("metal", 0x8e9499, [cargo / 2 + 0.55, 0.45, 0], [1.1, 0.06, width - 0.2], { collide: false });
+    b.solid([cargo / 2 + 0.55, 0.24, 0], [1.1, 0.48, width - 0.2]);
+  }
   for (const side of [-1, 1]) {
     for (const end of [-cargo / 2 - 1.1, cargo / 2 - 0.9]) {
       matrix.makeRotationX(Math.PI / 2).setPosition(end, 0.36, side * (width / 2 - 0.12));

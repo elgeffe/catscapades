@@ -25,10 +25,23 @@ be added. The README has the map of the source tree.
   to do in each is in `src/game/lists.ts`, and what is said about it in
   `src/game/story.ts`; `docs/STORY.md` is the plan both are written from.
   A new place needs all four, a line in `src/world/places.test.ts`, and a
-  scripted play-through in `src/game/chapter.test.ts`. Furniture
+  scripted play-through in `src/game/chapter.test.ts` (`city.test.ts` for
+  chapter 2). Furniture
   makes its collider in the same call that makes its mesh, so the two cannot
   drift apart. That goes for what lies on the floor as well: a rug is a thing
   with a top, not a picture of one, or everything put on it sinks into it.
+- Everybody who is not the cat or its person is in `src/cast/`: strangers,
+  other cats, flocks, a dog, a gull, a warden. Each knows the cat only
+  through `CastWorld`, runs headless, and knows nothing of any one place:
+  where it stands and walks comes from the place's `posts`, `spots` and
+  `routes`. What happens between them and the cat in one place is a scene
+  (`src/game/scenes/`), which is the only file that knows that story. A
+  scene says what happened with `sim.tell(beat)`; lists, the record and the
+  picture listen for beats and are never called by a scene directly.
+  `src/game/cast-view.ts` draws the cast and decides nothing.
+- What the cat chose, whom it met and what it found is the record
+  (`src/game/record.ts`). It is kept in the basket with everything else: do
+  not give it storage of its own.
 - `src/cat/anatomy.ts` is the cat. Its silhouette, skin weights, fur and
   wobble are all derived from the masses described there. Fix a shape by
   changing the anatomy, not by patching vertices afterwards.

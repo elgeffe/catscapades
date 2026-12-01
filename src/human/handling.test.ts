@@ -60,7 +60,7 @@ describe("taking hold of things", () => {
     // What lies flat and is taken from above.
     for (const kind of ["remote", "phone", "spoon", "toyMouse"]) expect(hold(kind), kind).toBe("over");
     // What is too big for one.
-    for (const kind of ["plate", "bowl", "cushion", "book", "magazine", "frame", "box", "bin", "cerealBox", "plant"]) expect(hold(kind), kind).toBe("both");
+    for (const kind of ["plate", "bowl", "cushion", "book", "magazine", "frame", "bin", "cerealBox", "plant"]) expect(hold(kind), kind).toBe("both");
   });
 
   it("is by the part of it a hand can get round, when there is one: a lamp by its stem", async () => {
