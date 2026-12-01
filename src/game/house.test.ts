@@ -2,7 +2,8 @@
  * Things in the house a cat can get into: the kitchen sink, which is a real
  * basin and not a grey square on the worktop, and the cardboard boxes, which
  * are open at the top. Each is tried by a scripted cat in the headless
- * simulation: in, settled there, and out again.
+ * simulation: in, settled there, and out again. And the scratching post,
+ * which a cat rears up most of the way to upright to get its claws into.
  */
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
@@ -78,5 +79,18 @@ describe("the house", () => {
     play(sim, null, "n+jump:0.5,idle:1.5");
     expect(sim.cat.centre(centre).z).toBeGreaterThan(box.z + 0.4);
     expect(feet(sim)).toBeLessThan(0.005);
+  });
+
+  it("has a cat that rears up a scratching post most of the way to upright, not leaning out level", async () => {
+    const sim = await house();
+    // Sat on the foot of the cat tree, facing the post.
+    play(sim, [0.64, 0.06, -2.95, 180], "idle:0.6,scratch:1.4");
+    const { chest, pelvis } = sim.cat.locomotion;
+    const rise = chest.y - pelvis.y;
+    const run = Math.hypot(chest.x - pelvis.x, chest.z - pelvis.z);
+    expect(Math.atan2(rise, run) / DEGREES).toBeGreaterThan(45);
+    // The chest well up, and the hips down on the haunches.
+    expect(chest.y - 0.06).toBeGreaterThan(0.34);
+    expect(pelvis.y - 0.06).toBeLessThan(0.13);
   });
 });

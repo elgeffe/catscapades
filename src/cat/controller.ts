@@ -1958,7 +1958,8 @@ export class CatController {
           vb.copy(shoulder).addScaledVector(forward, Math.max(0.04, this.scratchSurface - 0.035));
           vb.x += forward.z * side * 0.012;
           vb.z -= forward.x * side * 0.012;
-          vb.y = ground + lerp(0.2, 0.33, stroke);
+          // Up the post above its head, with the chest carried high (`REAR_CHEST` in the locomotion), and dragged down from there.
+          vb.y = ground + lerp(0.28, 0.44, stroke);
           // Lift off the surface on the way up, press in on the way down.
           if (reaching) vb.addScaledVector(forward, -0.02 * Math.sin(Math.PI * (cycle / 0.3)));
           target.position.lerpVectors(foot.position, vb, settle);

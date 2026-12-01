@@ -36,6 +36,15 @@ shift.** Each leaves things out, and `docs/STORY.md` says which.
   and looked at in two still pictures. The gym's, garden's and market's
   movable boxes are as they were. Turning round inside a box is slow (it is
   barely a cat long), so the way out is easiest facing a side.
+- Scratching against something upright now rears the cat most of the way
+  up (`REAR_CHEST`, `REAR_PELVIS`, `REAR_SHORTEN` in `src/cat/locomotion.ts`):
+  the chest 0.17 higher than it was carried, the hips on the haunches, the
+  back shorter along the floor, and the paws higher up the post. It used to
+  lift the chest 7 cm and hold its paws out level in front, because a paw held
+  up on the post still counted as one stood on, and the body was kept within
+  reach of it; held paws no longer count. Looked at in still pictures at the
+  house's cat tree. Nothing stops the head going into what is over the post
+  (the cat tree's first shelf comes close).
 - `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
   a person with a post or a round, one thing they guard and a temper;
   `other-cat.ts` is another cat and the standoff with it (puff up, or sit
