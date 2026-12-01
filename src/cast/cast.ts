@@ -1,8 +1,10 @@
 import type * as THREE from "three";
+import type { Critter } from "./critter";
 import type { Dog } from "./dog";
 import type { Flock } from "./flock";
 import type { Gull } from "./gull";
 import type { OtherCat } from "./other-cat";
+import type { Raptor } from "./raptor";
 import type { Stranger } from "./stranger";
 import type { Warden } from "./warden";
 
@@ -18,6 +20,9 @@ export class Cast {
   readonly dogs: Dog[] = [];
   readonly gulls: Gull[] = [];
   readonly wardens: Warden[] = [];
+  /** Every other animal: rabbits, a fox, a lynx. */
+  readonly critters: Critter[] = [];
+  readonly raptors: Raptor[] = [];
 
   /** The cat the player's cat is squared up to, if it is squared up to one. */
   get standoff(): OtherCat | null {
@@ -27,6 +32,12 @@ export class Cast {
   stranger(id: string): Stranger {
     const found = this.strangers.find((stranger) => stranger.id === id);
     if (!found) throw new Error(`Nobody called "${id}" is here.`);
+    return found;
+  }
+
+  critter(id: string): Critter {
+    const found = this.critters.find((critter) => critter.id === id);
+    if (!found) throw new Error(`No animal called "${id}" is here.`);
     return found;
   }
 
@@ -43,6 +54,8 @@ export class Cast {
     for (const flock of this.flocks) flock.update(dt);
     for (const dog of this.dogs) dog.update(dt);
     for (const gull of this.gulls) gull.update(dt);
+    for (const critter of this.critters) critter.update(dt);
+    for (const raptor of this.raptors) raptor.update(dt);
   }
 
   /** Something made a noise. */

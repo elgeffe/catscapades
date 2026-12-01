@@ -71,6 +71,8 @@ export interface LampSpec {
   readonly distance: number;
   /** True for a lamp whose shade lets light out underneath and nowhere else: one hung over a table. */
   readonly shaded?: boolean;
+  /** A name for a lamp that may not be on, depending on how the story has gone: the scene says which are out (`Simulation.unlit`). */
+  readonly tag?: string;
 }
 
 /** A hole in an outside wall that the sun can shine through. */

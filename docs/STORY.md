@@ -14,8 +14,10 @@ the plan those are written from.
 | Chapter 2: The big city | The market | Built |
 | | The rooftops | Built |
 | | The night shift | Built |
-| Chapter 3: The big wild | The pound, The campsite, The high country | Outline only |
-| The finale | Everything (the return home) | Outline only |
+| Chapter 3: The big wild | The pound | Built |
+| | The campsite | Built |
+| | The high country | Built |
+| The finale | Everything (the return home) | Built (the house only) |
 
 ## The cat
 
@@ -756,7 +758,7 @@ two.
 
 ## Chapter 3: The big wild
 
-*Outline only. Nothing here is built.*
+*All three places are built. What each leaves out is said at the end of its section.*
 
 The cat is caught, gets out, and comes out on the wrong side of everything:
 the animal control building is on the edge of town, and past its back fence
@@ -816,6 +818,21 @@ shift, a radio, a lot of doors.
   every pen being open at once, the back door of the yard is, briefly, not
   shut. Past the fence there are trees, and it is getting light.
 
+**As built** (`src/world/pound.ts`, `src/game/scenes/pound.ts`): seven pens,
+the office, the laundry, the back passage and the yard. What the night
+shift took decides the way into the office: no keys and its door will not
+lock, no torch and the back passage is dark and its door propped, no net
+and the window onto the yard is open. A bolt is worked out by a paw laid on
+it and pushed (the slow push), and a swat only rattles it. The big red
+button on the filing cabinet opens every pen, sends the warden off and
+unlocks the yard gate; the first animal let out follows the cat, and
+sitting in the gateway holds the gate for it (`choices.pound`). The feral,
+let out, goes for the warden, who sits in the van for a while. **Left out
+for now:** vents; the store room; the radio's other stations and the
+warden's dancing; the photocopier making copies to pin up (sitting on it is
+a find); carrying the parrot to the radio. The parrot answers a meow near
+its pen in the warden's voice instead.
+
 ### 2. The campsite
 
 Dawn at the edge of a national park. A campsite by a river: tents, camp
@@ -868,6 +885,23 @@ repairs and stepping stones that are not.
   for pouncing.
 - **The way out:** the trail goes up on the far bank. The hidden last line:
   **Keep going up.**
+
+**As built** (`src/world/campsite.ts`, `src/game/scenes/campsite.ts`): the
+river runs across the middle, crossed dry by two stepping stones, a log that
+stops a jump short, or the closed footbridge with a hole in it. A cat that
+goes in is put out on the shingle, soaked: slower, and with a short reach to
+its jumps (`CatJump.reach`), until it has lain in the sun. Breakfast is two
+sausages on the cook's table; the cook goes to the cool box every
+twenty-odd seconds, and whoever came out of the pound is another way to get
+them looking elsewhere (the dog begs, the parrot calls from the tree, the
+rabbits get into the tent). The fox takes food carried along the ground
+near it home to the rubbish hut; puffing up at it gets it back. Knocking
+the stick from under the hut door while the fox is inside shuts it in;
+putting food down in front of it feeds it, and it goes and sits by the
+stepping stones (`choices.fox`). **Left out for now:** the badger, the
+squirrel, the frogs, the camper's cat on a lead; the yoga mat; the air bed;
+the fox stealing what is left lying about rather than only what is carried;
+the shut fox being let out by a camper.
 
 ### 3. The high country
 
@@ -924,13 +958,30 @@ knows exactly.
   paperwork, because that is what one does, and the ranger looks from the cat
   to the board and back.
 
+**As built** (`src/world/high.ts`, `src/game/scenes/high.ts`): shelves going
+north, each a jump up by way of a boulder: the trees and the stream, the
+meadow (the bird's ground, with bushes to get under and the marmots'
+burrows), the rocks with goats on ledges, the snow, and the lookout with
+the ranger station, the cairn and the book. The bird (`src/cast/raptor.ts`)
+comes over low every eleven seconds or so, after a warning the marmots
+whistle; a cat its shadow finds in the open is put down at the last bush it
+was under. The lynx comes down to the meadow once the cat is on it, blinks
+back at a cat that blinks, and walks with it until the cat goes up the
+rocks; the bird stays off while it does. A fed fox goes first across the
+meadow, and the bird stays off for that too. Sitting on the ranger's
+paperwork is being found, with whatever is in the cat's mouth
+(`choices.keepsake`). **Left out for now:** the waterfall; paw prints in the
+snow, and snow that makes a rolled thing bigger; the very wide photograph;
+the hikers rebuilding the cairn; the goats refusing to share a ledge; the
+ranger's truck.
+
 **After:** the ranger drives the cat home. It sleeps the whole way in the
 back of the truck, on a blanket, which is how all this started. There is one
 level left.
 
 ## The finale: Everything
 
-*Outline only. Nothing here is built.*
+*Built in the house alone; see "As built" at the end of this section.*
 
 The last level, and the only one that is a single piece of mischief. The cat
 is home. It has been to the city and up a mountain, it has every trick it
@@ -1053,6 +1104,40 @@ now, and has stopped minding.
 **The card at the end** counts it up: links in the chain, things knocked off
 things, things broken, the biggest thing moved, how far the ball got, and
 how long it all took from the mug to the bowl.
+
+**As built** (`src/world/home.ts`, `src/game/scenes/home.ts`,
+`src/game/lists-home.ts`): the house of chapter 1 as it was, with the
+person asleep on the sofa, the robot vacuum going round the sitting room
+and the dining end, the cat food on top of the fridge, the cat's blanket in
+its bed, and on the floor whatever came down the mountain
+(`choices.keepsake`). There are three ways from the mug to the food on the
+fridge, and any one of them will do: **along the shelves** (the book on
+the window seat, the lamp, the vase on the dining table, the fruit bowl),
+**down the cat tree** (the vase on the bookcase, and the yarn put on top
+of the tree), and **through the study** (the desk lamp and the mug on the
+desk). The list has a line for each way with its links as steps, and the
+keepsake put in the bed. A thing pushed to within a paw of an edge
+teeters there and stays (only a hard knock sends it over), and is
+poised; dotted lines run from the mug along each way as far as it is
+ready, bright where the next link is too. Until one way is joined all
+the way to the food, the mug will not go either: swatted, it teeters on
+the coffee table. The person gets
+up for water every fifty seconds and puts one poised thing back; a crash
+wakes them, and they put back two. The vacuum bumps what is on the floor
+and goes the other way when swatted. One swat at the mug, with anything
+a way joined, and the camera follows the chain down every way in turn,
+each as far as it was got ready, the rest of it left standing; the yarn
+rolls off the tree and across the room to the kitchen picking up what is
+on the floor, the vacuum too if it is in the way; the food tips into the bowl, the blanket slides into the sun with
+the keepsake on it if it was in the bed, and the person gets up and
+laughs. Then the last line: a nap in the sun, on the blanket. Finds: the
+vacuum turned, the vacuum rolled up, the person woken, five things in the
+ball. **Left out for now:** the garden and the street joined on, so the
+chain stays indoors; the fridge, the tablecloth, the books stood on end,
+the washing line, the bins and the car; the cats on the wall and the
+robin; the person picking the cat up; the counting card at the end. The
+links are fixed, not found: the player chooses which to make ready, not
+what they are, and which way, or how many of them.
 
 ## One new thing at a time
 

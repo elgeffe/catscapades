@@ -136,10 +136,77 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
       text: [
         "It was an excellent box. It was dry, it was in a doorway, and it was exactly the right size.",
         "That ought to have been a clue.",
-        "Chapter 3, the big wild, is not built yet.",
       ],
     },
     loading: ["Filling the puddles", "Lighting the lamps", "Winding up the tram"],
+  },
+  pound: {
+    chapter: "Chapter 3 · The big wild",
+    title: "The pound",
+    intro: [
+      "The box had a lid, and the lid had a van round it, and the van had a building at the end of the drive. You are in a pen. It has a blanket in it, which is something, and a bolt on the door, which is something else.",
+      "Everybody else here is in a pen too. The old cat next door has been in three times and out twice, and does not explain anything. Watch him.",
+    ],
+    start: "Look at the bolt",
+    outro: {
+      title: "Out",
+      text: [
+        "The gate swung to behind you, and the noise of everybody being let out at once went on without you on the other side of it.",
+        "Past the fence there are trees, a great many of them, and it is getting light. Home is somewhere the other side of all of it.",
+      ],
+    },
+    loading: ["Locking the pens", "Feeding the parrot", "Putting the kettle on"],
+  },
+  campsite: {
+    chapter: "Chapter 3 · The big wild",
+    title: "The campsite",
+    intro: [
+      "The trees ran out at a river, and on this side of the river people are asleep in bags, or nearly, and one of them is cooking sausages. You have not eaten since the night before last, if the night shift counts, which it does not.",
+      "Something with a long red tail is watching the sausages as well. It has seen you. It does not seem worried.",
+    ],
+    start: "Smell the sausages",
+    outro: {
+      title: "Up",
+      text: [
+        "The trail goes up between the trees on the far bank, and keeps going up, and nobody on it is cooking anything.",
+        "You are fairly sure that home is over the top. You are not sure of anything else, and you are dry, mostly.",
+      ],
+    },
+    loading: ["Filling the river", "Pitching the tents", "Lighting the stove"],
+  },
+  high: {
+    chapter: "Chapter 3 · The big wild",
+    title: "The high country",
+    intro: [
+      "Up, and up, out of the trees. Up here the air is thin and cold and smells of nothing at all, and the sky is so big that something is going round in it, slowly, a long way up, and looking down.",
+      "You have stopped writing things down, mostly. There are only a few things left to do, and they are all the same thing.",
+    ],
+    start: "Look up",
+    outro: {
+      title: "Found",
+      text: [
+        "The ranger drove you home in the back of the truck, on a blanket, and you slept the whole way, which is how all this started.",
+        "The house has not changed at all. There is one thing left on the list.",
+      ],
+    },
+    loading: ["Piling up the snow", "Teaching the marmots to whistle", "Waking the lynx"],
+  },
+  home: {
+    chapter: "The finale",
+    title: "Everything",
+    intro: [
+      "Home. The person cried, and fed you twice, and fell asleep on the sofa with the posters still in their lap. While you were away they put everything breakable up high and pushed it well back, and bought a robot vacuum, for the company.",
+      "The house has not changed at all. You have been to the city and up a mountain, and there is one thing left on the list, which is all of it, at once.",
+    ],
+    start: "Look at the mug",
+    outro: {
+      title: "The end",
+      text: [
+        "They laughed until they had to sit down again, in the middle of what used to be a house, and then they picked you up, and you let them.",
+        "The list is not finished. It was never going to be. But you know that now, and you have stopped minding.",
+      ],
+    },
+    loading: ["Pushing things back from the edge", "Charging the vacuum", "Finding the sun"],
   },
 };
 

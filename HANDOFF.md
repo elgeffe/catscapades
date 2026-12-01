@@ -9,6 +9,76 @@ whoever picks it up next and has seen none of it. Read `AGENTS.md` first
 (the rules of the house) and use the `README.md` as the long description of
 everything that exists; this file only says where the work had got to.
 
+## The latest: the finale
+
+Added on 1 December 2026, on the same branch, after chapter 3. **The
+finale, "Everything", is built, in the house alone** (`?level=home`, with
+`&choose=keepsake:ribbon` or `cone`, `feather`, `glove`, `nothing`).
+`docs/STORY.md` says what was built and what was left out.
+
+- `src/world/home.ts` is the house of chapter 1 (`buildLevel`) with the
+  vacuum (a `Mover` with no colliders), the cat food, the blanket and the
+  four keepsakes added; the scene puts away the three that did not come.
+- `src/game/scenes/home.ts` is all of it: the three ways to the food
+  (`WAYS`, which the list reads too), the links and whether each is
+  poised, the teetering (a thing that slides up to an edge stops there,
+  and the paw comes off it: `CatController.letGo`), the person and their
+  thirst, the vacuum, the chain and the ending. It tells everything as
+  beats (`poised:<id>`, `way:joined:<way>`, `way:short:<way>`,
+  `chain:link:<id>`, `chain:skip:<id>`,
+  `ball:gathered:<kind>`, `chain:done:<count>`), and `lists-home.ts` only
+  listens.
+- `Simulation.watching` is a point the camera follows instead of the cat
+  while it is set (`game.ts`), and `Simulation.guides` the dotted lines
+  `GuideView` draws. `Ticker.show(id)` reveals a hidden line; `spare: -1`
+  means the last line never reveals itself.
+- The play-throughs are in `src/game/finale.test.ts`. Most of them put the
+  links at their edges by hand; one pushes the dining-table vase there.
+
+**Known to be wrong, or worth doing next.** Nobody has played it. The
+links are fixed, not found, and the chain is scripted once it goes: each
+link is given a shove over its edge, and the yarn rolls along a set path.
+The person sits upright rather than lying asleep, and does not pick the
+cat up at the end. There is no garden or street, and no counting card at
+the end.
+
+## Before that: chapter 3
+
+Added on 1 December 2026, on branch `claude/project-thread-mx2jyu`, on top
+of pull request 12. The owner asked for chapter 3 and then the finale. **The
+three places of chapter 3 are built: the pound, the campsite and the high
+country.** `docs/STORY.md` says, place by place,
+what was built and what was left out.
+
+- The other animals are one small machine, `Critter` (`src/cast/critter.ts`):
+  a home, a pace, a patch to potter in, a distance at which a cat is too
+  near, and errands a scene sends it on (`goTo`, `follow`, `stay`, `take`).
+  It goes round things only by sliding along them and, when stuck with
+  nowhere else to try, stepping out to one side; give it a `Paths` for
+  anything with walls. `src/game/critter-view.ts` draws them all from
+  rounded lumps, and the birds among them as the pigeons are drawn.
+- The big bird is `Raptor` (`src/cast/raptor.ts`), drawn by `BirdView` with
+  a shadow on the ground. It knows nothing of cover: the scene gives it a
+  `cover` test, sets `kept` while something keeps it off, and puts the cat
+  back when it is told `raptor:took`.
+- Water is `scenes/water.ts`: in it, the cat is soaked
+  (`CatController.sodden`), put out on the bank, and dries in the sun. A
+  soaked cat walks slower, has no sprint, and sees landings only so far
+  ahead (`CatJump.reach`), which is what stops it making the last jump.
+- `?choose=line:way,...` (`src/main.ts`, `settleChoices` in `record.ts`)
+  starts a place as if earlier ones had gone that way, for playtesting.
+- Each place's play-throughs are in `src/game/wild.test.ts`. They teleport
+  between the moments that matter and wait for whoever has to move, as the
+  chapter 2 ones do. A cat that has just been shooed is bolting and cannot
+  be teleported until it stops.
+
+**Known to be wrong, or worth doing next.** Nobody has walked round any of
+the three places; they have been seen in a few headless pictures. The
+critters do not move their legs. The warden, the cook and the ranger are
+the person's build in other clothes. Only the first animal let out of the
+pound follows the cat, and only that one can have the gate held for it.
+The bird's passes are on a timer, not on where the cat is going.
+
 ## The latest: the market, and what chapters 2 and 3 are built from
 
 Added on 1 December 2026, on branch `claude/project-thread-2jhoqz`, on top

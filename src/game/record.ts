@@ -22,6 +22,12 @@ export interface Choices {
   tom?: "beaten" | "fed";
   /** The night shift: which of the warden's things went for a ride. It decides which way through the pound is open. */
   warden?: "keys" | "torch" | "net";
+  /** The pound: who the back door was held for. They are at the campsite in the morning. */
+  pound?: "dog" | "parrot" | "rabbits";
+  /** The campsite: whether the fox was shut in the bin store, or left a share. A fed fox is on the mountain. */
+  fox?: "shut" | "fed";
+  /** The high country: what the cat had in its mouth when it sat down on the ranger's desk. It goes home too. */
+  keepsake?: "cone" | "feather" | "glove" | "ribbon" | "nothing";
 }
 
 export interface StoryRecord {
@@ -47,6 +53,9 @@ const WAYS: { readonly [K in keyof Choices]-?: readonly NonNullable<Choices[K]>[
   fish: ["stolen", "given"],
   tom: ["beaten", "fed"],
   warden: ["keys", "torch", "net"],
+  pound: ["dog", "parrot", "rabbits"],
+  fox: ["shut", "fed"],
+  keepsake: ["cone", "feather", "glove", "ribbon", "nothing"],
 };
 
 /** What can go more than one way in each place. */
@@ -55,6 +64,9 @@ const CHOICES_OF: Partial<Record<LevelId, readonly (keyof Choices)[]>> = {
   market: ["fish"],
   rooftops: ["tom"],
   night: ["warden"],
+  pound: ["pound"],
+  campsite: ["fox"],
+  high: ["keepsake"],
 };
 
 /**
@@ -65,6 +77,20 @@ const CHOICES_OF: Partial<Record<LevelId, readonly (keyof Choices)[]>> = {
 export function beginPlace(record: StoryRecord, level: LevelId): void {
   for (const line of CHOICES_OF[level] ?? []) delete record.choices[line];
   delete record.finds[level];
+}
+
+/**
+ * Settles lines by hand, from something like "warden:torch,pound:dog": for
+ * a link that wants to show a later place as if the earlier ones had gone a
+ * particular way. Anything that is not a line and one of its ways is left
+ * out.
+ */
+export function settleChoices(record: StoryRecord, text: string): void {
+  for (const part of text.split(",")) {
+    const [line, way] = part.split(":");
+    const ways = line && (WAYS as Record<string, readonly string[] | undefined>)[line];
+    if (ways && way && ways.includes(way)) (record.choices as Record<string, string>)[line as string] = way;
+  }
 }
 
 /** Makes a record of whatever was kept, leaving out anything that makes no sense. */
