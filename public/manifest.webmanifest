@@ -1,0 +1,16 @@
+{
+  "name": "Catscapades",
+  "short_name": "Catscapades",
+  "description": "A small game about being a cat in somebody's flat.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#1b1714",
+  "theme_color": "#1b1714",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
