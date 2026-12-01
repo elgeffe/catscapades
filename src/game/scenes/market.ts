@@ -220,7 +220,7 @@ export const market: Stage = (sim: Simulation): Scene => {
       iceDown = true;
       fishmonger.say("Oh, for crying out loud.", "cross");
       fishmonger.distracted = 9;
-      fishmonger.walkTo(paths.route(fishmonger.position, spots.fishRound), () => {
+      fishmonger.walkTo(paths.route(fishmonger.position, spots.fishFront), () => {
         fishmonger.gesture("place", 1.2, ice.home);
         props.place(ice, ice.home, ice.homeYaw);
         fishmonger.distracted = Math.max(fishmonger.distracted, 2);

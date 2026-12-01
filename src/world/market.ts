@@ -95,7 +95,7 @@ export function buildMarket(physics: Physics, visual = true): Level {
   put("box", vanAt[0] + 1.4, vanFloor + 0.152, vanAt[1] + 0.55, 0.2);
 
   // ---- the south row ------------------------------------------------------------------------
-  // Fish. The big one lies at the front, across the ice; the bucket of what has melted stands at the end of the table.
+  // Fish. The big one lies at the front, across the ice; the bucket of what has melted stands by the front corner of the table.
   city.stall(b, FISH, STALLS, 0, 2.4, CITY.blue);
   b.at(FISH, 0, STALLS, 0);
   b.box("ceramic", 0xe8f2f7, [0, STALL_TOP + 0.012, 0.08], [2.1, 0.024, 0.6], { collide: false, round: 0.01 });
@@ -104,7 +104,7 @@ export function buildMarket(physics: Physics, visual = true): Level {
   put("fish", FISH - 0.7, ice + 0.02, STALLS + 0.02, 0.5);
   put("fish", FISH - 0.45, ice + 0.02, STALLS - 0.08, 0.2);
   put("fish", FISH + 0.7, ice + 0.02, STALLS + 0.0, -0.4);
-  put("bucket", FISH + 1.55, 0.132, STALLS - 0.2, 0, { tag: "ice" });
+  put("bucket", FISH + 1.4, 0.132, STALLS + 0.65, 0, { tag: "ice" });
   // Fruit: oranges at the front, and the scales at the far end.
   city.stall(b, FRUIT, STALLS, 0, 2.6, CITY.green);
   for (let row = 0; row < 2; row += 1) {

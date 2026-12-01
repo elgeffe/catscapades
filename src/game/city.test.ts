@@ -202,12 +202,11 @@ describe("the market", () => {
     play(today, [fish.home.x, 0, fish.home.z + 0.9, 180], "idle:0.2");
     sim.teleport(new THREE.Vector3(fish.home.x - 0.45, 0.83, fish.home.z), Math.PI / 2);
     play(today, null, "grab:0.5");
-    if (sim.carried === fish) {
-      expect(beats).toContain("fish:seen");
-      sim.listen({ says: (t) => console.log("says", sim.time.toFixed(1), t) });
-      for (let i = 0; i < 12; i += 1) { play(today, i === 0 ? [-4, 0, -0.6, 0] : null, "idle:0.5"); console.log(sim.time.toFixed(1), fishmonger.position.toArray().map((v) => v.toFixed(2)).join(","), fishmonger.busy, sim.carried?.kind, beats.join(" ")); }
-      expect(beats).toContain("fish:lost");
-    }
+    expect(sim.carried).toBe(fish);
+    expect(beats).toContain("fish:seen");
+    // Sat under his own canopy with it, where no gull will come: he comes round the end of the table for it.
+    play(today, [-5.2, 0, -1.85, 0], "idle:6");
+    expect(beats).toContain("fish:lost");
     expect(beats).not.toContain("fish:taken");
     expect(sim.carried).toBeNull();
     expect(wait(today, () => fish.position.distanceTo(fish.home) < 0.1, 10)).toBe(true);
