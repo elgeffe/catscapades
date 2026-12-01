@@ -240,17 +240,31 @@ const garden: ListSpec = {
     { id: "tree", text: "Sharpen your claws on the apple tree", goal: 5 },
     { id: "pots", text: "Push three flowerpots off the wall", goal: 3 },
     { id: "laptop", text: "Sit on the laptop. It followed you out." },
-    { id: "sausage", text: "Steal a sausage from the barbecue" },
+    {
+      id: "sausage",
+      text: "Get a sausage off the barbecue",
+      steps: [
+        { id: "away", text: "Something has made them go and look" },
+        { id: "off", text: "...and it is off the patio" },
+      ],
+    },
     { id: "gnome", text: "Knock the gnome off his stump" },
     { id: "bird", text: "Stalk the bird on the lawn. Catch it." },
     { id: "sock", text: "Bury a sock in the flower bed" },
     { id: "can", text: "Tip over the watering can" },
     { id: "basket", text: "Sit in the clean washing" },
     { id: "scold", text: "Be told off three times", goal: 3 },
-    { id: "gate", text: "Find out what is past the side gate" },
+    {
+      id: "gate",
+      text: "Find out what is past the side gate",
+      steps: [
+        { id: "board", text: "There is a board along the top of the fence" },
+        { id: "her", text: "...and next door's cat is not in the way" },
+      ],
+    },
   ],
   watch(simulation, ticker) {
-    const zones = simulation.level.zones as Record<"shedRoof" | "laptop" | "flowerBed" | "basket" | "gate" | "appleTree", Zone>;
+    const zones = simulation.level.zones as Record<"shedRoof" | "laptop" | "flowerBed" | "basket" | "gate" | "appleTree" | "rail", Zone>;
     const pots = new Set<Prop>();
     let laptopTime = 0;
     let basketTime = 0;
@@ -270,11 +284,29 @@ const garden: ListSpec = {
       moment: (moment) => {
         if (moment === "scold") ticker.advance("scold");
       },
+      story: (beat) => {
+        if (beat === "sausage:away") ticker.step("sausage", "away");
+        else if (beat === "sausage:stolen") {
+          ticker.rewrite("sausage", "stolen", "Got a sausage while they were looking the other way");
+          ticker.step("sausage", "away");
+          ticker.step("sausage", "off");
+        } else if (beat === "sausage:given") {
+          ticker.rewrite("sausage", "given", "Was given a sausage. Eventually.");
+          ticker.advance("sausage");
+        } else if (beat === "neighbour:faced") {
+          ticker.rewrite("gate", "faced", "Stared next door's cat off the fence, and found out what is past the side gate");
+          ticker.step("gate", "her");
+        } else if (beat === "neighbour:friends") {
+          ticker.rewrite("gate", "friends", "Was shown what is past the side gate by next door's cat");
+          ticker.step("gate", "her");
+        }
+      },
     });
     return (dt) => {
       const controller = simulation.controller;
       const at = standing(simulation);
       if (at && inZone(zones.shedRoof, at)) ticker.advance("shed");
+      if (at && inZone(zones.rail, at)) ticker.step("gate", "board");
       const sat = at !== null && controller.posture !== "stand";
       laptopTime = sat && inZone(zones.laptop, at) ? laptopTime + dt : 0;
       if (laptopTime > SETTLED) ticker.advance("laptop");
@@ -283,8 +315,6 @@ const garden: ListSpec = {
       for (const prop of simulation.props.all) {
         if (prop.kind === "sock" && resting(prop, zones.flowerBed)) ticker.advance("sock");
         else if (prop.kind === "wateringCan" && tipped(prop)) ticker.advance("can");
-        // Off the patio with it, in the mouth.
-        else if (prop.kind === "sausage" && simulation.carried === prop && prop.position.distanceTo(prop.home) > 4) ticker.advance("sausage");
       }
       if (at && !ticker.get("gate").hidden && inZone(zones.gate, at)) ticker.advance("gate");
     };

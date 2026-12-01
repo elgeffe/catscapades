@@ -178,10 +178,30 @@ theirs here: "Not the keyboard!", "Off. That's dinner."
 
 **The page:** get on the roof of the shed; sharpen your claws on the apple
 tree; push three flowerpots off the wall; sit on the laptop ("It followed you
-out."); steal a sausage from the barbecue; knock the gnome off his stump;
+out."); get a sausage off the barbecue; knock the gnome off his stump;
 stalk the bird on the lawn and catch it; bury a sock in the flower bed; tip over the watering can; sit
 in the clean washing; be told off three times. Last, hidden: **Find out what
 is past the side gate.**
+
+**The two puzzles** (`src/game/scenes/garden.ts`). The other lines are things
+to go and do; these two have something in the way.
+
+- *The sausages.* A sausage taken while the person is by the barbecue and
+  can see is taken straight back ("Drop it. DROP it."). So either something
+  has to make them go and look (a pot off the wall will do it), or the cat
+  sits at their feet while they cook and looks up at them until they give
+  in ("Oh, go on then. Don't tell anyone."). The line is written again for
+  whichever it was, and the record keeps it (`choices.sausage`).
+- *The side gate* is shut and bolted on the far side. The way out is the
+  way next door's cat comes in: up the potting bench to the shed roof, off
+  that onto the board along the top of the west fence, along it to the
+  gate, round on the flat top of the gate, and down into the passage.
+  Next door's cat (a proud tuxedo) sits halfway along the board and lashes
+  out at anybody who walks straight up to her, which on a board that width
+  ends with the cat in the flower bed. She can be stared off it (make
+  yourself big), or be brought a sausage, after which she walks on ahead
+  and shows the way. `choices.neighbour` keeps which. A wheelie bin in the
+  passage is the way back up for a cat that gets down there too soon.
 
 **The bird** comes down onto the lawn to look for worms. Walk at it and it
 is on the fence before the cat has got anywhere. Creep, and the cat can get
@@ -192,7 +212,7 @@ fence a feather short and no worse.
 space with real sunshine everywhere, and the first task that is simply about
 going somewhere new.
 
-**After:** "It was not even shut properly."
+**After:** "The gate was shut. The fence was not."
 
 ### 3. The street
 

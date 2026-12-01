@@ -45,6 +45,18 @@ shift.** Each leaves things out, and `docs/STORY.md` says which.
   reach of it; held paws no longer count. Looked at in still pictures at the
   house's cat tree. Nothing stops the head going into what is over the post
   (the cat tree's first shelf comes close).
+- The garden has a scene now (`src/game/scenes/garden.ts`) and two puzzles
+  in the chapter 2 manner: the sausages are taken back if the person sees
+  them go, so they are got during a distraction or begged for (two endings,
+  `choices.sausage`); and the side gate is shut, so the way out is along a
+  board on top of the west fence, past next door's cat (`choices.neighbour`).
+  `Human.speak` lets a scene put words in the person's mouth.
+  `beginPlace` now forgets every choice of a place (`CHOICES_OF`), not one.
+  Tried by `src/game/garden.test.ts` and the chapter walkthrough in
+  `chapter.test.ts`, and looked at in two still pictures. Nobody has played
+  it, so how long the begging takes (4.5 s) and how hard she is to stare
+  down are guesses. She walks off along the board slowly once faced down,
+  and the cat can walk through her if it catches her up.
 - `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
   a person with a post or a round, one thing they guard and a temper;
   `other-cat.ts` is another cat and the standoff with it (puff up, or sit

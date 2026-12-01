@@ -66,7 +66,7 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
     outro: {
       title: "Out",
       text: [
-        "It was not even shut properly. Past it there is a drive, a wall, a street, and a great deal that is not yours yet.",
+        "The gate was shut. The fence was not. Past it there is a drive, a wall, a street, and a great deal that is not yours yet.",
         "Behind you somebody is asking the garden in general where the sausages went.",
       ],
     },

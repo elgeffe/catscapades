@@ -267,18 +267,28 @@ describe("the garden", () => {
     sim.humanMoment("scold");
     expect(ticked).toContain("scold");
     expect(finished).toBe(false);
-    play(today, [-6.2, 0, 4.65, -90], "idle:0.3,w:1.2,idle:0.3");
+    // The gate is shut: over the fence instead, from the shed roof along the board on top of it, once next door's cat
+    // has been stared off it, and down the far side of the gate.
+    play(today, [-6.1, 2.05, -4.0, -90], "idle:0.4,w+jump:0.3,idle:1.5,to-6.94_-1.7:4,puff:9,idle:1");
+    play(today, null, "to-6.94_4.65:8,idle:0.4,w:0.8,idle:0.3,w+jump:0.3,idle:1.5,w:1");
     expect(ticked).toContain("gate");
     expect(finished).toBe(true);
   });
 
-  it("does not count going through the gate before there is any reason to", async () => {
+  it("does not count being past the gate before there is any reason to, and has a way back", async () => {
     const today = await day("garden");
+    // The gate is shut: walking at it gets nowhere.
     play(today, [-6.2, 0, 4.65, -90], "idle:0.3,w:1.2,idle:0.3");
-    expect(today.tasks.get("gate").done).toBe(false);
-    // And there is a way back.
-    play(today, null, "e:1.5");
     expect(today.sim.cat.centre(new THREE.Vector3()).x).toBeGreaterThan(-7);
+    // In the passage beyond it, before it is on the list: nothing.
+    play(today, [-7.7, 0, 4.65, 90], "idle:0.5");
+    expect(today.tasks.get("gate").done).toBe(false);
+    // And back up: onto the bin, onto the top of the gate, and down into the garden.
+    play(today, null, "to-7.5_4.65:1.5,w:0.5,idle:0.3,w+jump:0.4,idle:1.5,e:1.4,idle:0.3,e+jump:0.4,idle:1.5");
+    expect(today.sim.cat.locomotion.chest.y).toBeGreaterThan(1.9);
+    play(today, null, "e:0.4,e+jump:0.4,idle:1.5");
+    expect(today.sim.cat.centre(new THREE.Vector3()).x).toBeGreaterThan(-6.9);
+    expect(today.sim.cat.locomotion.chest.y).toBeLessThan(0.5);
   });
 });
 
