@@ -1141,6 +1141,15 @@ export class Simulation implements HumanWorld, CastWorld {
     return true;
   }
 
+  /** Puts something in the cat's mouth, as if it had always been there: for carrying on from a checkpoint. */
+  giveToCat(prop: Prop): void {
+    if (this.carried || prop.broken) return;
+    this.props.hold(prop);
+    this.carried = prop;
+    this.controller.carrying = true;
+    this.updateCarry();
+  }
+
   private release(velocity: THREE.Vector3): void {
     const prop = this.carried;
     if (!prop) return;

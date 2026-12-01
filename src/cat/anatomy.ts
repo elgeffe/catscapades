@@ -38,13 +38,20 @@ export const Region = {
 export const REGION_COUNT = 14;
 
 export interface CatBuild {
-  /** 0 = lean alley cat, 1 = gloriously round. Scales belly, pouch and haunch fat. */
+  /**
+   * 0 = lean alley cat, 1 = gloriously round, `MAX_CHONK` = an absolute unit.
+   * Scales belly, pouch and haunch fat; past 1 the cat also fills out
+   * sideways, its belly hangs nearer the floor and everything loose on it
+   * swings further and slower.
+   */
   readonly chonk: number;
   /** Fur length multiplier: 0.6 sleek shorthair .. 1.8 fluffy. */
   readonly fluff: number;
 }
 
 export const DEFAULT_BUILD: CatBuild = { chonk: 0.35, fluff: 1 };
+/** The roundest a cat can be made. */
+export const MAX_CHONK = 2;
 
 export type LegId = "FL" | "FR" | "HL" | "HR";
 export const LEG_IDS: readonly LegId[] = ["FL", "FR", "HL", "HR"];
@@ -286,7 +293,10 @@ const FRONT_KNUCKLE: V3 = [0.031, 0.015, 0.094];
 const PAD_HEIGHT = 0.015;
 
 export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
+  // `chonk` is how round the cat is, up to a well-fed housecat; `unit` is how
+  // far past that it has gone, 0..1, and is what makes it waddle-shaped.
   const chonk = Math.min(1, Math.max(0, build.chonk));
+  const unit = Math.min(MAX_CHONK - 1, Math.max(0, build.chonk - 1));
   const fluff = build.fluff;
   const sk = new SkeletonBuilder();
 
@@ -510,17 +520,22 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   // and drawn up and in at the loin; its back dips a little behind the
   // shoulders and is highest over the hips. What hangs under that is fat, and
   // goes by `chonk`: the lean cat is as much of it as is bone and muscle.
-  const belly = 0.001 + chonk * 0.019;
-  const girth = 1 + chonk * 0.16;
+  // An absolute unit also carries fat over its back, and fills out at the
+  // shoulders and the rump as well as in the middle, so that it is round from
+  // end to end and not a lean cat that has swallowed a melon.
+  const belly = 0.001 + chonk * 0.019 + unit * 0.022;
+  const girth = 1 + chonk * 0.16 + unit * 0.7;
+  const back = unit * 0.012;
+  const chest = 1 + chonk * 0.08 + unit * 0.55;
   const stations: readonly (readonly [number, number, number, number])[] = [
-    [-0.192, 0.236, 0.172, 0.026],
-    [-0.150, 0.247, 0.150, 0.043 * girth],
-    [-0.095, 0.245, 0.147 - belly * 0.9, 0.040 * girth],
-    [-0.040, 0.241, 0.139 - belly * 1.1, 0.045 * girth],
-    [0.025, 0.239, 0.130 - belly * 0.7, 0.048 * girth],
-    [0.085, 0.241, 0.126, 0.044 * (1 + chonk * 0.08)],
-    [0.130, 0.241, 0.136, 0.034],
-    [0.162, 0.238, 0.162, 0.027],
+    [-0.192, 0.236 + back * 0.3, 0.172 - unit * 0.008, 0.026 * (1 + unit * 0.35)],
+    [-0.150, 0.247 + back, 0.150 - unit * 0.022, 0.043 * girth],
+    [-0.095, 0.245 + back, 0.147 - belly * 0.9, 0.040 * girth],
+    [-0.040, 0.241 + back, 0.139 - belly * 1.1, 0.045 * girth],
+    [0.025, 0.239 + back, 0.130 - belly * 0.7, 0.048 * girth],
+    [0.085, 0.241 + back * 0.7, 0.126 - unit * 0.016, 0.044 * chest],
+    [0.130, 0.241 + back * 0.3, 0.136 - unit * 0.008, 0.034 * (1 + unit * 0.4)],
+    [0.162, 0.238, 0.162, 0.027 * (1 + unit * 0.15)],
   ];
   part("trunk", new Loft(stations.map(([z, top, bottom, rx]) => ({ at: B([0, (top + bottom) / 2, z]), radii: [rx, (top - bottom) / 2] })), [1, 0, 0], 0.75), {
     relax: 1,
@@ -555,54 +570,56 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     relax: 1,
     host: wall("spine3"),
     centre: B([0, 0.150 - belly * 0.9, -0.004]),
-    radii: [0.032 * girth, 0.014 + belly * 0.6, 0.044],
+    radii: [0.032 * girth, 0.014 + belly * 0.6, 0.044 + unit * 0.024],
     region: Region.Belly,
     fur: 0.016,
     soft: 0.74,
-    hz: 3.3,
+    hz: 3.3 - unit * 0.9,
     damping: 0.24,
-    travel: 0.014 + chonk * 0.012,
+    travel: 0.014 + chonk * 0.012 + unit * 0.02,
     gravity: 0.35,
     freedom: [1, 0.8, 0.5],
-    k: 0.024,
+    k: 0.024 + unit * 0.016,
     falloff: 0.03,
   });
   softMass("bellyPouch", {
     relax: 1,
     host: wall("spine1"),
-    centre: B([0, 0.157 - belly * 1.2, -0.066]),
-    radii: [0.026 * girth, 0.013 + belly * 0.8, 0.038],
+    centre: B([0, 0.157 - (belly - unit * 0.012) * 1.2, -0.066]),
+    radii: [0.026 * girth, 0.013 + belly * 0.8, 0.038 + unit * 0.012],
     region: Region.Belly,
     fur: 0.017,
     soft: 0.82,
-    hz: 2.7,
+    hz: 2.7 - unit * 0.8,
     damping: 0.2,
-    travel: 0.018 + chonk * 0.016,
+    travel: 0.018 + chonk * 0.016 + unit * 0.024,
     gravity: 0.5,
     freedom: [1, 0.8, 0.6],
-    k: 0.024,
+    k: 0.024 + unit * 0.016,
     falloff: 0.03,
   });
   softMass("breast", {
     relax: 0.8,
     host: wall("chest"),
-    centre: [0, 0.167, 0.140],
-    radii: [0.023, 0.028, 0.018],
+    centre: [0, 0.167 - unit * 0.006, 0.140],
+    radii: [0.023 * (1 + unit * 0.5), 0.028 * (1 + unit * 0.3), 0.018 * (1 + unit * 0.4)],
     region: Region.Chest,
     fur: 0.019,
     soft: 0.55,
-    hz: 4.6,
+    hz: 4.6 - unit * 1.2,
     damping: 0.3,
-    travel: 0.008,
+    travel: 0.008 + unit * 0.008,
     gravity: 0.2,
     k: 0.02,
   });
 
   // ---- neck ------------------------------------------------------------------------
+  // An absolute unit has hardly any neck to speak of.
+  const scarf = 1 + unit * 0.3;
   part("neck", new Loft([
-    { at: [0, 0.194, 0.122], radii: [0.034, 0.045] },
-    { at: [0, 0.211, 0.146], radii: [0.033, 0.040] },
-    { at: [0, 0.230, 0.168], radii: [0.032, 0.036] },
+    { at: [0, 0.194, 0.122], radii: [0.034 * scarf, 0.045 * scarf] },
+    { at: [0, 0.211, 0.146], radii: [0.033 * scarf, 0.040 * scarf] },
+    { at: [0, 0.230, 0.168], radii: [0.032 * scarf, 0.036 * (1 + unit * 0.15)] },
     { at: [0, 0.251, 0.190], radii: [0.032, 0.033] },
   ], [1, 0, 0], 0.6), {
     relax: 0.6,
@@ -630,15 +647,16 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   softMass("throat", {
     relax: 0.5,
     host: "neck2",
-    centre: [0, 0.2070, 0.1730],
-    radii: [0.022, 0.015, 0.025],
+    // An absolute unit has a second chin, and it wobbles.
+    centre: [0, 0.2070 - unit * 0.004, 0.1730],
+    radii: [0.022 * (1 + unit * 0.45), 0.015 * (1 + unit * 0.5), 0.025 * (1 + unit * 0.2)],
     euler: [-0.75, 0, 0],
     region: Region.Chest,
     fur: 0.015,
     soft: 0.55,
-    hz: 4.4,
+    hz: 4.4 - unit * 1.2,
     damping: 0.3,
-    travel: 0.007,
+    travel: 0.007 + unit * 0.006,
     gravity: 0.25,
     k: 0.018,
   });
@@ -698,7 +716,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     softMass(`cheek.${s}`, {
       host: "head",
       centre: H(side * 2.75, -1.75, 1.45),
-      radii: HR(2.0, 1.6, 2.15),
+      radii: HR(2.0 * (1 + unit * 0.22), 1.6 * (1 + unit * 0.15), 2.15),
       region: Region.Cheek,
       fur: 0.014,
       soft: 0.42,
@@ -1126,7 +1144,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       relax: 1,
       from: [wall("spine2"), h([0.033, 0.160, -0.036])],
       to: [`femur.${s}`, h([0.041, 0.140, -0.105])],
-      radii: [0.0065, 0.0150],
+      radii: [0.0065 + unit * 0.006, 0.0150 + unit * 0.01],
       host: wall("spine1"),
       channel: "none",
       region: Region.Belly,
@@ -1181,13 +1199,13 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
       relax: 1,
       host: "pelvis",
       centre: h([0.029, 0.217, -0.168]),
-      radii: [0.0165 + chonk * 0.009, 0.020 + chonk * 0.005, 0.026 + chonk * 0.005],
+      radii: [0.0165 + chonk * 0.009 + unit * 0.011, 0.020 + chonk * 0.005 + unit * 0.008, 0.026 + chonk * 0.005 + unit * 0.008],
       region: Region.Torso,
       fur: 0.013,
       soft: 0.6,
       hz: 4.4,
       damping: 0.22,
-      travel: 0.01 + chonk * 0.008,
+      travel: 0.01 + chonk * 0.008 + unit * 0.01,
       gravity: 0.2,
       k: 0.018,
     });
@@ -1497,7 +1515,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
     skull: SKULL,
     headScale: HEAD_SCALE,
     backLine,
-    ribs: { at: [0, RIBS_HEIGHT, RIBS_Z], half: lerp(0.048 * girth, 0.044 * (1 + chonk * 0.08), (RIBS_Z - 0.025) / 0.06), deep: 0.057 + belly * 0.15 },
+    ribs: { at: [0, RIBS_HEIGHT, RIBS_Z], half: lerp(0.048 * girth, 0.044 * chest, (RIBS_Z - 0.025) / 0.06), deep: 0.057 + belly * 0.15 + back * 0.5 },
   };
 
   return {
