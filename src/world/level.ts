@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Physics } from "../physics/physics";
 import { Builder } from "./builder";
+import type { Mover } from "./mover";
 import * as furniture from "./furniture";
 import { COLOURS } from "./furniture";
 import { buildCeiling, buildFloor, buildOutside, buildWall, door, window as windowOpening, WALL_HEIGHT } from "./house";
@@ -53,6 +54,16 @@ export interface Station {
   readonly focus?: THREE.Vector3;
 }
 
+/** Somewhere a stranger stands or sits. */
+export interface Post {
+  readonly position: THREE.Vector3;
+  readonly yaw: number;
+  /** The height of what they sit on here, if they sit. */
+  readonly seat?: number;
+  /** How long they stay, seconds, where this is one stop on a round. */
+  readonly wait?: number;
+}
+
 export interface LampSpec {
   readonly position: THREE.Vector3;
   readonly colour: number;
@@ -60,6 +71,8 @@ export interface LampSpec {
   readonly distance: number;
   /** True for a lamp whose shade lets light out underneath and nowhere else: one hung over a table. */
   readonly shaded?: boolean;
+  /** A name for a lamp that may not be on, depending on how the story has gone: the scene says which are out (`Simulation.unlit`). */
+  readonly tag?: string;
 }
 
 /** A hole in an outside wall that the sun can shine through. */
@@ -122,6 +135,18 @@ export interface Level {
   /** The rugs, and how thick they are. */
   readonly rugs: readonly Rug[];
   readonly rugThickness: number;
+  /** True after dark: no sun, a little moon, and whatever lamps there are. */
+  readonly night?: boolean;
+  /** Places the scene played here goes by, by whatever names it knows them: where somebody stands, where the pigeons come down. */
+  readonly spots?: Readonly<Record<string, THREE.Vector3>>;
+  /** Where the people of a place stand, sit and walk to, by who they are: one post, or the stops of a round. */
+  readonly posts?: Readonly<Record<string, readonly Post[]>>;
+  /** Ways along the ground, by name: a beat somebody walks, the way a tram goes. */
+  readonly routes?: Readonly<Record<string, readonly THREE.Vector3[]>>;
+  /** The parts of the place that move, by name: a tram, an awning, a hatch. */
+  readonly movers?: Readonly<Record<string, Mover>>;
+  /** A cat whose middle is below this has fallen off the place altogether, and is put back where it last stood safely. */
+  readonly pit?: number;
 }
 
 /** A rug: where the middle of it is, how far it reaches along its own x and z, and how it is turned. */
@@ -252,7 +277,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("glass", -3.44, 0.58, -0.2, 0);
   lamps.push({ position: furniture.floorLamp(b, -3.62, -2.95), colour: 0xffd9a0, intensity: 2.2, distance: 5 });
   put("plant", -3.5, 0.152, 0.55, 0.4, { tag: "plant" });
-  put("box", -2.75, 0.152, 0.9, 0.5);
+  furniture.openBox(b, -2.75, 0.9, 0.5);
   put("toyMouse", -0.3, 0.02, -1.3, 2.1, { tag: "toyMouse" });
   put("yarn", -1.4, RUG + 0.057, -0.4, 0, { tint: 0xd9573f });
   // Window seat.
@@ -342,7 +367,7 @@ export function buildLevel(physics: Physics, visual = true): Level {
   put("paperBall", 3.45, 0.032, 4.08, 0);
   put("paperBall", 3.12, 0.032, 4.14, 0);
   put("yarn", 5.1, RUG + 0.057, 2.1, 0, { tint: 0x4f7b83 });
-  put("box", 3.0, 0.152, 1.05, 0.2);
+  furniture.openBox(b, 3.0, 1.05, 0.2);
   furniture.picture(b, 2.4 + 0.076, 1.55, 1.05, HALF, 0.36, 0.3, [0xd8a23f, 0xf0e7d8, 0x4f7b83]);
 
   // ---- bedroom -----------------------------------------------------------------------------

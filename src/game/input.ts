@@ -17,6 +17,9 @@ export interface InputState {
   sneak: boolean;
   jump: boolean;
   scratch: boolean;
+  /** Held: make the cat big; and held: shut its eyes slowly. */
+  puff: boolean;
+  blink: boolean;
   /** The swat button, for as long as it is held. */
   paw: boolean;
   /** These are true only on the frame the button goes down. */
@@ -45,6 +48,8 @@ export function createInputState(): InputState {
     sneak: false,
     jump: false,
     scratch: false,
+    puff: false,
+    blink: false,
     paw: false,
     swipe: false,
     grab: false,
@@ -71,13 +76,15 @@ const KEYS = {
   meow: ["KeyQ"],
   sit: ["KeyZ", "KeyX"],
   scratch: ["KeyR"],
+  puff: ["KeyG"],
+  blink: ["KeyB"],
   pause: ["Escape", "KeyP"],
   list: ["Tab"],
 } as const;
 
 type Action = keyof typeof KEYS;
 
-const PAD = { jump: 0, grab: 1, swipe: 2, meow: 3, scratch: 5, sneak: 6, sprint: 7, list: 8, pause: 9, sit: 13 } as const;
+const PAD = { jump: 0, grab: 1, swipe: 2, meow: 3, puff: 4, scratch: 5, blink: 12, sneak: 6, sprint: 7, list: 8, pause: 9, sit: 13 } as const;
 
 export class Input {
   /** Radians of camera turn per pixel of mouse travel. */
@@ -175,6 +182,8 @@ export class Input {
     state.sneak = this.held("sneak");
     state.jump = this.held("jump");
     state.scratch = this.held("scratch");
+    state.puff = this.held("puff");
+    state.blink = this.held("blink");
     state.swipe = this.tapped("swipe") || (this.mousePressed & 1) !== 0;
     state.paw = this.held("swipe") || (this.locked && (this.mouseButtons & 1) !== 0);
     state.grab = this.tapped("grab") || (this.mousePressed & 4) !== 0;
@@ -207,6 +216,8 @@ export class Input {
       state.sneak ||= button(PAD.sneak);
       state.jump ||= button(PAD.jump);
       state.scratch ||= button(PAD.scratch);
+      state.puff ||= button(PAD.puff);
+      state.blink ||= button(PAD.blink);
       state.swipe ||= tap(PAD.swipe);
       state.paw ||= button(PAD.swipe);
       state.grab ||= tap(PAD.grab);

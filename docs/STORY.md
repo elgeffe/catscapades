@@ -11,9 +11,13 @@ the plan those are written from.
 | Chapter 1: Close to home | The house | Built |
 | | The garden | Built |
 | | The street | Built |
-| Chapter 2: The big city | The market, The rooftops, The night shift | Outline only |
-| Chapter 3: The big wild | The pound, The campsite, The high country | Outline only |
-| The finale | Everything (the return home) | Outline only |
+| Chapter 2: The big city | The market | Built |
+| | The rooftops | Built |
+| | The night shift | Built |
+| Chapter 3: The big wild | The pound | Built |
+| | The campsite | Built |
+| | The high country | Built |
+| The finale | Everything (the return home) | Built (the house only) |
 
 ## The cat
 
@@ -176,10 +180,30 @@ theirs here: "Not the keyboard!", "Off. That's dinner."
 
 **The page:** get on the roof of the shed; sharpen your claws on the apple
 tree; push three flowerpots off the wall; sit on the laptop ("It followed you
-out."); steal a sausage from the barbecue; knock the gnome off his stump;
+out."); get a sausage off the barbecue; knock the gnome off his stump;
 stalk the bird on the lawn and catch it; bury a sock in the flower bed; tip over the watering can; sit
 in the clean washing; be told off three times. Last, hidden: **Find out what
 is past the side gate.**
+
+**The two puzzles** (`src/game/scenes/garden.ts`). The other lines are things
+to go and do; these two have something in the way.
+
+- *The sausages.* A sausage taken while the person is by the barbecue and
+  can see is taken straight back ("Drop it. DROP it."). So either something
+  has to make them go and look (a pot off the wall will do it), or the cat
+  sits at their feet while they cook and looks up at them until they give
+  in ("Oh, go on then. Don't tell anyone."). The line is written again for
+  whichever it was, and the record keeps it (`choices.sausage`).
+- *The side gate* is shut and bolted on the far side. The way out is the
+  way next door's cat comes in: up the potting bench to the shed roof, off
+  that onto the board along the top of the west fence, along it to the
+  gate, round on the flat top of the gate, and down into the passage.
+  Next door's cat (a proud tuxedo) sits halfway along the board and lashes
+  out at anybody who walks straight up to her, which on a board that width
+  ends with the cat in the flower bed. She can be stared off it (make
+  yourself big), or be brought a sausage, after which she walks on ahead
+  and shows the way. `choices.neighbour` keeps which. A wheelie bin in the
+  passage is the way back up for a cat that gets down there too soon.
 
 **The bird** comes down onto the lawn to look for worms. Walk at it and it
 is on the fence before the cat has got anywhere. Creep, and the cat can get
@@ -190,7 +214,7 @@ fence a feather short and no worse.
 space with real sunshine everywhere, and the first task that is simply about
 going somewhere new.
 
-**After:** "It was not even shut properly."
+**After:** "The gate was shut. The fence was not."
 
 ### 3. The street
 
@@ -203,12 +227,30 @@ a great many blankets inside.
 **The place:** the front of the house with its doorstep and slippers, a low
 front wall, the drive with the car on it, the garage with its door up and
 shelves along a workbench, two bins, the pavement and the road, the removal
-van with its tail lift down and the removal men's lunch on it, and across the
-road a small playground: a slide, swings, a sandpit, a park bench and a ball.
+van with its tail lift and the removal men's lunch on a packing case, and
+across the road a small playground: a slide, swings, a sandpit, a park bench
+and a ball.
 
-**Nobody is about.** This is on purpose. After two levels of being watched,
-the cat is alone for the first time, and the level is quieter and wider. It
-is a taste of chapter 2.
+**Nobody the cat knows is about.** Its person is indoors. The people out
+here are strangers who want nothing to do with it, which is a taste of
+chapter 2. There are three small puzzles, so that the street is not only a
+list of things to knock over:
+
+- **The van.** Its floor is higher than a cat can jump. One of the men works
+  the tail lift up and down as they load (down for a while, up for a while):
+  the way in is to be on it when it goes up. He tells a cat in the van to get
+  out, but he cannot reach into it.
+- **The sandwich.** The other man eats his lunch on a packing case and minds
+  it: a cat that comes for it is shooed, and one that gets it is made to drop
+  it. Something has to make him go and look, and the bins going over will:
+  he walks round to put them back ("Foxes."), and while he is gone the
+  sandwich is anybody's. The line on the page has two steps.
+- **The dog.** Somebody's dog is tied up at the gap into the playground, with
+  rope enough to cover all of it, and it rushes any cat that comes near. The
+  ball, the slide, the sandpit and the bench are all past it. It can be bought
+  off for good with the sandwich, put down where it can reach; or it can be
+  let rush at the cat until it has had enough and lies down for a while. The
+  ball's line says which.
 
 **The page:** tip over both bins; walk the front wall from end to end; leave
 paw prints on the roof of the car; clear five things off the garage shelves;
@@ -492,7 +534,7 @@ opposite. It is the same record the choices are kept in.
 
 ## Chapter 2: The big city
 
-*Outline only. Nothing here is built.*
+*All three places are built. What each leaves out is said at the end of its section.*
 
 The cat wakes up a long way from the cushion. It is not frightened, because
 it is a cat, but the list has changed without being asked: the first line of
@@ -553,6 +595,18 @@ pigeons.
 - **The way out:** the hidden last line is **Get up high and look for home.**
   A fire escape at the end of the market goes up to the roofs.
 
+**What of this is built** (`src/world/market.ts`, `src/game/scenes/market.ts`,
+the `market` list in `src/game/lists-city.ts`): the whole page, with both
+chains and the choice; the fishmonger, his customer, the greengrocer on his
+round, the flower seller, a regular at the café, a tourist with a camera and
+a busker; the tabby and her back door, two flocks of pigeons, the gull, and
+the terrier with its table. Six finds are on the back of the page: the
+flower, the scales, the busker's case, a cardboard box, the back door and
+the terrier in the ice water. **Left out for now:** the awning as a way up
+(it only comes down), the menu board's paw prints, the man with the
+newspaper, the toy mouse stall and the rats. Meowing along with the busker
+changes what he says and not the tune.
+
 ### 2. The rooftops
 
 The city from above, in the afternoon. Chimney pots, washing lines strung
@@ -606,6 +660,23 @@ are hills.
 - **The way out:** from the highest place, the hidden last line: **Go
   towards the hills.** Nothing about the hills is home. The cat has simply
   decided.
+
+**What of this is built** (`src/world/rooftops.ts`,
+`src/game/scenes/rooftops.ts`, the `rooftops` list in
+`src/game/lists-city.ts`): four roofs, all at one height; the leap over the
+street; the pegs, the duvet and the line; the loft, whose hatch comes untied
+when the line has been crossed; dinner through the skylight in three steps;
+the tom, who is proud, patrols his roof, can be stared down or brought the
+sandwich, and is remembered either way; his place in the sun; the water
+tank, and the hoarding towards the hills. Six finds: the trumpet, the
+sunbather's towel, the aerial, the chimney, the loft's roof, and how far
+down it is. **Left out
+for now:** the grey cat and her kittens, the crows, the weathervane, the
+easel, and the cat coming away from the chimney a different colour. The
+duvet lands on a balcony and not on anybody. A cat can fall off a roof, and is put back
+where it last had its feet under it: walking and creeping it stops at an
+edge, but run flat out at one, or jumped at with nowhere to land, an edge
+with no wall on it is gone over.
 
 ### 3. The night shift
 
@@ -664,9 +735,30 @@ the district with a torch, a van and a net.
   the warden's. The card afterwards: "It was exactly the right size. That
   ought to have been a clue."
 
+**What of this is built** (`src/world/night.ts`,
+`src/game/scenes/night.ts`, the `night` list in `src/game/lists-city.ts`):
+a street with a tram line, a row of three restaurants and the alley behind
+them. The warden walks a beat with a torch that is a real cone of light,
+comes to look at any loud noise (a bin going over, the taxi's horn), and
+nets a cat that waits to be netted, which puts it back at the start with
+nothing lost. Three dinners: one for tipping the bins, one for sitting
+politely by the cook, one off a window sill along a ledge over a chained
+dog. The tram goes from one end of the street to the other and back, and a
+cat on it goes too, sat down if it likes. The choice is which of the keys,
+the torch and the net is in the cat's mouth when the tram gets to the end
+of the line; the warden then has no torch, or no net. The tom is
+remembered: beaten, he has had the first dinner; fed, he is sat in the
+passage and the first chase is called off. Four finds: the window sill, the
+taxi, the man with the umbrella, the lamp post. **Left out for now:** the
+station, the photo booth and the piano; the bin cats and their queen; the
+black cat at the tram stop; the heron, the moths and the rats; kitchens
+that keep to a clock; the tom actually walking through the beam (the warden
+only says that he did). The tram comes every half a minute and not every
+two.
+
 ## Chapter 3: The big wild
 
-*Outline only. Nothing here is built.*
+*All three places are built. What each leaves out is said at the end of its section.*
 
 The cat is caught, gets out, and comes out on the wrong side of everything:
 the animal control building is on the edge of town, and past its back fence
@@ -726,6 +818,21 @@ shift, a radio, a lot of doors.
   every pen being open at once, the back door of the yard is, briefly, not
   shut. Past the fence there are trees, and it is getting light.
 
+**As built** (`src/world/pound.ts`, `src/game/scenes/pound.ts`): seven pens,
+the office, the laundry, the back passage and the yard. What the night
+shift took decides the way into the office: no keys and its door will not
+lock, no torch and the back passage is dark and its door propped, no net
+and the window onto the yard is open. A bolt is worked out by a paw laid on
+it and pushed (the slow push), and a swat only rattles it. The big red
+button on the filing cabinet opens every pen, sends the warden off and
+unlocks the yard gate; the first animal let out follows the cat, and
+sitting in the gateway holds the gate for it (`choices.pound`). The feral,
+let out, goes for the warden, who sits in the van for a while. **Left out
+for now:** vents; the store room; the radio's other stations and the
+warden's dancing; the photocopier making copies to pin up (sitting on it is
+a find); carrying the parrot to the radio. The parrot answers a meow near
+its pen in the warden's voice instead.
+
 ### 2. The campsite
 
 Dawn at the edge of a national park. A campsite by a river: tents, camp
@@ -778,6 +885,23 @@ repairs and stepping stones that are not.
   for pouncing.
 - **The way out:** the trail goes up on the far bank. The hidden last line:
   **Keep going up.**
+
+**As built** (`src/world/campsite.ts`, `src/game/scenes/campsite.ts`): the
+river runs across the middle, crossed dry by two stepping stones, a log that
+stops a jump short, or the closed footbridge with a hole in it. A cat that
+goes in is put out on the shingle, soaked: slower, and with a short reach to
+its jumps (`CatJump.reach`), until it has lain in the sun. Breakfast is two
+sausages on the cook's table; the cook goes to the cool box every
+twenty-odd seconds, and whoever came out of the pound is another way to get
+them looking elsewhere (the dog begs, the parrot calls from the tree, the
+rabbits get into the tent). The fox takes food carried along the ground
+near it home to the rubbish hut; puffing up at it gets it back. Knocking
+the stick from under the hut door while the fox is inside shuts it in;
+putting food down in front of it feeds it, and it goes and sits by the
+stepping stones (`choices.fox`). **Left out for now:** the badger, the
+squirrel, the frogs, the camper's cat on a lead; the yoga mat; the air bed;
+the fox stealing what is left lying about rather than only what is carried;
+the shut fox being let out by a camper.
 
 ### 3. The high country
 
@@ -834,13 +958,30 @@ knows exactly.
   paperwork, because that is what one does, and the ranger looks from the cat
   to the board and back.
 
+**As built** (`src/world/high.ts`, `src/game/scenes/high.ts`): shelves going
+north, each a jump up by way of a boulder: the trees and the stream, the
+meadow (the bird's ground, with bushes to get under and the marmots'
+burrows), the rocks with goats on ledges, the snow, and the lookout with
+the ranger station, the cairn and the book. The bird (`src/cast/raptor.ts`)
+comes over low every eleven seconds or so, after a warning the marmots
+whistle; a cat its shadow finds in the open is put down at the last bush it
+was under. The lynx comes down to the meadow once the cat is on it, blinks
+back at a cat that blinks, and walks with it until the cat goes up the
+rocks; the bird stays off while it does. A fed fox goes first across the
+meadow, and the bird stays off for that too. Sitting on the ranger's
+paperwork is being found, with whatever is in the cat's mouth
+(`choices.keepsake`). **Left out for now:** the waterfall; paw prints in the
+snow, and snow that makes a rolled thing bigger; the very wide photograph;
+the hikers rebuilding the cairn; the goats refusing to share a ledge; the
+ranger's truck.
+
 **After:** the ranger drives the cat home. It sleeps the whole way in the
 back of the truck, on a blanket, which is how all this started. There is one
 level left.
 
 ## The finale: Everything
 
-*Outline only. Nothing here is built.*
+*Built in the house alone; see "As built" at the end of this section.*
 
 The last level, and the only one that is a single piece of mischief. The cat
 is home. It has been to the city and up a mountain, it has every trick it
@@ -964,6 +1105,40 @@ now, and has stopped minding.
 things, things broken, the biggest thing moved, how far the ball got, and
 how long it all took from the mug to the bowl.
 
+**As built** (`src/world/home.ts`, `src/game/scenes/home.ts`,
+`src/game/lists-home.ts`): the house of chapter 1 as it was, with the
+person asleep on the sofa, the robot vacuum going round the sitting room
+and the dining end, the cat food on top of the fridge, the cat's blanket in
+its bed, and on the floor whatever came down the mountain
+(`choices.keepsake`). There are three ways from the mug to the food on the
+fridge, and any one of them will do: **along the shelves** (the book on
+the window seat, the lamp, the vase on the dining table, the fruit bowl),
+**down the cat tree** (the vase on the bookcase, and the yarn put on top
+of the tree), and **through the study** (the desk lamp and the mug on the
+desk). The list has a line for each way with its links as steps, and the
+keepsake put in the bed. A thing pushed to within a paw of an edge
+teeters there and stays (only a hard knock sends it over), and is
+poised; dotted lines run from the mug along each way as far as it is
+ready, bright where the next link is too. Until one way is joined all
+the way to the food, the mug will not go either: swatted, it teeters on
+the coffee table. The person gets
+up for water every fifty seconds and puts one poised thing back; a crash
+wakes them, and they put back two. The vacuum bumps what is on the floor
+and goes the other way when swatted. One swat at the mug, with anything
+a way joined, and the camera follows the chain down every way in turn,
+each as far as it was got ready, the rest of it left standing; the yarn
+rolls off the tree and across the room to the kitchen picking up what is
+on the floor, the vacuum too if it is in the way; the food tips into the bowl, the blanket slides into the sun with
+the keepsake on it if it was in the bed, and the person gets up and
+laughs. Then the last line: a nap in the sun, on the blanket. Finds: the
+vacuum turned, the vacuum rolled up, the person woken, five things in the
+ball. **Left out for now:** the garden and the street joined on, so the
+chain stays indoors; the fridge, the tablecloth, the books stood on end,
+the washing line, the bins and the car; the cats on the wall and the
+robin; the person picking the cat up; the counting card at the end. The
+links are fixed, not found: the player chooses which to make ready, not
+what they are, and which way, or how many of them.
+
 ## One new thing at a time
 
 Each level adds one idea to what the player already has, and nothing is
@@ -974,7 +1149,7 @@ taught by a wall of text.
 | The cat gym | The cat itself, one move at a time |
 | The house | The person: being seen, told off, lifted, liked |
 | The garden | Routes upward, stalking a bird, going somewhere new |
-| The street | Being alone; a bigger space with no one to react |
+| The street | A bigger space, strangers who will not be won over, and a way round each |
 | The market | Crowds of strangers who each behave differently |
 | The rooftops | Real height, and a rival who is beaten by nerve |
 | The night shift | Being looked for: light, shadow, and the creep |
@@ -985,7 +1160,13 @@ taught by a wall of text.
 
 ## What would have to be built for chapters 2 and 3
 
-In rough order of how much each one unlocks:
+In rough order of how much each one unlocks. **The first five are built**, in
+`src/cast/` (strangers, other cats and the standoff, flocks, a dog, a gull,
+a warden), `src/game/tasks.ts` (steps, lines that are rewritten, finds for
+the back of the page), `src/game/record.ts` (what was chosen and who was
+met, kept in the basket) and `src/game/scenes/` (what happens between the
+cast and the cat in one place). Chapter 2 uses all of them but the cat that cannot be faced down, which is
+tested on its own and waits for chapter 3.
 
 1. **More than one kind of person.** Everything the person does now assumes
    one household. Strangers need a lighter version: a beat to walk, a thing

@@ -7,6 +7,7 @@ import { Game } from "./game/game";
 import { createInputState, Input } from "./game/input";
 import { Script } from "./game/script";
 import { finished } from "./game/progress";
+import { beginPlace, emptyRecord, settleChoices } from "./game/record";
 import { currentBasket, loadSaves, storeSaves } from "./game/saves";
 import { loadSettings, saveSettings } from "./game/settings";
 import { STORY } from "./game/story";
@@ -18,7 +19,10 @@ import { isLevelId, type LevelId } from "./world/levels";
  * Start-up, and the loop that runs the game.
  *
  *   index.html                     the game, wherever the player had got to
- *   index.html?level=<place>       tutorial, flat, garden or street, whether or not it has been reached
+ *   index.html?level=<place>       tutorial, flat, garden, street, market, rooftops, night, pound, campsite, high or home,
+ *                                  whether or not it has been reached
+ *   index.html?choose=<line:way,…> as if earlier places had gone that way: warden:keys|torch|net, pound:dog|parrot|rabbits,
+ *                                  fox:shut|fed, keepsake:cone|feather|glove|ribbon|nothing (see game/record.ts)
  *   index.html?shot=1&...          one frame, for automated screenshots:
  *     skip=<seconds>               let this much of the day go by first, cat asleep where it lay
  *     at=x,y,z,yaw°                where the cat starts
@@ -75,27 +79,37 @@ async function boot(): Promise<void> {
   const settings = loadSettings();
   // Each basket has its own cat: what it is called and what it looks like go with it.
   const saves = loadSaves();
-  const basket = currentBasket(saves);
+  let basket = currentBasket(saves);
   Object.assign(settings, basket.cat);
   // The address bar wins over what was saved, so that a link can show a particular cat.
   settings.quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? settings.quality;
   settings.coat = coatById(params.get("coat") ?? settings.coat).id;
   settings.chonk = Math.min(MAX_CHONK, Math.max(0, number("chonk", settings.chonk)));
   // A picture is of the flat unless it says otherwise; a game picks up where the player left off.
-  const progress = basket;
   const asked = params.get("level");
-  const level: LevelId = isLevelId(asked) ? asked : capture ? "flat" : progress.level;
-  const game = await Game.create(canvas, {
+  let level: LevelId = isLevelId(asked) ? asked : capture ? "flat" : basket.level;
+  // A place started from the top is started clean: only one carried on from a tick remembers which way its line went.
+  if (!capture && !basket.checkpoints[level]) beginPlace(basket.record, level);
+  // A link can say how the places before this one went, to try one way through it and then another.
+  const chosen = params.get("choose");
+  const shotRecord = emptyRecord();
+  if (chosen) {
+    settleChoices(basket.record, chosen);
+    settleChoices(shotRecord, chosen);
+  }
+  const say = async (label: string): Promise<void> => {
+    loadingLabel.textContent = label;
+    // Let the page paint before the next slow thing.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  };
+  let game = await Game.create(canvas, {
+    record: capture ? shotRecord : basket.record,
     quality: settings.quality,
     coat: settings.coat,
     chonk: settings.chonk,
     level,
     shells: params.has("shells") ? number("shells", 24) : undefined,
-    onProgress: async (label) => {
-      loadingLabel.textContent = label;
-      // Let the page paint before the next slow thing.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    },
+    onProgress: say,
   });
   window.__game = game;
   loading.hidden = true;
@@ -106,32 +120,37 @@ async function boot(): Promise<void> {
     return;
   }
 
+  // The address is not to go on asking for the place that was asked for this time: from here the player goes where they like.
+  if (asked !== null || chosen !== null) {
+    const url = new URL(location.href);
+    url.searchParams.delete("level");
+    url.searchParams.delete("choose");
+    history.replaceState(null, "", url);
+  }
+
   // ---- the picture: as sharp as the machine can manage at a decent rate -------------------
   const ceiling = (): number => Math.min(window.devicePixelRatio, settings.quality === "low" ? 1 : 1.75);
   let sharpness = 1;
   const resize = (): void => game.resize(window.innerWidth, window.innerHeight, ceiling() * sharpness);
-  resize();
   window.addEventListener("resize", resize);
 
-  // Carry on from the last tick here, if there was one: the room is tidy again, and the list as it was.
-  const checkpoint = basket.checkpoints[level];
-  if (checkpoint) game.resume(checkpoint);
-  const hud = new Hud(document.body, game.tasks.list, settings, coats, { level, reached: progress.reached }, {
-    resumed: checkpoint ? game.tasks.tally : null,
-    baskets: saves.baskets.map((cat) => (cat ? `${cat.cat.name || "No name yet"} · ${STORY[cat.level].title}` : null)),
-    current: saves.current,
-  });
+  /*
+   * What lasts from one place to the next: the settings, the baskets, the
+   * sound, the controls and the loop. What belongs to one place (the game,
+   * its list on the screen, what is listened for) is set up by `enter`, and
+   * `goTo` swaps one place for another without loading the page again.
+   */
+  let hud: Hud | null = null;
   /** Writes the baskets down; if the browser will not keep them, says so once and plays on. */
   let warned = false;
   const keep = (): boolean => {
     const kept = storeSaves(saves);
     if (!kept && !warned) {
       warned = true;
-      hud.notice("This browser is not keeping anything", "Play on: it lasts till the tab shuts");
+      hud?.notice("This browser is not keeping anything", "Play on: it lasts till the tab shuts");
     }
     return kept;
   };
-  keep();
   const audio = new GameAudio();
   window.__audio = audio;
   audio.setVolume(settings.volume);
@@ -140,6 +159,8 @@ async function boot(): Promise<void> {
   const BASE_SENSITIVITY = input.sensitivity;
   type Mode = "title" | "play" | "pause" | "end";
   let mode: Mode = "title";
+  /** True while one place is being swapped for the next: nothing is moved or drawn meanwhile. */
+  let entering = false;
   const applySettings = (): void => {
     input.sensitivity = BASE_SENSITIVITY * settings.sensitivity;
     input.invertY = settings.invertY;
@@ -148,49 +169,18 @@ async function boot(): Promise<void> {
   };
   applySettings();
 
-  const simulation = game.simulation;
   const catPoint = new THREE.Vector3();
   const humanPoint = new THREE.Vector3();
-  simulation.listen(
-    audio.listener({
-      cat: () => simulation.cat.centre(catPoint),
-      human: () => (simulation.human ? humanPoint.copy(simulation.human.position).setY(1.5) : null),
-    }),
-  );
   // A cat that has a name is called by it when something has gone wrong, though not every time.
   let outbursts = 0;
-  simulation.listen({
-    says: (text, mood) => {
-      const named = settings.name !== "" && (mood === "cross" || mood === "alarmed") && (outbursts++) % 2 === 0;
-      hud.speak(named ? `${settings.name}! ${text}` : text, mood);
-    },
-  });
-
   let ending = -1;
   let ended = false;
   let usingPad = false;
 
-  game.tasks.onProgress = (task) => {
-    hud.progress(task);
-    if (!task.done) return;
-    audio.tick();
-    // Every tick is a checkpoint.
-    basket.checkpoints[level] = game.checkpoint();
-    if (keep()) hud.kept();
-  };
-  game.tasks.onFinished = () => {
-    // Done is done, whatever happens next: the place after this one is open from now on, and there is no last tick to go back to.
-    finished(progress, level);
-    delete basket.checkpoints[level];
-    keep();
-    // Let the nap settle in before the curtain.
-    ending = 3.2;
-  };
-
   const play = (): void => {
     if (mode === "title") game.followCat();
     mode = "play";
-    hud.showPlay();
+    hud?.showPlay();
     audio.start();
     audio.resume();
     // Back from the end of the day, the tune starts again; back from a pause, it was never stopped.
@@ -201,62 +191,154 @@ async function boot(): Promise<void> {
   const pause = (): void => {
     if (mode !== "play") return;
     mode = "pause";
-    hud.showPause();
+    hud?.showPause();
     audio.suspend();
     input.unlock();
   };
   const finish = (): void => {
     mode = "end";
     ended = true;
-    hud.showEnd(game.day);
+    hud?.showEnd(game.day);
     // The day's last notes are the fanfare's, in a key of its own.
     audio.setMusic(false);
     audio.fanfare();
     input.unlock();
   };
 
-  hud.onStart = play;
-  hud.onResume = play;
-  // The address is not to go on asking for the place that was asked for last time.
-  const reload = (): void => {
-    const url = new URL(location.href);
-    url.searchParams.delete("level");
-    location.assign(url);
-  };
-  hud.onRestart = () => {
-    delete basket.checkpoints[level];
+  /** Sets up everything that belongs to the place `game` is of, and puts the title card up. */
+  const enter = (): void => {
+    window.__game = game;
+    resize();
+    // Carry on from the last tick here, if there was one: the room is tidy again, and the list as it was.
+    const checkpoint = basket.checkpoints[level];
+    if (checkpoint) game.resume(checkpoint);
+    hud?.dispose();
+    const here = new Hud(document.body, game.tasks.list, settings, coats, { level, reached: basket.reached }, {
+      resumed: checkpoint ? game.tasks.tally : null,
+      baskets: saves.baskets.map((cat) => (cat ? `${cat.cat.name || "No name yet"} · ${STORY[cat.level].title}` : null)),
+      current: saves.current,
+    });
+    hud = here;
     keep();
-    location.reload();
-  };
-  // The tick is already kept: building the place again from it is all there is to do.
-  hud.onLastTick = () => location.reload();
-  hud.onLevel = (to) => {
-    progress.level = to;
-    keep();
-    reload();
-  };
-  hud.onBasket = (index, empty) => {
-    if (empty) saves.baskets[index] = null;
-    else saves.current = index;
-    keep();
-    reload();
-  };
-  hud.onSettings = (_settings, changed, settled) => {
-    if (settled) {
-      saveSettings(settings);
-      basket.cat = { name: settings.name, coat: settings.coat, chonk: settings.chonk };
+
+    const simulation = game.simulation;
+    simulation.listen(
+      audio.listener({
+        cat: () => simulation.cat.centre(catPoint),
+        human: () => (simulation.human ? humanPoint.copy(simulation.human.position).setY(1.5) : null),
+      }),
+    );
+    simulation.listen({
+      says: (text, mood, where) => {
+        // Only its own person knows what it is called.
+        const named = !where && settings.name !== "" && (mood === "cross" || mood === "alarmed") && (outbursts++) % 2 === 0;
+        here.speak(named ? `${settings.name}! ${text}` : text, mood);
+      },
+      rescue: () => here.blink(),
+    });
+
+    ending = -1;
+    ended = false;
+    const tasks = game.tasks;
+    const place = level;
+    tasks.onProgress = (task) => {
+      here.progress(task);
+      if (!task.done) return;
+      audio.tick();
+      // Every tick is a checkpoint.
+      basket.checkpoints[place] = game.checkpoint();
+      if (keep()) here.kept();
+    };
+    // What was already on the back of the page, carrying on.
+    for (const find of tasks.finds) if (find.found) here.found(find, true);
+    tasks.onFind = (find) => {
+      here.found(find);
+      audio.tick();
+      const finds = (basket.record.finds[place] ??= []);
+      if (!finds.includes(find.id)) finds.push(find.id);
+      basket.checkpoints[place] = game.checkpoint();
       keep();
-    }
-    // The cat is changed where it stands, and the picture as it is being drawn: nothing is started again.
-    if (changed === "coat") game.setCoat(settings.coat);
-    else if (changed === "chonk") game.setChonk(settings.chonk);
-    else if (changed === "quality") {
-      game.setQuality(settings.quality);
-      resize();
-    } else applySettings();
+    };
+    tasks.onFinished = () => {
+      // Done is done, whatever happens next: the place after this one is open from now on, and there is no last tick to go back to.
+      finished(basket, place);
+      delete basket.checkpoints[place];
+      keep();
+      // Let the nap settle in before the curtain.
+      ending = 3.2;
+    };
+
+    here.onStart = play;
+    here.onResume = play;
+    here.onRestart = () => {
+      delete basket.checkpoints[place];
+      keep();
+      void goTo(place);
+    };
+    // The tick is already kept: building the place again from it is all there is to do.
+    here.onLastTick = () => void goTo(place);
+    here.onLevel = (to) => {
+      basket.level = to;
+      keep();
+      void goTo(to);
+    };
+    here.onBasket = (index, empty) => {
+      if (empty) saves.baskets[index] = null;
+      else saves.current = index;
+      // Another basket is another cat: its name, its coat and its build, and the place it had got to.
+      basket = currentBasket(saves);
+      Object.assign(settings, basket.cat);
+      saveSettings(settings);
+      game.setCoat(settings.coat);
+      game.setChonk(settings.chonk);
+      keep();
+      void goTo(basket.level);
+    };
+    here.onSettings = (_settings, changed, settled) => {
+      if (settled) {
+        saveSettings(settings);
+        basket.cat = { name: settings.name, coat: settings.coat, chonk: settings.chonk };
+        keep();
+      }
+      // The cat is changed where it stands, and the picture as it is being drawn: nothing is started again.
+      if (changed === "coat") game.setCoat(settings.coat);
+      else if (changed === "chonk") game.setChonk(settings.chonk);
+      else if (changed === "quality") {
+        game.setQuality(settings.quality);
+        resize();
+      } else applySettings();
+    };
+    mode = "title";
+    applySettings();
+    here.showTitle();
+    game.faceCat();
   };
-  hud.showTitle();
-  game.faceCat();
+
+  /** Leaves this place for `to` (or for this same place, from the top or from its last tick), without loading the page again. */
+  const goTo = async (to: LevelId): Promise<void> => {
+    if (entering) return;
+    entering = true;
+    input.unlock();
+    audio.setPurr(0, 0);
+    audio.setBuzz(null);
+    loadingLabel.textContent = STORY[to].title;
+    loading.hidden = false;
+    hud?.dispose();
+    hud = null;
+    if (!basket.checkpoints[to]) beginPlace(basket.record, to);
+    try {
+      game = await game.goTo({ level: to, record: basket.record, onProgress: say });
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    level = to;
+    enter();
+    loading.hidden = true;
+    entering = false;
+  };
+
+  enter();
 
   canvas.addEventListener("click", () => {
     if (mode === "play") input.lock();
@@ -271,7 +353,7 @@ async function boot(): Promise<void> {
   window.addEventListener("keydown", (event) => {
     // Not while a name is being typed: a cat may have a space in its name.
     if (event.target instanceof HTMLInputElement) return;
-    if (mode === "title" && (event.code === "Enter" || event.code === "Space")) play();
+    if (mode === "title" && !entering && (event.code === "Enter" || event.code === "Space")) play();
   });
 
   // What lies under a finger: the cat (tap it to meow, stroke it to sit) or the thing it could push.
@@ -284,9 +366,9 @@ async function boot(): Promise<void> {
         game.project(point, window.innerWidth, window.innerHeight, under);
         return under.ahead && Math.hypot(under.x - x, under.y - y) < radius * size;
       };
-      const thing = simulation.pushable;
+      const thing = game.simulation.pushable;
       if (thing && near(thing.position, 0.09)) return "thing";
-      return near(simulation.cat.centre(probe), 0.12) ? "cat" : null;
+      return near(game.simulation.cat.centre(probe), 0.12) ? "cat" : null;
     };
   }
 
@@ -305,6 +387,11 @@ async function boot(): Promise<void> {
     last = now;
     const state = input.poll(dt);
     usingPad = state.gamepad;
+    const shown = hud;
+    if (entering || !shown) {
+      requestAnimationFrame(frame);
+      return;
+    }
 
     // Give up sharpness before giving up smoothness, and take it back only when there is plenty to
     // spare. This comes before drawing: changing the size of the picture wipes it.
@@ -335,7 +422,7 @@ async function boot(): Promise<void> {
     } else if (mode === "play") {
       if (state.pause) pause();
       else {
-        if (state.list) hud.toggleList();
+        if (state.list) shown.toggleList();
         game.update(dt, state);
         if (ending > 0 && !ended) {
           ending -= dt;
@@ -347,7 +434,8 @@ async function boot(): Promise<void> {
     }
 
     if (mode === "play") {
-      hud.setPrompts(game.prompts(prompts), state.gamepad ? "pad" : state.touch ? "touch" : "key");
+      shown.setPrompts(game.prompts(prompts), state.gamepad ? "pad" : state.touch ? "touch" : "key");
+      const simulation = game.simulation;
       const controller = simulation.controller;
       // Dozing off, the purr dies away to almost nothing; a yawn or a wash stops it.
       const settled = controller.leisure.asleep ? 0.2
@@ -366,9 +454,9 @@ async function boot(): Promise<void> {
     }
     if (game.speechPoint(head)) {
       game.project(head, window.innerWidth, window.innerHeight, place);
-      hud.placeSpeech(place.x, place.y, place.ahead);
+      shown.placeSpeech(place.x, place.y, place.ahead);
     }
-    hud.update(dt);
+    shown.update(dt);
     if (overlay && input.touch) overlay.update(input.touch.view, mode === "play");
     audio.listen(game.graphics.camera);
     game.render();
@@ -414,6 +502,7 @@ function runCapture(game: Game, level: LevelId): void {
   if (hud) {
     simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
     game.tasks.onProgress = (task) => hud.progress(task);
+    game.tasks.onFind = (find) => hud.found(find);
     hud.freeze();
     hud.showPlay();
     if (params.get("list") === "0") hud.toggleList();

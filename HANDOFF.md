@@ -9,7 +9,214 @@ whoever picks it up next and has seen none of it. Read `AGENTS.md` first
 (the rules of the house) and use the `README.md` as the long description of
 everything that exists; this file only says where the work had got to.
 
-## The latest: a story, a lesson and two more places
+## The latest: the finale
+
+Added on 1 December 2026, on the same branch, after chapter 3. **The
+finale, "Everything", is built, in the house alone** (`?level=home`, with
+`&choose=keepsake:ribbon` or `cone`, `feather`, `glove`, `nothing`).
+`docs/STORY.md` says what was built and what was left out.
+
+- `src/world/home.ts` is the house of chapter 1 (`buildLevel`) with the
+  vacuum (a `Mover` with no colliders), the cat food, the blanket and the
+  four keepsakes added; the scene puts away the three that did not come.
+- `src/game/scenes/home.ts` is all of it: the three ways to the food
+  (`WAYS`, which the list reads too), the links and whether each is
+  poised, the teetering (a thing that slides up to an edge stops there,
+  and the paw comes off it: `CatController.letGo`), the person and their
+  thirst, the vacuum, the chain and the ending. It tells everything as
+  beats (`poised:<id>`, `way:joined:<way>`, `way:short:<way>`,
+  `chain:link:<id>`, `chain:skip:<id>`,
+  `ball:gathered:<kind>`, `chain:done:<count>`), and `lists-home.ts` only
+  listens.
+- `Simulation.watching` is a point the camera follows instead of the cat
+  while it is set (`game.ts`), and `Simulation.guides` the dotted lines
+  `GuideView` draws. `Ticker.show(id)` reveals a hidden line; `spare: -1`
+  means the last line never reveals itself.
+- The play-throughs are in `src/game/finale.test.ts`. Most of them put the
+  links at their edges by hand; one pushes the dining-table vase there.
+
+**Known to be wrong, or worth doing next.** Nobody has played it. The
+links are fixed, not found, and the chain is scripted once it goes: each
+link is given a shove over its edge, and the yarn rolls along a set path.
+The person sits upright rather than lying asleep, and does not pick the
+cat up at the end. There is no garden or street, and no counting card at
+the end.
+
+## Before that: chapter 3
+
+Added on 1 December 2026, on branch `claude/project-thread-mx2jyu`, on top
+of pull request 12. The owner asked for chapter 3 and then the finale. **The
+three places of chapter 3 are built: the pound, the campsite and the high
+country.** `docs/STORY.md` says, place by place,
+what was built and what was left out.
+
+- The other animals are one small machine, `Critter` (`src/cast/critter.ts`):
+  a home, a pace, a patch to potter in, a distance at which a cat is too
+  near, and errands a scene sends it on (`goTo`, `follow`, `stay`, `take`).
+  It goes round things only by sliding along them and, when stuck with
+  nowhere else to try, stepping out to one side; give it a `Paths` for
+  anything with walls. `src/game/critter-view.ts` draws them all from
+  rounded lumps, and the birds among them as the pigeons are drawn.
+- The big bird is `Raptor` (`src/cast/raptor.ts`), drawn by `BirdView` with
+  a shadow on the ground. It knows nothing of cover: the scene gives it a
+  `cover` test, sets `kept` while something keeps it off, and puts the cat
+  back when it is told `raptor:took`.
+- Water is `scenes/water.ts`: in it, the cat is soaked
+  (`CatController.sodden`), put out on the bank, and dries in the sun. A
+  soaked cat walks slower, has no sprint, and sees landings only so far
+  ahead (`CatJump.reach`), which is what stops it making the last jump.
+- `?choose=line:way,...` (`src/main.ts`, `settleChoices` in `record.ts`)
+  starts a place as if earlier ones had gone that way, for playtesting.
+- Each place's play-throughs are in `src/game/wild.test.ts`. They teleport
+  between the moments that matter and wait for whoever has to move, as the
+  chapter 2 ones do. A cat that has just been shooed is bolting and cannot
+  be teleported until it stops.
+
+**Known to be wrong, or worth doing next.** Nobody has walked round any of
+the three places; they have been seen in a few headless pictures. The
+critters do not move their legs. The warden, the cook and the ranger are
+the person's build in other clothes. Only the first animal let out of the
+pound follows the cat, and only that one can have the gate held for it.
+The bird's passes are on a timer, not on where the cat is going.
+
+## The latest: the market, and what chapters 2 and 3 are built from
+
+Added on 1 December 2026, on branch `claude/project-thread-2jhoqz`, on top
+of the saves and baskets of pull request 10. The owner asked for chapter 2
+(the market, the rooftops, the night shift) built as systems that chapter 3
+can use. **All of it is built: the systems, the market, the rooftops and the night
+shift.** Each leaves things out, and `docs/STORY.md` says which.
+
+- Changing place no longer reloads the page. `Game.goTo` in
+  `src/game/game.ts` keeps the renderer (`Graphics`), the cat's model and its
+  grower, and the person's body; `Graphics.clearPlace` throws away the rest of
+  the scene and puts the light back to the afternoon, `Physics.dispose` frees
+  the old Rapier world, and `boot()` in `src/main.ts` builds a new HUD for
+  each place (`enter()`). The AO pass is built again after each place
+  (`Graphics.placeSet`) because it takes its list of special meshes when made.
+  Tried in a headless browser once (market to gym, then walked); not over many
+  switches, so a slow leak would not have shown.
+- In the house, the kitchen sink is a real basin 0.2 deep (`sinkRun` in
+  `src/world/furniture.ts`: the counter is built round the hole), and the two
+  cardboard boxes are fixed open boxes (`furniture.openBox`) instead of
+  movable props, because a cat stands only on fixed ground and so could never
+  have stood in a box that moves. Both are in and out by a jump; their sides
+  are thicker to the physics than they look, so the leap planner, which looks
+  at the ground every 4 cm, cannot miss them. Tried by `src/game/house.test.ts`
+  and looked at in two still pictures. The gym's, garden's and market's
+  movable boxes are as they were. Turning round inside a box is slow (it is
+  barely a cat long), so the way out is easiest facing a side.
+- Scratching against something upright now rears the cat most of the way
+  up (`REAR_CHEST`, `REAR_PELVIS`, `REAR_SHORTEN` in `src/cat/locomotion.ts`):
+  the chest 0.17 higher than it was carried, the hips on the haunches, the
+  back shorter along the floor, and the paws higher up the post. It used to
+  lift the chest 7 cm and hold its paws out level in front, because a paw held
+  up on the post still counted as one stood on, and the body was kept within
+  reach of it; held paws no longer count. Looked at in still pictures at the
+  house's cat tree. Nothing stops the head going into what is over the post
+  (the cat tree's first shelf comes close).
+- The garden has a scene now (`src/game/scenes/garden.ts`) and two puzzles
+  in the chapter 2 manner: the sausages are taken back if the person sees
+  them go, so they are got during a distraction or begged for (two endings,
+  `choices.sausage`); and the side gate is shut, so the way out is along a
+  board on top of the west fence, past next door's cat (`choices.neighbour`).
+  `Human.speak` lets a scene put words in the person's mouth.
+  `beginPlace` now forgets every choice of a place (`CHOICES_OF`), not one.
+  Tried by `src/game/garden.test.ts` and the chapter walkthrough in
+  `chapter.test.ts`, and looked at in two still pictures. Nobody has played
+  it, so how long the begging takes (4.5 s) and how hard she is to stare
+  down are guesses. She walks off along the board slowly once faced down,
+  and the cat can walk through her if it catches her up.
+- The street has a scene now (`src/game/scenes/street.ts`) and three puzzles:
+  the van's floor (1.45) is out of jumping reach, so the way in is the tail
+  lift (a `Mover` the scene runs up and down); the sandwich is minded by a
+  removal man on a packing case, who goes to put the bins back when one goes
+  over; and a dog on a rope guards the gap into the playground until it is
+  fed the sandwich or has rushed the cat four times. The ball's line and the
+  sandwich's have steps. `outdoors.van` takes a floor height and can leave its
+  own lift out. Tried by `src/game/street.test.ts` and the chapter
+  walkthrough. Nobody has played it: the lift's timing (7 s down, 5 s up) and
+  the dog's patience are guesses.
+- `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
+  a person with a post or a round, one thing they guard and a temper;
+  `other-cat.ts` is another cat and the standoff with it (puff up, or sit
+  and blink slowly; three tempers); `flock.ts` is birds that go up together;
+  `dog.ts` is a dog on a lead that drags what it is tied to; `gull.ts` takes
+  what a cat carries across open ground; `warden.ts` is somebody with a net
+  whom the cat is to keep out of sight of; `paths.ts` is how any of them
+  walks round things; `cast.ts` holds them. All of it runs headless.
+- `src/game/scenes/`: what happens between the cast and the cat in one
+  place. `market.ts`, `rooftops.ts` and `night.ts`. A scene tells the story with beats
+  (`sim.tell("fish:given")`), and the lists and the record listen.
+- `src/game/tasks.ts`: a line can have steps that are shown under it, can be
+  rewritten when a choice is made, and a list can have finds, which go on
+  the back of the page and are not needed to finish. All three are kept by
+  a checkpoint. `src/game/lists-city.ts` is chapter 2's lists.
+- `src/game/record.ts`: which way each choice went, which cats are friends
+  and what was found. It lives in the basket (`saves.ts`), not on its own.
+- `src/world/city.ts` and `market.ts`: stalls, crates, café furniture, a
+  fire escape, and the one file that knows where they are.
+- `src/game/cast-view.ts` draws the cast. Strangers share the person's body
+  and are repainted; other cats are the cat's own model with a coarser
+  hide; pigeons and the gull are the garden bird in other plumage.
+- The cat's fur stands up when it is puffed (`Cat.bristle`). Two new
+  buttons: puff up (G, left bumper) and slow blink (B, D-pad up), both only
+  offered in a standoff.
+
+How it stands: `npm run typecheck`, `npm test` (365 tests in 37 files) and
+`npm run build` pass. `src/game/city.test.ts` plays the market through with a scripted cat both
+ways (fish stolen, fish given) and checks the chase, the gull, the awning
+and all six finds; `src/cast/cast.test.ts` holds the three tempers of cat
+and the warden to what the story says of them. The market has been looked
+at in seven headless pictures (the square from above, the alley, the café,
+the fish stall with the steps under the line, the tabby, the standoff
+prompts, the fish given). **Nobody has walked round it**, and none of it has
+been tried with a gamepad.
+
+What is known to be thin or missing: the cast makes no sound; a fall
+is stiff (see below); the
+back of the page is only shown in the list, with no way to turn to it;
+strangers all have the person's build. The unmovable cat is in no place
+yet.
+
+The rooftops came second (`src/world/rooftops.ts`,
+`src/game/scenes/rooftops.ts`). Every roof is at height nought, because
+neither strangers nor other cats can climb or jump: they walk on the flat.
+The tom is a `proud` cat with a `territory` and a `beat`; `OtherCat` learned
+two things for him, `befriend()` (he has been brought something) and
+`settled` in its spec (how things stood when a tick was taken). A cat can
+fall off a place that has a `pit` (`Simulation.updateBrink`): walking, it
+stops at an edge as it does at the edge of a table, but run flat out at one
+for a third of a second, or jumped at with nothing to land on, it goes
+over, and `rescue` puts it back where it last stood with floor all round
+it. The fall is the cat moved stiffly along an arc and then a blink of the
+screen: it does not turn over in the air. `city.test.ts` plays the
+rooftops through both ways, finds all six things and falls off twice. Looked at in six
+headless pictures; nobody has walked round it.
+
+The night shift came third (`src/world/night.ts`,
+`src/game/scenes/night.ts`). `Graphics.setNight` turns the sun into a thin
+moon and leaves the lighting to the place's lamps; `CastView` gives each
+warden a spotlight the shape of what they can see. The tram is a `Mover`
+that the scene drives, and a cat on it is moved by the same amount
+(`Simulation.carry`, `CatLocomotion.carry`): its paws stay planted on the
+floor of the tram and it can sit down. The warden hears further the louder
+the noise (`Warden.hear`) and can be called off and dazzled
+(`Warden.callOff`). A warden walking back to the beat after a look is still
+looking: the scripted play-through waits up on a ledge for that reason.
+`city.test.ts` plays it through with the torch stolen, nets the cat once,
+tries both memories of the tom and finds all four things. Looked at in four
+headless pictures; nobody has walked round it, and how hard the warden is
+to live with has only been judged by a script that knows where they are.
+
+For chapter 3: add each place to `LevelId` and `LEVEL_ORDER`
+(`src/world/levels.ts`), a builder file, a list (a `lists-wild.ts` would be
+the pattern), a card in `story.ts`, a scene in `src/game/scenes/` and a
+play-through test; put its choice in `CHOICE_OF` in `record.ts`. What the
+warden lost is `record.choices.warden`, and decides which way through the
+pound is open.
+
+## Before that: a story, a lesson and two more places
 
 Added on 1 December 2026, on branch `claude/project-thread-abjdli`, after
 pull request 6 was merged. The owner asked for a storyline (boredom or old

@@ -871,6 +871,11 @@ export class Human {
     return this.speech !== null && this.time < this.speech.until - SPEECH_LINGER && this.speech.text !== LINES.doze[0];
   }
 
+  /** Has them say one of these there and then: for a place's scene, which knows things about the day that they do not. */
+  speak(lines: readonly string[], mood: HumanMood): void {
+    this.say(lines, mood, true);
+  }
+
   private say(lines: readonly string[], mood: HumanMood, force = false): void {
     if (!force && this.time < this.speakAfter) return;
     const text = this.random.pick(lines);

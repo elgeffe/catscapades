@@ -122,8 +122,10 @@ export function counter(b: Builder, x: number, z: number, yaw: number, length: n
   const depth = 0.62;
   b.at(x, 0, z, yaw);
   b.box("matte", COLOURS.kitchenDark, [0, 0.05, -0.03], [length, 0.1, depth - 0.08], { collide: false });
-  b.box("matte", COLOURS.kitchen, [0, 0.48, 0], [length, 0.76, depth - 0.02], { collide: "ground" });
-  b.box("wood", COLOURS.oakLight, [0, 0.88, 0.01], [length + 0.01, 0.04, depth + 0.02], { round: 0.008, grain: "x" });
+  if (options.sink === undefined) {
+    b.box("matte", COLOURS.kitchen, [0, 0.48, 0], [length, 0.76, depth - 0.02], { collide: "ground" });
+    b.box("wood", COLOURS.oakLight, [0, 0.88, 0.01], [length + 0.01, 0.04, depth + 0.02], { round: 0.008, grain: "x" });
+  } else sinkRun(b, length, depth, options.sink);
   if (options.doors !== false) {
     const units = Math.max(1, Math.round(length / 0.6));
     const unit = length / units;
@@ -135,10 +137,8 @@ export function counter(b: Builder, x: number, z: number, yaw: number, length: n
   }
   if (options.sink !== undefined) {
     const sx = options.sink;
-    b.box("metal", COLOURS.steel, [sx, 0.901, 0], [0.56, 0.006, 0.42], { collide: false, shadow: false });
-    b.box("metal", 0x8e9499, [sx, 0.899, 0], [0.48, 0.012, 0.34], { collide: false, shadow: false });
-    b.cylinder("metal", COLOURS.steel, [sx, 1.02, -0.22], 0.014, 0.24, { collide: "obstacle", segments: 10 });
-    b.box("metal", COLOURS.steel, [sx, 1.13, -0.14], [0.022, 0.022, 0.18], { collide: false, round: 0.01 });
+    b.cylinder("metal", COLOURS.steel, [sx, 1.02, -0.245], 0.014, 0.24, { collide: "obstacle", segments: 10 });
+    b.box("metal", COLOURS.steel, [sx, 1.13, -0.165], [0.022, 0.022, 0.18], { collide: false, round: 0.01 });
   }
   if (options.hob !== undefined) {
     const hx = options.hob;
@@ -148,6 +148,87 @@ export function counter(b: Builder, x: number, z: number, yaw: number, length: n
     }
     b.box("ceramic", COLOURS.black, [hx, 0.46, depth / 2 + 0.006], [0.56, 0.5, 0.012], { collide: false });
     b.box("metal", COLOURS.steel, [hx, 0.76, depth / 2 + 0.03], [0.46, 0.016, 0.016], { collide: false });
+  }
+}
+
+/** The sink's hole, in the counter's own frame: wide enough along the run for a cat to lie in, and how far down it goes. */
+const BASIN = { width: 0.54, depth: 0.38, drop: 0.2 } as const;
+
+/**
+ * The body and worktop of a run with a sink in it, built round a hole so
+ * that the sink is a real basin a cat can get down into (and has to jump
+ * out of: its sides are higher than a cat steps). The body and the top are
+ * each four pieces round the hole, and the basin is a steel floor and four
+ * steel sides below it.
+ */
+function sinkRun(b: Builder, length: number, depth: number, sx: number): void {
+  const half = length / 2;
+  const left = sx - BASIN.width / 2;
+  const right = sx + BASIN.width / 2;
+  const back = -BASIN.depth / 2;
+  const front = BASIN.depth / 2;
+  const bodyBack = -(depth - 0.02) / 2;
+  const bodyFront = (depth - 0.02) / 2;
+  const topBack = -depth / 2 + 0.01 - 0.005;
+  const topFront = depth / 2 + 0.01 + 0.005;
+  // Either side of the hole, the whole depth of the run.
+  const sides: [number, number][] = [[-half, left], [right, half]];
+  for (const [from, to] of sides) {
+    if (to - from < 0.001) continue;
+    const mid = (from + to) / 2;
+    const end = from === -half ? -0.005 : 0.005;
+    b.box("matte", COLOURS.kitchen, [mid, 0.48, 0], [to - from, 0.76, depth - 0.02], { collide: "ground" });
+    b.box("wood", COLOURS.oakLight, [mid + end / 2, 0.88, 0.01], [to - from + 0.005, 0.04, depth + 0.02], { round: 0.008, grain: "x" });
+  }
+  // Behind and in front of it, as wide as the hole.
+  for (const [from, to, topFrom, topTo] of [[bodyBack, back, topBack, back], [front, bodyFront, front, topFront]] as const) {
+    b.box("matte", COLOURS.kitchen, [sx, 0.48, (from + to) / 2], [BASIN.width, 0.76, to - from], { collide: "ground" });
+    b.box("wood", COLOURS.oakLight, [sx, 0.88, (topFrom + topTo) / 2], [BASIN.width, 0.04, topTo - topFrom], { grain: "x" });
+  }
+  // Under the basin, the cupboard goes on (and is what the floor stands on).
+  const floor = 0.9 - BASIN.drop;
+  b.box("matte", COLOURS.kitchen, [sx, (0.1 + floor) / 2, 0], [BASIN.width, floor - 0.1, BASIN.depth], { collide: "ground" });
+  // The basin: a floor, four sides just inside the hole, and a rim on the worktop round it.
+  const steel = 0x9aa1a7;
+  b.box("metal", steel, [sx, floor + 0.006, 0], [BASIN.width - 0.01, 0.012, BASIN.depth - 0.01], { collide: false, shadow: false });
+  b.cylinder("metal", 0x5b6166, [sx + 0.12, floor + 0.013, 0.05], 0.03, 0.002, { collide: false, segments: 16, shadow: false });
+  for (const side of [-1, 1]) {
+    b.box("metal", steel, [sx, floor + BASIN.drop / 2, side * (BASIN.depth / 2 - 0.004)], [BASIN.width, BASIN.drop, 0.008], { collide: false });
+    b.box("metal", steel, [sx + side * (BASIN.width / 2 - 0.004), floor + BASIN.drop / 2, 0], [0.008, BASIN.drop, BASIN.depth], { collide: false });
+    b.box("metal", COLOURS.steel, [sx, 0.902, side * (BASIN.depth / 2 + 0.02)], [BASIN.width + 0.08, 0.006, 0.04], { collide: false, shadow: false });
+    b.box("metal", COLOURS.steel, [sx + side * (BASIN.width / 2 + 0.02), 0.902, 0], [0.04, 0.006, BASIN.depth], { collide: false, shadow: false });
+  }
+}
+
+/**
+ * A cardboard box standing open on the floor, big enough inside for a cat.
+ * It is fixed where it is (a box that can be pushed about cannot be stood
+ * in, because a cat stands only on the house), and its sides are higher than
+ * a cat steps: in and out are both a jump, the way a cat gets into a box.
+ * The sides are ground, not obstacles, because a leap is planned from where
+ * the ground changes height: sides it cannot see would hide the box's inside.
+ */
+/** How thick a cardboard box's sides are to a cat. */
+const SIDE = 0.05;
+
+export function openBox(b: Builder, x: number, z: number, yaw: number, width = 0.62, depth = 0.48, height = 0.28): void {
+  const card = 0xc4a074;
+  const inside = 0xa8865d;
+  b.at(x, 0, z, yaw);
+  b.box("matte", inside, [0, 0.008, 0], [width, 0.016, depth], {});
+  for (const side of [-1, 1]) {
+    b.box("matte", card, [0, height / 2, side * (depth / 2 - 0.004)], [width, height, 0.008], { collide: false });
+    b.box("matte", card, [side * (width / 2 - 0.004), height / 2, 0], [0.008, height, depth], { collide: false });
+    // What a cat meets is thicker than the card, and stands outside it: the ground is looked at every few centimetres
+    // when a leap is planned, and a side as thin as card falls between two looks and is not there at all.
+    b.solid([0, height / 2, side * (depth / 2 + SIDE / 2 - 0.008)], [width + SIDE * 2 - 0.016, height, SIDE]);
+    b.solid([side * (width / 2 + SIDE / 2 - 0.008), height / 2, 0], [SIDE, height, depth]);
+    // The insides are a shade darker, so that the box reads as open from above.
+    b.box("matte", inside, [0, height / 2 + 0.004, side * (depth / 2 - 0.009)], [width - 0.02, height - 0.016, 0.002], { collide: false, shadow: false });
+    b.box("matte", inside, [side * (width / 2 - 0.009), height / 2 + 0.004, 0], [0.002, height - 0.016, depth - 0.02], { collide: false, shadow: false });
+    b.box("matte", 0xd9c39a, [0, height - 0.02, side * (depth / 2 - 0.003)], [0.07, 0.04, 0.009], { collide: false });
+    // The long flaps, folded right back and hanging down the outside: what says at a glance that the box is open.
+    b.box("matte", 0xb8956a, [0, height - 0.085, side * (depth / 2 + 0.006)], [width - 0.012, 0.17, 0.005], { collide: false });
   }
 }
 

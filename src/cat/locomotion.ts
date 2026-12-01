@@ -155,6 +155,17 @@ const BACK_OFF = 0.24;
 const BACK_SPEED = 0.45;
 /** Height of the pelvis joint with the rump on the floor. */
 const SIT_PELVIS = 0.072;
+/**
+ * Reared up against something to scratch it: how much higher the chest is
+ * carried, how much lower the hips sit, and how much shorter the back gets
+ * along the floor. A cat at a post is most of the way to upright, its weight
+ * back on its haunches the way it sits, and its forepaws up on the post above
+ * its head; not a standing cat with its front lifted a little and its paws
+ * held out in front of it.
+ */
+const REAR_CHEST = 0.17;
+const REAR_PELVIS = 0.045;
+const REAR_SHORTEN = 0.3;
 /** How much further than the slope of its back a sitting cat's ribs are tipped up, radians; and how far back and up that carries its head. */
 const SIT_UP = 0.25;
 const SIT_HEAD_BACK = 0.045;
@@ -562,6 +573,25 @@ export class CatLocomotion {
     }
     this.headY = this.front.top + this.headRest.y;
     this.writePose(0);
+  }
+
+  /**
+   * What the cat is standing on has moved, and the cat with it: everything
+   * about where it stands goes along by that much, and nothing about how it
+   * stands changes. A cat sat on a tram stays sat.
+   */
+  carry(dx: number, dz: number): void {
+    for (const girdle of [this.front, this.rear]) {
+      girdle.point.x += dx;
+      girdle.point.z += dz;
+    }
+    for (const id of LEG_IDS) {
+      const foot = this.feet[id];
+      for (const point of [foot.position, foot.landing, foot.lift]) {
+        point.x += dx;
+        point.z += dz;
+      }
+    }
   }
 
   /**
@@ -1363,9 +1393,9 @@ export class CatLocomotion {
     const stance = (girdle: Girdle): number => {
       const standing = lerp(girdle.rest * carriage, girdle === this.front ? COIL_CHEST : COIL_PELVIS, coil);
       if (girdle === this.front) {
-        return lerp(lerp(lerp(standing, BOW_CHEST, bowed), girdle.rest * 0.985, sit), SPHINX_CHEST, lie) + rearing * 0.075 + this.heave.front + this.push * SQUAT_FRONT * sprung;
+        return lerp(lerp(lerp(standing, BOW_CHEST, bowed), girdle.rest * 0.985, sit), SPHINX_CHEST, lie) + rearing * REAR_CHEST + this.heave.front + this.push * SQUAT_FRONT * sprung;
       }
-      return lerp(lerp(standing + bowed * 0.012, SIT_PELVIS, sit), LIE_PELVIS, lie) - rearing * 0.02 + this.heave.rear - this.push * SQUAT_REAR * sprung;
+      return lerp(lerp(standing + bowed * 0.012, SIT_PELVIS, sit), LIE_PELVIS, lie) - rearing * REAR_PELVIS + this.heave.rear - this.push * SQUAT_REAR * sprung;
     };
 
     const solve = (girdle: Girdle, left: Foot, right: Foot, yawGain: number): void => {
@@ -1384,9 +1414,9 @@ export class CatLocomotion {
       const down = passing(right);
       girdle.bounce = this.strideBounce(girdle, up + down, trot);
 
-      // Never stand taller than the planted legs can reach.
+      // Never stand taller than the planted legs can reach. A paw held up (on a post, scratching it) is not one to stand on.
       for (const foot of [left, right]) {
-        if (!foot.planted) continue;
+        if (!foot.planted || foot.held) continue;
         const reach = this.rig.limbLength[foot.id] * LAND_WITHIN;
         const top = this.legTop(foot, girdle, foot.position, foot.weight, ve);
         const run = Math.hypot(foot.position.x - top.x, foot.position.z - top.z);
@@ -1426,7 +1456,7 @@ export class CatLocomotion {
     solve(this.rear, feet.HL, feet.HR, TURN_REAR);
 
     // Its back is as long as the posture it is in makes it, and gives for where its paws are.
-    const posture = 1 - 0.05 * clamp01(this.crouch) - 0.3285 * sit - 0.027 * lie - 0.1 * rearing - 0.07 * bowed - 0.0506 * coil - ARCH_GATHER * clamp01(this.arch);
+    const posture = 1 - 0.05 * clamp01(this.crouch) - 0.3285 * sit - 0.027 * lie - REAR_SHORTEN * rearing - 0.07 * bowed - 0.0506 * coil - ARCH_GATHER * clamp01(this.arch);
     this.length.step(this.restLength * posture, 7, 0.9, dt);
     this.lengthen = damp(this.lengthen, this.spineGive(), 60, dt);
 

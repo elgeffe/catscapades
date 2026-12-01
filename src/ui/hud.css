@@ -122,20 +122,17 @@
   transform: rotate(40deg) scale(0.8);
 }
 
-.task.done .text::after {
-  content: "";
-  position: absolute;
-  left: -3px;
-  right: -3px;
-  top: 52%;
-  height: 2px;
-  background: var(--ink-soft);
-  border-radius: 2px;
-  transform: rotate(-0.8deg);
-  transform-origin: 0 50%;
+/* The strike is the words' own background, a thin band a little under the middle of each line. On an inline span
+   that is cut and drawn again on every line it wraps onto (box-decoration-break), so two lines get two strikes. */
+.task.done .words {
+  padding: 0 3px;
+  margin: 0 -3px;
+  background: linear-gradient(var(--ink-soft), var(--ink-soft)) no-repeat 0 55% / 100% 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
-.task.fresh .text::after {
+.task.fresh .words {
   animation: strike 0.45s ease-out both;
 }
 
@@ -149,8 +146,8 @@
 }
 
 @keyframes strike {
-  from { transform: rotate(-0.8deg) scaleX(0); }
-  to { transform: rotate(-0.8deg) scaleX(1); }
+  from { background-size: 0% 2px; }
+  to { background-size: 100% 2px; }
 }
 
 @keyframes tick {
@@ -705,4 +702,61 @@
   text-decoration: underline;
   text-underline-offset: 3px;
   opacity: 0.7;
+}
+
+/* What a line takes, written small under it; and what was found that was on no list. */
+.steps {
+  margin: -2px 0 4px 24px;
+  font-size: 14px;
+  line-height: 19px;
+  color: var(--ink-soft);
+}
+
+.step::before {
+  content: "· ";
+}
+
+.step.done {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.task.rewritten .text {
+  font-style: italic;
+}
+
+.note-back {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--ink-soft);
+}
+
+.note-back-title {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.task.found {
+  font-size: 14px;
+  line-height: 21px;
+  min-height: 21px;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+/* Put back where it last had its feet under it: a moment of dark, and then somewhere else. */
+.blink {
+  position: fixed;
+  inset: 0;
+  background: #14110e;
+  pointer-events: none;
+  animation: blink 0.9s ease-out forwards;
+}
+
+@keyframes blink {
+  0% { opacity: 1; }
+  35% { opacity: 1; }
+  100% { opacity: 0; }
 }
