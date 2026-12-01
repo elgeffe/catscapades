@@ -2,6 +2,7 @@ import type { Quality } from "../game/graphics";
 import { MAX_CHONK } from "../cat/anatomy";
 import { NAME_LENGTH, tidyName, type Settings } from "../game/settings";
 import { nextLevel, STORY } from "../game/story";
+import { fullscreenWay, isFullscreen, onFullscreenChange, toggleFullscreen } from "./fullscreen";
 import type { Find, Task } from "../game/tasks";
 import type { HumanMood } from "../human/human";
 import { LEVEL_ORDER, type LevelId } from "../world/levels";
@@ -88,6 +89,28 @@ const CONTROLS: readonly (readonly [keys: string, pad: string, what: string])[] 
   ["Tab", "Back", "The to-do list"],
   ["Esc", "Start", "Pause"],
 ];
+
+/** The same, for a touch screen (docs/TOUCH.md): what each hand does, and the chips in the corner. */
+const TOUCH_CONTROLS: readonly (readonly [how: string, what: string])[] = [
+  ["Left thumb", "Walk; push past the ring to run"],
+  ["Rest it, then move", "Creep"],
+  ["Drag on the right", "Look around"],
+  ["Rest a finger", "Jump: hold to aim, lift to leap"],
+  ["Flick up", "Hop to the nearest thing"],
+  ["Tap", "Swat with a paw; rest on a thing to push it"],
+  ["Tap the prompt", "Pick up, put down, eat"],
+  ["Tap the cat", "Meow"],
+  ["Stroke the cat down", "Sit, then lie down"],
+  ["Claws", "Scratch"],
+  ["☰", "The to-do list"],
+  ["II", "Pause"],
+];
+
+/** Phones and tablets: menus name gestures rather than keys. Set once, before the first `Hud`. */
+let touchFirst = false;
+export function preferTouch(on: boolean): void {
+  touchFirst = on;
+}
 
 const QUALITY_LABEL: Record<Quality, string> = { low: "Low", medium: "Medium", high: "High" };
 const QUALITIES: readonly Quality[] = ["low", "medium", "high"];
@@ -182,7 +205,7 @@ export class Hud {
   private promptKey = "";
   private listOpen = true;
   private playing = false;
-  private device: Device = "key";
+  private device: Device = touchFirst ? "touch" : "key";
 
   constructor(
     parent: HTMLElement,
@@ -242,12 +265,51 @@ export class Hud {
 
   private keys(): HTMLElement {
     const list = el("dl", "keys");
+    if (touchFirst) {
+      for (const [how, what] of TOUCH_CONTROLS) {
+        const term = el("dt");
+        term.append(el("kbd", "pad", how));
+        list.append(term, el("dd", "", what));
+      }
+      return list;
+    }
     for (const [keys, pad, what] of CONTROLS) {
       const term = el("dt");
       term.append(el("kbd", "", keys), " ", el("kbd", "pad", pad));
       list.append(term, el("dd", "", what));
     }
     return list;
+  }
+
+  /**
+   * A button to go full screen, where the browser can; on an iPhone, where it
+   * cannot, a button that unfolds how to play from the Home Screen instead.
+   * Nothing at all where there is no way, or the game already has the screen.
+   */
+  private fullscreenControls(): [HTMLButtonElement | null, HTMLElement | null] {
+    const way = fullscreenWay();
+    if (way === "api") {
+      const node = button("Full screen", "", () => toggleFullscreen());
+      const label = (): void => {
+        node.textContent = isFullscreen() ? "Leave full screen" : "Full screen";
+      };
+      onFullscreenChange(label);
+      return [node, null];
+    }
+    if (way !== "home-screen") return [null, null];
+    const hint = el("p", "screen-hint");
+    hint.append(
+      "Safari on iPhone will not let a game have the whole screen. Instead, tap ",
+      el("b", "", "Share"),
+      ", then ",
+      el("b", "", "Add to Home Screen"),
+      ", and start Catscapades from its icon: it opens with nothing round it but the cat. Its saves are its own, kept apart from Safari's.",
+    );
+    hint.hidden = true;
+    const node = button("Full screen", "", () => {
+      hint.hidden = !hint.hidden;
+    });
+    return [node, hint];
   }
 
   private stepper(label: string, read: () => string, step: (direction: 1 | -1) => void): HTMLElement {
@@ -377,6 +439,8 @@ export class Hud {
       carry.append(el("small", "", `${resumed.done} of ${resumed.total} done`));
       buttons.append(carry, careful("Start this again", "Lose those ticks?", "", () => this.checkpoint, () => this.onRestart?.()));
     } else buttons.append(button(card.start, "primary", () => this.onStart?.()));
+    const [screenButton, screenHint] = this.fullscreenControls();
+    if (screenButton) buttons.append(screenButton);
     const story = el("div", "story");
     story.append(el("small", "", card.chapter), el("h2", "", card.title), ...card.intro.map((line) => el("p", "", line)));
     // The places there are to play in, so that one already done can be gone back to.
@@ -390,7 +454,9 @@ export class Hud {
       }
       places.append(place);
     });
-    main.append(wordmark, el("p", "tagline", "The unfinished business of a small domestic menace."), story, buttons, places);
+    main.append(wordmark, el("p", "tagline", "The unfinished business of a small domestic menace."), story, buttons);
+    if (screenHint) main.append(screenHint);
+    main.append(places);
     if (this.saved.baskets.length > 1) main.append(this.basketRow());
 
     const side = el("div", "panel side");
@@ -449,7 +515,10 @@ export class Hud {
       careful("Start this again", "Lose those ticks?", "", () => this.checkpoint, () => this.onRestart?.()),
     );
     this.lastTick.hidden = !this.checkpoint;
+    const [screenButton, screenHint] = this.fullscreenControls();
+    if (screenButton) buttons.append(screenButton);
     panel.append(buttons);
+    if (screenHint) panel.append(screenHint);
     const side = el("div", "panel side");
     side.append(el("h2", "", "How to be a cat"), this.keys());
     screen.append(panel, side);

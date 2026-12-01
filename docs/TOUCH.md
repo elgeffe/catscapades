@@ -1,9 +1,9 @@
 # Touch controls
 
 How Catscapades could be played on a phone or a tablet, and what a first
-version should be. This is research and a recommendation. A small prototype
-of it is in the game behind `?touch=1` (see the end), so that the feel can be
-judged on a real phone before anything is built properly.
+version should be. This is research and a recommendation. A first version
+of it is in the game (see the end): it turns itself on on any touch screen,
+`?touch=0` turns it off and `?touch=1` forces it on, mouse included.
 
 ## The recommendation in short
 
@@ -230,8 +230,12 @@ available in Safari from iOS 15.
 
 The prototype below is most of it. To ship it:
 
-1. Turn on by itself when the first touch arrives on a device with a coarse
-   pointer, keeping `?touch=1` and `?touch=0` to force it.
+1. ~~Turn on by itself on a touch screen, keeping `?touch=1` and `?touch=0`
+   to force it.~~ Done: `detectTouch` in `src/game/input.ts`. On a phone or
+   tablet (coarse main pointer) the prompts and the "How to be a cat" panel
+   name gestures from the start; on a laptop with a touch screen the fingers
+   are listened for but the mouse keeps the pointer lock, and the chips only
+   show once a finger is used.
 2. A first-time card that shows the three moves that matter (thumb to walk,
    rest a finger to leap, tap the cat), and touch wording in the cat gym's
    hints. The hints are in `src/game/lists.ts` and today say "tap" for the
@@ -263,9 +267,19 @@ The prototype below is most of it. To ship it:
 
 ## The prototype
 
-Open the game with `?touch=1` (for example
-`index.html?level=tutorial&touch=1`). It works with a finger, and with a
-mouse on a desktop for trying it out.
+Open the game on a phone or tablet, or with `?touch=1` anywhere (for example
+`index.html?level=tutorial&touch=1`). It works with a finger, and with
+`?touch=1` also with a mouse on a desktop for trying it out.
+
+## Full screen
+
+The title and pause screens have a Full screen button wherever the browser
+has the Fullscreen API (desktops, Android, iPad). Safari on iPhone only gives
+the whole screen to video, so there the button unfolds how to add the game
+to the Home Screen instead: `index.html` carries a web-app manifest
+(`display: fullscreen`) and Apple's meta tags, so started from its icon the
+game has no address bar or tabs round it. A Home Screen copy keeps its own
+storage, so saves made in Safari do not follow it there.
 
 What is in it:
 

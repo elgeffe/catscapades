@@ -4,14 +4,14 @@ import { MAX_CHONK } from "./cat/anatomy";
 import { coatById, COATS } from "./cat/coat";
 import { createCommand } from "./cat/controller";
 import { Game } from "./game/game";
-import { createInputState, Input } from "./game/input";
+import { createInputState, detectTouch, Input } from "./game/input";
 import { Script } from "./game/script";
 import { finished } from "./game/progress";
 import { beginPlace, emptyRecord, settleChoices } from "./game/record";
 import { currentBasket, loadSaves, storeSaves } from "./game/saves";
 import { loadSettings, saveSettings } from "./game/settings";
 import { STORY } from "./game/story";
-import { Hud, type Prompt } from "./ui/hud";
+import { Hud, preferTouch, type Prompt } from "./ui/hud";
 import { TouchOverlay } from "./ui/touch-view";
 import { isLevelId, type LevelId } from "./world/levels";
 
@@ -36,7 +36,7 @@ import { isLevelId, type LevelId } from "./world/levels";
  *     list=0                       with the to-do list folded away, as Tab leaves it
  *     level=<place>                which place: the flat, if left out
  *     q=low|medium|high  coat=  chonk=  shells=
- *   index.html?touch=1             the touch-screen prototype (docs/TOUCH.md); keyboard and gamepad still work
+ *   index.html?touch=1|0           touch controls forced on or off (docs/TOUCH.md); they are on by themselves on a touch screen
  */
 
 declare global {
@@ -50,6 +50,9 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
+/** Whether fingers are listened for, and whether they are the main way in; set before any menu is drawn. */
+const touchy = detectTouch(params.get("touch"));
+preferTouch(touchy.touchFirst);
 const number = (name: string, fallback: number): number => {
   const raw = params.get(name);
   return raw === null || raw === "" || Number.isNaN(Number(raw)) ? fallback : Number(raw);
@@ -154,7 +157,7 @@ async function boot(): Promise<void> {
   const audio = new GameAudio();
   window.__audio = audio;
   audio.setVolume(settings.volume);
-  const input = new Input(canvas, { touch: params.get("touch") === "1" });
+  const input = new Input(canvas, touchy);
   const overlay = input.touch ? new TouchOverlay(document.body) : null;
   const BASE_SENSITIVITY = input.sensitivity;
   type Mode = "title" | "play" | "pause" | "end";
@@ -457,7 +460,8 @@ async function boot(): Promise<void> {
       shown.placeSpeech(place.x, place.y, place.ahead);
     }
     shown.update(dt);
-    if (overlay && input.touch) overlay.update(input.touch.view, mode === "play");
+    // The stick and the corner chips only while fingers are what is being used: not over a laptop's mouse.
+    if (overlay && input.touch) overlay.update(input.touch.view, mode === "play" && state.touch);
     audio.listen(game.graphics.camera);
     game.render();
 
@@ -532,7 +536,7 @@ function runCapture(game: Game, level: LevelId): void {
     camera.updateMatrixWorld();
   }
   if (hud) {
-    hud.setPrompts(game.prompts([]), params.get("pad") === "1" ? "pad" : params.get("touch") === "1" ? "touch" : "key");
+    hud.setPrompts(game.prompts([]), params.get("pad") === "1" ? "pad" : touchy.touchFirst ? "touch" : "key");
     const head = new THREE.Vector3();
     const place = { x: 0, y: 0, ahead: false };
     if (game.speechPoint(head)) {

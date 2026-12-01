@@ -1,8 +1,24 @@
 /**
- * Keyboard, mouse, gamepad and (behind `?touch=1`) a touch screen, folded
- * into one description of what the player is asking for this frame. Nothing
- * else in the game reads a key or a finger.
+ * Keyboard, mouse, gamepad and a touch screen, folded into one description
+ * of what the player is asking for this frame. Nothing else in the game reads
+ * a key or a finger.
  */
+
+/**
+ * Whether this screen can be touched at all, and whether a finger is the main
+ * way in (a phone or a tablet, rather than a laptop that happens to have a
+ * touch screen). `?touch=1` forces both on and `?touch=0` both off.
+ */
+export function detectTouch(param: string | null): { touch: boolean; touchFirst: boolean; mouseToo: boolean } {
+  // Forced on, a desktop mouse plays the fingers' part, so that the touch controls can be tried without a phone.
+  if (param === "1") return { touch: true, touchFirst: true, mouseToo: true };
+  if (param === "0") return { touch: false, touchFirst: false, mouseToo: false };
+  const media = (query: string): boolean => typeof matchMedia === "function" && matchMedia(query).matches;
+  const touch = (navigator.maxTouchPoints ?? 0) > 0 || "ontouchstart" in window || media("(any-pointer: coarse)");
+  // An iPad says it is a Mac, but a Mac has no touch points; a phone's main pointer is coarse.
+  const touchFirst = touch && (media("(pointer: coarse)") || !media("(any-pointer: fine)"));
+  return { touch, touchFirst, mouseToo: false };
+}
 
 export interface InputState {
   /** Left stick or WASD: x to the right, y forwards, length 0..1. */
@@ -101,12 +117,18 @@ export class Input {
   private usingPad = false;
   private readonly state: InputState = createInputState();
 
-  /** The touch layer, when the page was opened with it switched on; null otherwise. */
+  /** The touch layer, on any screen that can be touched; null otherwise. */
   readonly touch: TouchControls | null;
-  private usingTouch = false;
+  private usingTouch: boolean;
 
-  constructor(private readonly element: HTMLElement, options: { touch?: boolean } = {}) {
-    this.touch = options.touch ? new TouchControls(element) : null;
+  /**
+   * @param options.touch listen for fingers at all
+   * @param options.touchFirst a finger is the main way in: prompts name gestures before anything is touched
+   * @param options.mouseToo the mouse is taken for a finger (`?touch=1`, for trying it on a desktop)
+   */
+  constructor(private readonly element: HTMLElement, options: { touch?: boolean; touchFirst?: boolean; mouseToo?: boolean } = {}) {
+    this.touch = options.touch ? new TouchControls(element, options.touchFirst ?? false, options.mouseToo ?? false) : null;
+    this.usingTouch = Boolean(this.touch && options.touchFirst);
     window.addEventListener("keydown", (event) => {
       if (event.code === "Tab" || event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
       if (!event.repeat) this.pressed.add(event.code);
@@ -145,7 +167,8 @@ export class Input {
 
   lock(): void {
     // A finger on glass has no pointer to take, and a phone that grants the lock anyway would swallow every touch.
-    if (this.touch) return;
+    // A laptop with a touch screen still takes the mouse when the mouse was what was used.
+    if (this.touch && (this.touch.mouseToo || this.touch.lastPointer !== "mouse")) return;
     if (this.locked || typeof this.element.requestPointerLock !== "function") return;
     // Browsers may refuse (no click yet, or an embedded frame): the game still plays without the mouse.
     const asked: unknown = this.element.requestPointerLock();
@@ -271,8 +294,8 @@ export class Input {
 
 // ---- touch ---------------------------------------------------------------------------------------
 //
-// A prototype, switched on with `?touch=1`; docs/TOUCH.md is the design it
-// tries out. The left thumb is the cat's body: a stick that appears wherever
+// On whenever the screen can be touched (`?touch=0` turns it off, `?touch=1`
+// forces it on); docs/TOUCH.md is the design. The left thumb is the cat's body: a stick that appears wherever
 // it lands, walks, trots as it is pushed further, gallops when pushed out
 // past its ring, and creeps if the thumb is rested a moment before it moves.
 // The right hand is the cat's head and paws: drag to look, tap to swat,
@@ -396,9 +419,23 @@ function buzz(ms: number): void {
   }
 }
 
+/**
+ * When a pointer event happened, on the same clock as `performance.now()`. It
+ * is that already in every current browser, but older WebKit counted from
+ * 1970, and a finger that seems to have gone down decades ago never rests or
+ * gathers for a leap: anything far off is taken as now instead.
+ */
+function stamp(event: Event): number {
+  const now = performance.now();
+  const at = event.timeStamp;
+  return Number.isFinite(at) && at > 0 && Math.abs(now - at) < 10_000 ? at / 1000 : now / 1000;
+}
+
 export class TouchControls {
   /** Asked what lies under a point on the screen; set by whoever knows where the cat is. */
   hit: ((x: number, y: number) => TouchHit) | null = null;
+  /** What last went down anywhere on the page: a mouse, a finger or a pen. */
+  lastPointer: string;
   readonly view: TouchView = { stick: null, coil: null, push: null };
   private readonly fingers = new Map<number, Finger>();
   private readonly pulses = new Set<PulseAction>();
@@ -408,7 +445,8 @@ export class TouchControls {
     swipe: false, paw: false, grab: false, meow: false, sit: false, pause: false, list: false, any: false,
   };
 
-  constructor(private readonly element: HTMLElement) {
+  constructor(private readonly element: HTMLElement, touchFirst: boolean, readonly mouseToo = false) {
+    this.lastPointer = touchFirst ? "touch" : "mouse";
     element.style.touchAction = "none";
     window.addEventListener("pointerdown", (event) => this.down(event), { passive: false });
     window.addEventListener("pointermove", (event) => this.move(event), { passive: false });
@@ -417,9 +455,16 @@ export class TouchControls {
     window.addEventListener("blur", () => this.fingers.clear());
     // iOS opens a magnifier and a callout on a long press unless told not to.
     element.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+    // And on a prompt or a chip held down to swat or scratch: no text selection, no magnifier, no callout.
+    window.addEventListener("touchstart", (event) => {
+      if (event.target instanceof Element && event.target.closest("[data-touch-action]")) event.preventDefault();
+    }, { passive: false });
   }
 
   private down(event: PointerEvent): void {
+    this.lastPointer = event.pointerType || "touch";
+    // A mouse on a touch screen laptop (or an iPad's trackpad) is the mouse's business, not a finger's.
+    if (event.pointerType === "mouse" && !this.mouseToo) return;
     const target = event.target instanceof Element ? event.target : null;
     const chip = target?.closest<HTMLElement>("[data-touch-action]") ?? null;
     // Menus, sliders and the name field are left to the page.
@@ -427,7 +472,7 @@ export class TouchControls {
     event.preventDefault();
     this.touched = true;
     // When it happened, not when it was heard: on a busy frame the two can be a tenth of a second apart, and a tap would be lost.
-    const now = event.timeStamp / 1000;
+    const now = stamp(event);
     const finger: Finger = {
       kind: "pending", x0: event.clientX, y0: event.clientY, x: event.clientX, y: event.clientY,
       lastX: event.clientX, lastY: event.clientY, time: now, baseX: event.clientX, baseY: event.clientY,
@@ -463,7 +508,7 @@ export class TouchControls {
     const dy = finger.y - finger.y0;
     if (Math.hypot(dx, dy) < TAP_SLOP) return;
     // A quick stroke upwards may yet be a flick: hold off turning the camera until it plainly is not.
-    const age = event.timeStamp / 1000 - finger.time;
+    const age = stamp(event) - finger.time;
     if (-dy > Math.abs(dx) * 1.5 && age < 0.15) return;
     finger.kind = "look";
     finger.lastX = finger.x0;
@@ -475,7 +520,7 @@ export class TouchControls {
     if (!finger) return;
     this.fingers.delete(event.pointerId);
     if (cancelled) return;
-    const seconds = event.timeStamp / 1000 - finger.time;
+    const seconds = stamp(event) - finger.time;
     const gesture = classifyRelease(finger.x - finger.x0, finger.y - finger.y0, seconds);
     if (finger.kind === "pending") {
       if (gesture === "tap") this.pulses.add("swipe");
