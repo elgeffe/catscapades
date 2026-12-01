@@ -592,13 +592,19 @@
 
 .keys {
   display: grid;
-  grid-template-columns: auto 1fr;
+  /* The left column never takes more than half the card, so what it does is never one word to a line. */
+  grid-template-columns: fit-content(50%) 1fr;
   gap: 5px 14px;
   margin: 0;
   font-size: 14px;
 }
 
 .keys dt {
+  /* A key (or a gesture) stays in one piece, but a key and its pad button may go on two lines. */
+  white-space: normal;
+}
+
+.keys dt kbd {
   white-space: nowrap;
 }
 
@@ -626,18 +632,129 @@
   text-align: right;
 }
 
+/* Side by side, the story and the cards share the width: the cards keep theirs, the story gives way,
+   and each scrolls on its own if the screen is short (a phone on its side). */
+.screen > .main {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.screen > .panel {
+  flex: 0 0 auto;
+  width: min(400px, 42vw);
+}
+
+.screen.centre > .panel {
+  width: min(430px, 92vw);
+}
+
+/* Inside a card, a row that has no room for its label and its control puts the control under it. */
+.row {
+  flex-wrap: wrap;
+}
+
+#hud input[type="range"],
+#hud input[type="text"] {
+  max-width: 100%;
+}
+
+.row .value {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* Narrow (a phone held upright): one column that scrolls, the story first and the cards under it. */
 @media (max-width: 880px) {
-  .screen {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: flex-end;
-  }
+  .screen,
+  .screen.pause,
   .screen.centre {
-    align-items: center;
-    justify-content: center;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 18px;
+    padding: max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
-  .screen .side {
-    display: none;
+  .screen.pause {
+    background: rgba(27, 20, 16, 0.55);
+  }
+  /* Pushed to the bottom while there is room to spare, and scrolled from the top when there is not. */
+  .screen > :first-child {
+    margin-top: auto;
+  }
+  .screen > .main,
+  .screen > .panel {
+    flex: 0 0 auto;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .screen > .panel {
+    align-self: center;
+    width: min(430px, 100%);
+  }
+  .screen.centre > :last-child {
+    margin-bottom: auto;
+  }
+}
+
+/* Short (a phone on its side): everything a size smaller, so the story and its buttons fit. */
+@media (max-height: 560px) {
+  .screen {
+    gap: 3vw;
+    padding: max(14px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  }
+  .wordmark {
+    font-size: clamp(36px, 7vw, 64px);
+  }
+  .tagline {
+    margin: 10px 0 12px;
+    font-size: 15px;
+  }
+  .story {
+    margin-bottom: 12px;
+  }
+  .story h2 {
+    font-size: 26px;
+    margin-bottom: 6px;
+  }
+  .story p {
+    font-size: 14px;
+    line-height: 1.4;
+    margin-bottom: 6px;
+  }
+  .buttons {
+    gap: 8px;
+    margin-top: 10px;
+  }
+  #hud button {
+    padding: 8px 16px;
+    font-size: 15px;
+  }
+  #hud button.small {
+    padding: 4px 11px;
+    font-size: 14px;
+  }
+  .places {
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .panel {
+    padding: 14px 18px;
+  }
+  .panel h2 {
+    font-size: 22px;
+    margin-bottom: 6px;
+  }
+  .panel h2:not(:first-child) {
+    margin-top: 12px;
+  }
+  .row {
+    min-height: 32px;
   }
 }
 
