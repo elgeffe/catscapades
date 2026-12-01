@@ -11,7 +11,10 @@
   position: fixed;
   inset: 0;
   pointer-events: none;
+  /* Safari on iPhone only reads the prefixed one: without it a long press on a prompt selects its words. */
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   color: var(--ink);
   font: 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
   overflow: hidden;
@@ -564,6 +567,7 @@
   color: var(--ink);
   font: 700 17px/1.2 var(--hand);
   text-align: center;
+  -webkit-user-select: text;
   user-select: text;
 }
 
