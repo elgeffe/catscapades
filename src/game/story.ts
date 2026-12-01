@@ -174,6 +174,23 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
     },
     loading: ["Filling the river", "Pitching the tents", "Lighting the stove"],
   },
+  high: {
+    chapter: "Chapter 3 · The big wild",
+    title: "The high country",
+    intro: [
+      "Up, and up, out of the trees. Up here the air is thin and cold and smells of nothing at all, and the sky is so big that something is going round in it, slowly, a long way up, and looking down.",
+      "You have stopped writing things down, mostly. There are only a few things left to do, and they are all the same thing.",
+    ],
+    start: "Look up",
+    outro: {
+      title: "Found",
+      text: [
+        "The ranger drove you home in the back of the truck, on a blanket, and you slept the whole way, which is how all this started.",
+        "The house has not changed at all. There is one thing left on the list.",
+      ],
+    },
+    loading: ["Piling up the snow", "Teaching the marmots to whistle", "Waking the lynx"],
+  },
 };
 
 /** The place that comes after `level`, or null after the last that there is. */

@@ -7,6 +7,7 @@ import type { Mover } from "../../world/mover";
 import type { Prop } from "../../world/props";
 import type { Simulation } from "../simulation";
 import { Timers, type Scene, type Stage } from "./scene";
+import { water } from "./water";
 
 /**
  * The campsite at dawn: who is up, and what they are up to.
@@ -50,8 +51,6 @@ const FOX_SEES = 6;
 const FOX_TAKES = 0.6;
 /** How far the cat has to lead the ducklings, metres. */
 const LED = 5;
-/** How long lying in the sun takes to dry a soaked cat, seconds; sitting, standing, and out of the sun. */
-const DRYING = { lie: 5, sit: 9, stand: 18, shade: 90 } as const;
 
 const va = new THREE.Vector3();
 
@@ -306,47 +305,19 @@ export const campsite: Stage = (sim: Simulation): Scene => {
   };
 
   // ---- the river ---------------------------------------------------------------------------------
-  let swimming = false;
-  let wet = false;
+  const river = water(sim, timers, zones.river, { position: spots.shingle, yaw: Math.PI });
   let crossed = false;
   let across = false;
   const updateRiver = (dt: number): void => {
-    const controller = sim.controller;
-    if (!swimming && inZone(zones.river, player.centre)) {
-      swimming = true;
-      wet = true;
-      controller.sodden = 1;
-      sim.noise(player.centre, 0.6, "crash");
-      sim.say("SPLOSH", "alarmed", va.copy(player.centre).setY(0.4));
-      sim.tell("river:wet", player.centre);
-      timers.after(0.9, () => {
-        // The river carries it down to the shingle and puts it out there.
-        sim.rescue("swept", { position: spots.shingle, yaw: Math.PI });
-        controller.sodden = 1;
-        swimming = false;
-      });
-      return;
+    river.update(dt);
+    if (river.swimming || player.airborne || !inZone(zones.farBank, feet())) return;
+    if (!crossed && sim.controller.sodden === 0) {
+      crossed = true;
+      sim.tell("river:crossed", player.centre);
     }
-    if (swimming) return;
-    if (controller.sodden > 0) {
-      const sunny = sim.sunlit(va.copy(player.chest));
-      const posture = player.posture === "lie" ? "lie" : player.posture === "sit" ? "sit" : "stand";
-      const takes = sunny ? DRYING[posture] : DRYING.shade;
-      controller.sodden = Math.max(0, controller.sodden - dt / takes);
-      if (controller.sodden === 0 && wet) {
-        wet = false;
-        sim.tell("river:dried", player.centre);
-      }
-    }
-    if (!player.airborne && inZone(zones.farBank, feet())) {
-      if (!crossed && controller.sodden === 0) {
-        crossed = true;
-        sim.tell("river:crossed", player.centre);
-      }
-      if (!across && player.carrying?.kind === "sausage") {
-        across = true;
-        sim.tell("breakfast:across", player.centre);
-      }
+    if (!across && player.carrying?.kind === "sausage") {
+      across = true;
+      sim.tell("breakfast:across", player.centre);
     }
   };
 
@@ -451,7 +422,7 @@ export const campsite: Stage = (sim: Simulation): Scene => {
       if (foxIs === "free" && (stash || fox.carrying) && fox.apart < 2.2) return { action: "puff", text: "Puff up at the fox" };
       if (foxIs === "free" && food(player.carrying) && fox.apart < 3 && cowed > 0) return { action: "grab", text: "Put it down for the fox" };
       if (foxIs !== "shut" && doorWant === OPEN && Math.hypot(stick.position.x - player.chest.x, stick.position.z - player.chest.z) < 0.5) return { action: "swipe", text: "Knock the stick away" };
-      if (controller.sodden > 0.05 && !swimming) return { action: "sit", text: "Soaked. Lie down somewhere sunny" };
+      if (controller.sodden > 0.05 && !river.swimming) return { action: "sit", text: "Soaked. Lie down somewhere sunny" };
       if (inZone(zones.map, va.copy(player.centre).setY(player.ground + 0.1)) && player.posture === "stand") return { action: "sit", text: "Sit on the map" };
       return null;
     },

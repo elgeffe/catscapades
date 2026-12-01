@@ -398,3 +398,108 @@ describe("the campsite", () => {
     expect(today.tasks.get("tent").done).toBe(true);
   }, 120000);
 });
+
+describe("the high country", () => {
+  it("has the bird, marmots, goats, deer and the lynx, and the fed fox only for a cat that fed it", async () => {
+    const { sim } = await day("high", record({ fox: "fed" }));
+    expect(sim.cast.raptors).toHaveLength(1);
+    expect(sim.cast.critters.map((critter) => critter.kind)).toEqual(["marmot", "marmot", "marmot", "goat", "goat", "deer", "deer", "deer", "lynx", "fox"]);
+    const shut = await day("high", record({ fox: "shut" }));
+    expect(shut.sim.cast.critters.some((critter) => critter.kind === "fox")).toBe(false);
+  });
+
+  it("is climbed shelf by shelf, with the bird picking up a cat caught in the open and putting it back under a bush", async () => {
+    const today = await day("high");
+    const { sim, tasks, ticked, beats } = today;
+    let finished = false;
+    tasks.onFinished = () => (finished = true);
+    // A drink, at the stream.
+    play(today, [0.6, 0, -5.0, 0], "fwd+slow:0.1,sit:1.8");
+    expect(ticked).toContain("drink");
+    // Over by the stone, and up under the first bush.
+    play(today, [-0.4, 0, -5.0, 0], "fwd+slow:0.1,idle:0.3,n+jump:0.2,idle:1.1,n+jump:0.2,idle:1.2");
+    expect(beats).not.toContain("river:wet");
+    play(today, null, "to1.2_-2.2:2,idle:0.5");
+    // Out in the open when the bird comes over: picked up, and put back.
+    const bird = sim.cast.raptors[0]!;
+    play(today, null, "to4_0.2:2");
+    expect(wait(today, () => beats.includes("raptor:up:bird"), 30)).toBe(true);
+    expect(beats).toContain("marmots:whistle");
+    expect(wait(today, () => beats.includes("raptor:took:bird") || bird.phase === "circle", 12)).toBe(true);
+    expect(beats).toContain("raptor:took:bird");
+    expect(where(sim).distanceTo(new THREE.Vector3(1.2, where(sim).y, -2.2))).toBeLessThan(0.8);
+    // Up the boulders, shelf by shelf, to above the trees.
+    play(today, [-2.0, 0, 2.6, 0], "fwd+slow:0.1,idle:0.3,n+jump:0.2,idle:1.2,n+jump:0.2,idle:1.2");
+    expect(sim.player.ground).toBeGreaterThan(0.9);
+    play(today, [1.8, 1.0, 6.6, 0], "fwd+slow:0.1,idle:0.3,n+jump:0.2,idle:1.2,n+jump:0.2,idle:1.2");
+    expect(ticked).toContain("trees");
+    play(today, [-2.6, 2.0, 9.4, 0], "fwd+slow:0.1,sit:1.8");
+    expect(ticked).toContain("snow");
+    play(today, [-4.6, 2.0, 9.6, 0], "fwd+slow:0.1,idle:0.3,n+jump:0.2,idle:1.2,n+jump:0.2,idle:1.2");
+    expect(sim.player.ground).toBeGreaterThan(2.7);
+    // The view, from the edge.
+    play(today, [0.6, 2.8, 11.5, 180], "fwd+slow:0.1,sit:3");
+    expect(ticked).toContain("far");
+    // And found, sat on the paperwork, with nothing.
+    expect(tasks.get("found").hidden).toBe(false);
+    const desk = sim.level.spots!.deskTop!;
+    play(today, [desk.x, desk.y, desk.z, 180], "fwd+slow:0.1,sit:1.5,idle:4");
+    expect(beats).toContain("found:nothing");
+    expect(sim.record.choices.keepsake).toBe("nothing");
+    expect(finished).toBe(true);
+  }, 120000);
+
+  it("has a lynx that blinks back, and walks alongside, and under it the bird does not come", async () => {
+    const today = await day("high");
+    const { sim, beats, found } = today;
+    const lynx = sim.cast.critter("lynx");
+    play(today, [-1.0, 0, -1.0, 180], "fwd+slow:0.1,idle:6");
+    expect(beats).toContain("lynx:near");
+    expect(wait(today, () => lynx.mode === "stay", 10)).toBe(true);
+    // Wherever the bird has put the cat down in the meantime, back to the lynx, and a slow blink.
+    play(today, [lynx.position.x, 0, lynx.position.z + 1.6, 180], "fwd+slow:0.1,blink:1.5,idle:2");
+    expect(beats).toContain("lynx:blinked");
+    expect(lynx.mode).toBe("follow");
+    // Walked about the open meadow with it, and the bird does nothing.
+    const bird = sim.cast.raptors[0]!;
+    const before = bird.takes;
+    for (const leg of ["to3_0:2.5", "to-3_1:3", "to2_2:3", "to-2_0:3", "to3_1:3", "to-2_2.6:3", "idle:4"]) play(today, null, leg);
+    expect(bird.takes).toBe(before);
+    expect(lynx.position.distanceTo(where(sim))).toBeLessThan(2.5);
+    play(today, [-2.0, 0, 2.6, 0], "fwd+slow:0.1,idle:0.3,n+jump:0.2,idle:1.2,n+jump:0.2,idle:1.2,idle:1");
+    expect(beats).toContain("lynx:walked");
+    expect(found).toContain("lynx");
+  }, 120000);
+
+  it("lets the fed fox go first across the open, and the cat home with a keepsake", async () => {
+    const today = await day("high", record({ fox: "fed" }));
+    const { sim, beats } = today;
+    play(today, [-6.0, 0, -3.0, 0], "fwd+slow:0.1,idle:1");
+    expect(beats).toContain("fox:leads");
+    expect(sim.cast.raptors[0]!.kept).toBe(true);
+    // The ribbon, carried to the desk.
+    const ribbon = sim.props.byTag("keepsake").find((prop) => prop.kind === "ribbon")!;
+    play(today, [ribbon.position.x - 0.45, 2.0, ribbon.position.z, 90], "fwd+slow:0.1,idle:0.3,grab:0.6,idle:0.3");
+    expect(sim.player.carrying).toBe(ribbon);
+    const desk = sim.level.spots!.deskTop!;
+    play(today, [desk.x, desk.y, desk.z, 180], "fwd+slow:0.1,idle:5");
+    expect(beats).toContain("found:ribbon");
+    expect(sim.record.choices.keepsake).toBe("ribbon");
+  }, 120000);
+
+  it("has things in it that are on no list", async () => {
+    const today = await day("high");
+    const { sim, found } = today;
+    play(today, [-5.6, 2.0, 9.5, -90], "fwd+slow:0.1,idle:0.3,meow:1,idle:1.5");
+    expect(found).toContain("echo");
+    const cairn = sim.level.zones.cairn!;
+    play(today, [(cairn.min.x + cairn.max.x) / 2, cairn.min.y + 0.02, (cairn.min.z + cairn.max.z) / 2, 0], "fwd+slow:0.1,idle:1.6");
+    expect(found).toContain("cairn");
+    const book = sim.level.spots!.book!;
+    play(today, [book.x, book.y + 0.71, book.z, 0], "fwd+slow:0.1,idle:0.5");
+    expect(found).toContain("book");
+    const deer = sim.cast.critter("deer0");
+    play(today, [deer.position.x - 1.5, 0, deer.position.z, -90], "fwd+slow:0.1,w+slow:8");
+    expect(found).toContain("deer");
+  }, 120000);
+});
