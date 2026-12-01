@@ -43,7 +43,7 @@ not.**
   buttons: puff up (G, left bumper) and slow blink (B, D-pad up), both only
   offered in a standoff.
 
-How it stands: `npm run typecheck`, `npm test` (356 tests in 37 files) and
+How it stands: `npm run typecheck`, `npm test` (357 tests in 37 files) and
 `npm run build` pass. `src/game/city.test.ts` plays the market through with a scripted cat both
 ways (fish stolen, fish given) and checks the chase, the gull, the awning
 and all six finds; `src/cast/cast.test.ts` holds the three tempers of cat
@@ -53,8 +53,8 @@ the fish stall with the steps under the line, the tabby, the standoff
 prompts, the fish given). **Nobody has walked round it**, and none of it has
 been tried with a gamepad.
 
-What is known to be thin or missing: the cast makes no sound; a rescue
-(being netted, or falling into a pit) puts the cat back with no fade; the
+What is known to be thin or missing: the cast makes no sound; a fall
+is stiff (see below); the
 back of the page is only shown in the list, with no way to turn to it;
 strangers all have the person's build. The warden and the unmovable
 cat are in no place yet.
@@ -64,10 +64,14 @@ The rooftops came second (`src/world/rooftops.ts`,
 neither strangers nor other cats can climb or jump: they walk on the flat.
 The tom is a `proud` cat with a `territory` and a `beat`; `OtherCat` learned
 two things for him, `befriend()` (he has been brought something) and
-`settled` in its spec (how things stood when a tick was taken). A cat cannot
-fall: it stops at an edge and only jumps at what it can reach, so `pit` on
-the place is a net that should never be needed. `city.test.ts` plays the
-rooftops through both ways and finds all five things. Looked at in six
+`settled` in its spec (how things stood when a tick was taken). A cat can
+fall off a place that has a `pit` (`Simulation.updateBrink`): walking, it
+stops at an edge as it does at the edge of a table, but run flat out at one
+for a third of a second, or jumped at with nothing to land on, it goes
+over, and `rescue` puts it back where it last stood with floor all round
+it. The fall is the cat moved stiffly along an arc and then a blink of the
+screen: it does not turn over in the air. `city.test.ts` plays the
+rooftops through both ways, finds all six things and falls off twice. Looked at in six
 headless pictures; nobody has walked round it.
 
 To build the night shift: add the place to `LevelId` and

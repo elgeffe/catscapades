@@ -168,6 +168,7 @@ export const rooftops: ListSpec = {
     { id: "aerial", text: "Improved the football" },
     { id: "soot", text: "Looked down a chimney that was in use" },
     { id: "roost", text: "Sat on the pigeons' roof, where they had been meaning to" },
+    { id: "drop", text: "Found out how far down it is" },
   ],
   watch(simulation, ticker) {
     const zones = simulation.level.zones as Record<"second" | "onLine" | "east" | "loft" | "loftTop" | "sun" | "tankTop" | "hills" | "stack", Zone>;
@@ -190,6 +191,8 @@ export const rooftops: ListSpec = {
         } else if (beat === "trumpet:serenade") ticker.find("trumpet");
         else if (beat === "towel:taken") ticker.find("towel");
         else if (beat === "aerial:leant") ticker.find("aerial");
+        // A cat always lands on its feet. It does not always say where.
+        else if (beat === "fell") ticker.find("drop");
       },
     });
     return (dt) => {

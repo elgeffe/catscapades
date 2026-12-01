@@ -331,7 +331,7 @@ function turnTo(today: Day, point: THREE.Vector3): void {
 /** Over the street and over the line, as far as the third roof. */
 function overTheLine(today: Day): void {
   const { sim, beats } = today;
-  play(today, null, "idle:0.5,e:2.5,e+run:1.0,idle:0.2,e+jump:0.7,idle:1.5");
+  play(today, null, "idle:0.5,e:3.4,idle:0.2,e+jump:0.7,idle:1.5");
   expect(beats).not.toContain("line:clear");
   for (const peg of sim.props.byTag("peg")) play(today, [peg.position.x - 0.36, 0, 0, 90], "idle:0.3,swipe:0.5,swipe:0.5,idle:0.8");
   play(today, [0.6, 0, 0, 90], "idle:0.3,e+slow:9,idle:0.5");
@@ -344,7 +344,7 @@ describe("the rooftops", () => {
     expect(sim.cast.cats.map((cat) => cat.id)).toEqual(["tom"]);
     expect(tasks.tally).toEqual({ done: 0, total: 7 });
     expect(tasks.get("hills").hidden).toBe(true);
-    expect(tasks.found).toEqual({ found: 0, total: 5 });
+    expect(tasks.found).toEqual({ found: 0, total: 6 });
   });
 
   it("can be got across by a cat that stares the tom down", async () => {
@@ -356,7 +356,7 @@ describe("the rooftops", () => {
     const spots = sim.level.spots!;
 
     // The street first: a run at it, and a long jump.
-    play(today, null, "idle:0.5,e:2.5,e+run:1.0,idle:0.2,e+jump:0.7,idle:1.5");
+    play(today, null, "idle:0.5,e:3.4,idle:0.2,e+jump:0.7,idle:1.5");
     expect(ticked).toEqual(["cross"]);
 
     // The line cannot be walked with a duvet on it.
@@ -491,5 +491,41 @@ describe("the rooftops", () => {
     expect(found).toEqual(["trumpet", "aerial", "towel", "soot", "roost"]);
     // None of it is needed to get on.
     expect(tasks.tally.done).toBeLessThan(2);
+  }, 60000);
+
+  it("can be fallen off, by running at an edge or jumping at nothing, and never by walking", async () => {
+    const today = await day("rooftops");
+    const { sim, found, beats } = today;
+    const rescued: string[] = [];
+    sim.listen({ rescue: (why) => rescued.push(why) });
+    const centre = (): THREE.Vector3 => sim.cat.centre(new THREE.Vector3());
+    // Walked at the edge of the street, and crept at it: it stops.
+    play(today, [-8.6, 0, 0, 90], "idle:0.6,e:3,e+sneak:1.5,idle:0.3");
+    expect(rescued).toEqual([]);
+    expect(centre().x).toBeLessThan(-7);
+    expect(centre().y).toBeGreaterThan(0);
+    // A proper jump from there gets over, as it did before.
+    play(today, null, "e+jump:0.7,idle:1.5");
+    expect(centre().x).toBeGreaterThan(-5.5);
+    expect(rescued).toEqual([]);
+    // Run flat out at a low wall: that is what the wall is for.
+    play(today, [-3, 0, 0, 180], "idle:0.6,s:0.4,s+run:2.2,idle:1");
+    expect(rescued).toEqual([]);
+    // Run flat out back at the street, where there is no wall: over it goes, and back it is put.
+    play(today, [-3, 0, 0, -90], "idle:0.6");
+    const safe = centre();
+    play(today, null, "w:0.4,w+run:2.2,idle:2.5");
+    expect(beats).toContain("fell");
+    expect(rescued).toEqual(["fell"]);
+    expect(found).toEqual(["drop"]);
+    // Where it last had its feet under it: on this roof, and not at the start of the place.
+    expect(centre().y).toBeGreaterThan(0);
+    expect(centre().distanceTo(safe)).toBeLessThan(4.5);
+    // And a jump off the top of the low wall, out over the street behind, at nothing at all.
+    play(today, [-3, 0.3, -3.89, 180], "idle:0.8");
+    expect(rescued).toEqual(["fell"]);
+    play(today, null, "s+jump:0.6,idle:3");
+    expect(rescued).toEqual(["fell", "fell"]);
+    expect(centre().y).toBeGreaterThan(0);
   }, 60000);
 });

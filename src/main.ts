@@ -166,6 +166,7 @@ async function boot(): Promise<void> {
       const named = !where && settings.name !== "" && (mood === "cross" || mood === "alarmed") && (outbursts++) % 2 === 0;
       hud.speak(named ? `${settings.name}! ${text}` : text, mood);
     },
+    rescue: () => hud.blink(),
   });
 
   let ending = -1;

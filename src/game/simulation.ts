@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { LegId } from "../cat/anatomy";
 import { Cat } from "../cat/cat";
 import type { CatModel } from "../cat/cat-model";
-import { CatController, PAW_SIZE, SWIPE_REACH, type CatCommand, type NudgeTarget, type Posture } from "../cat/controller";
+import { CatController, createCommand, PAW_SIZE, SWIPE_REACH, type CatCommand, type NudgeTarget, type Posture } from "../cat/controller";
 import type { GroundSample } from "../cat/environment";
 import type { Foot } from "../cat/locomotion";
 import { clamp } from "../core/math";
@@ -159,6 +159,20 @@ const SWAT_NEAR = 0.45;
 
 /** How often where the cat stands is taken note of as somewhere to put it back, seconds. */
 const SAFE_EVERY = 0.4;
+/**
+ * Going over the edge of a place that has one (`Level.pit`). A cat that is
+ * walking or creeping stops at an edge, as it does at the edge of a table.
+ * One that runs flat out at it for this long, seconds, goes over; so does
+ * one that jumps at it with nowhere to land.
+ */
+const OVER_AFTER = 0.3;
+/** How far ahead there has to be nothing, metres, and how far down, for that to be the edge of the place and not of a step. */
+const BRINK = 0.45;
+const BOTTOMLESS = 3.4;
+/** How it goes off: forwards and a little up, m/s. */
+const FALL_OUT = 2.3;
+const FALL_UP = 1.4;
+const idle = createCommand();
 
 export class Simulation implements HumanWorld, CastWorld {
   static async create(options: SimulationOptions = {}): Promise<Simulation> {
@@ -216,6 +230,10 @@ export class Simulation implements HumanWorld, CastWorld {
   /** Seconds for which wherever the cat is is no place to put it back to: something is after it. */
   hunted = 0;
   private safeClock = 0;
+  /** A fall off the place, while one is under way: where the cat has got to, and how fast. */
+  private fall: { readonly position: THREE.Vector3; readonly velocity: THREE.Vector3; yaw: number } | null = null;
+  private brink = 0;
+  private jumpWasDown = false;
   private meowing = false;
   private readonly listeners: SimulationEvents[] = [];
   private readonly pawPrevious = new THREE.Vector3();
@@ -548,6 +566,8 @@ export class Simulation implements HumanWorld, CastWorld {
     const dropped = this.snatch();
     if (dropped) this.props.place(dropped, dropped.home, dropped.homeYaw);
     const spot = to ?? this.safe;
+    this.fall = null;
+    this.brink = 0;
     this.teleport(spot.position, spot.yaw);
     this.hunted = 0;
     this.emit("rescue", why);
@@ -586,6 +606,7 @@ export class Simulation implements HumanWorld, CastWorld {
       this.rescue("fell");
       return;
     }
+    if (this.fall) return;
     this.safeClock += dt;
     if (this.safeClock < SAFE_EVERY) return;
     this.safeClock = 0;
@@ -597,6 +618,42 @@ export class Simulation implements HumanWorld, CastWorld {
     }
     this.safe.position.set(at.x, player.ground, at.z);
     this.safe.yaw = player.yaw;
+  }
+
+  /**
+   * Sees whether the cat has gone over the edge of the place: run at it
+   * flat out, or jumped at it with nothing to jump to. From then on it
+   * falls, and when it is far enough down it is fetched back (`rescue`).
+   */
+  private updateBrink(dt: number, command: CatCommand): void {
+    const letGo = this.jumpWasDown && !command.jump;
+    this.jumpWasDown = command.jump;
+    const controller = this.controller;
+    const locomotion = this.cat.locomotion;
+    if (this.level.pit === undefined || controller.jump.active || controller.held || controller.posture !== "stand") {
+      this.brink = 0;
+      return;
+    }
+    const pushing = Math.hypot(command.moveX, command.moveZ) > 0.5;
+    const running = command.sprint && pushing && locomotion.atLedge;
+    this.brink = running ? this.brink + dt : 0;
+    if (!letGo && this.brink < OVER_AFTER) return;
+    // Which way: the way it is being steered at a run, the way it faces for a jump.
+    const yaw = running ? Math.atan2(command.moveX, command.moveZ) : locomotion.yaw;
+    const from = this.catCentre(va);
+    const front = locomotion.frontPoint;
+    const ground = front.y;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    // Nothing just past its front paws, nor where it would come down, nor a stride beyond that: the edge of the place.
+    for (const ahead of [BRINK * 0.5, BRINK, BRINK * 2]) {
+      if (this.physics.groundBelow(front.x + sin * ahead, front.z + cos * ahead, ground + 0.4, ground - BOTTOMLESS, groundSample)) return;
+    }
+    this.brink = 0;
+    const dropped = this.snatch();
+    if (dropped) this.props.place(dropped, dropped.home, dropped.homeYaw);
+    this.fall = { position: new THREE.Vector3(from.x, ground, from.z), velocity: new THREE.Vector3(sin * FALL_OUT, FALL_UP, cos * FALL_OUT), yaw };
+    this.emit("story", "fell", from);
   }
 
   humanMoment(moment: HumanMoment): void {
@@ -650,7 +707,17 @@ export class Simulation implements HumanWorld, CastWorld {
     controller.touch.near = this.touchNear;
     // Their head is over the rest of them whether they are standing or sat back in a sofa. Their feet are not.
     controller.touch.side = this.human ? this.sideOf(this.human.body.eyes(va)) : 0;
-    controller.update(dt, command);
+    const fall = this.fall;
+    if (fall) {
+      // Nothing to be done about it now but come down.
+      fall.velocity.y -= 9.81 * dt;
+      fall.position.addScaledVector(fall.velocity, dt);
+      this.teleport(fall.position, fall.yaw);
+      controller.update(dt, idle);
+    } else {
+      controller.update(dt, command);
+      this.updateBrink(dt, command);
+    }
     if (!controller.nudging) this.meddled = null;
     this.updateStrike(dt);
     // A paw that is lying against something is as solid as the rest of the cat: that is what pushes the thing along.
