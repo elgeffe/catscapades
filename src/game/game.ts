@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { DEFAULT_BUILD, type CatBuild } from "../cat/anatomy";
+import { DEFAULT_BUILD, MAX_CHONK, type CatBuild } from "../cat/anatomy";
 import { CatModel } from "../cat/cat-model";
 import { createCommand, type CatCommand } from "../cat/controller";
 import { CatGrower, threadWorker } from "../cat/grower";
@@ -189,13 +189,13 @@ export class Game {
   }
 
   /**
-   * Makes the cat rounder or leaner, 0..1. It is a moment before it shows,
+   * Makes the cat rounder or leaner, 0..`MAX_CHONK`. It is a moment before it shows,
    * and a second or two before the new cat is as finely made as the old; the
    * game goes on in the meantime. It makes no difference to what the cat can
    * do.
    */
   setChonk(chonk: number): void {
-    this.build = { ...this.build, chonk: clamp(chonk, 0, 1) };
+    this.build = { ...this.build, chonk: clamp(chonk, 0, MAX_CHONK) };
     this.grower.want(this.build, CELL[this.graphics.quality]);
   }
 
