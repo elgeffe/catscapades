@@ -70,8 +70,9 @@ npm run dev        # then open the address Vite prints
   carrying when it is found is kept for the finale.
 - **The finale: Everything.** Home again, the house as it was, the person
   asleep on the sofa and a new robot vacuum going round. Push things to the
-  edge, and only the edge, and dotted lines join them up; the person puts
-  one back every time they get up for water. Then one swat at the mug, and
+  edge, and only the edge, and dotted lines join them up into one of three
+  ways to the food; the person puts one back every time they get up for
+  water. Then one swat at the mug, and
   the camera follows the chain through the house, down to the food in the
   bowl and the blanket in the sun.
 - **Other cats.** Meeting one is a standoff: puff up, or sit down and blink

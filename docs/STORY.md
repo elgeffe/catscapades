@@ -1110,20 +1110,25 @@ how long it all took from the mug to the bowl.
 person asleep on the sofa, the robot vacuum going round the sitting room
 and the dining end, the cat food on top of the fridge, the cat's blanket in
 its bed, and on the floor whatever came down the mountain
-(`choices.keepsake`). The plan is written already, one line per link:
-the book on the window seat, the lamp, the vase on the bookcase, the yarn
-on top of the cat tree, the vase on the dining table, the fruit bowl, the
-mug on the desk, and the keepsake put in the bed. A thing pushed to within
-a paw of an edge teeters there and stays (only a hard knock sends it
-over), and is poised; dotted lines run from the mug through each poised
-link to the next, bright where the next one is ready too. The person gets
+(`choices.keepsake`). There are three ways from the mug to the food on the
+fridge, and any one of them will do: **along the shelves** (the book on
+the window seat, the lamp, the vase on the dining table, the fruit bowl),
+**down the cat tree** (the vase on the bookcase, and the yarn put on top
+of the tree), and **through the study** (the desk lamp and the mug on the
+desk). The list has a line for each way with its links as steps, and the
+keepsake put in the bed. A thing pushed to within a paw of an edge
+teeters there and stays (only a hard knock sends it over), and is
+poised; dotted lines run from the mug along each way as far as it is
+ready, bright where the next link is too. Until one way is joined all
+the way to the food, the mug will not go either: swatted, it teeters on
+the coffee table. The person gets
 up for water every fifty seconds and puts one poised thing back; a crash
 wakes them, and they put back two. The vacuum bumps what is on the floor
 and goes the other way when swatted. One swat at the mug, with anything
-poised, and the camera follows the chain: each poised link goes over in
-turn and the rest stay standing; the yarn rolls off the tree and across
-the room picking up what is on the floor, the vacuum too if it is in the
-way; the food tips into the bowl, the blanket slides into the sun with
+a way joined, and the camera follows the chain down every way in turn,
+each as far as it was got ready, the rest of it left standing; the yarn
+rolls off the tree and across the room to the kitchen picking up what is
+on the floor, the vacuum too if it is in the way; the food tips into the bowl, the blanket slides into the sun with
 the keepsake on it if it was in the bed, and the person gets up and
 laughs. Then the last line: a nap in the sun, on the blanket. Finds: the
 vacuum turned, the vacuum rolled up, the person woken, five things in the
@@ -1132,7 +1137,7 @@ chain stays indoors; the fridge, the tablecloth, the books stood on end,
 the washing line, the bins and the car; the cats on the wall and the
 robin; the person picking the cat up; the counting card at the end. The
 links are fixed, not found: the player chooses which to make ready, not
-what they are.
+what they are, and which way, or how many of them.
 
 ## One new thing at a time
 

@@ -24,16 +24,32 @@ import { Timers, type Scene, type Stage } from "./scene";
  * them properly, and they put back more. The robot vacuum goes round the
  * floor bumping whatever is left on it, and goes the other way when swatted.
  *
- * And then the mug. One swat at it, with anything at all poised, and the
- * camera leaves the cat (`Simulation.watching`) and follows the chain: each
- * ready link goes over in turn, the ones never got ready stay standing, and
- * the yarn ball comes down off the cat tree and across the room gathering
- * whatever is on the floor, the vacuum included if it is in the way. The
- * last two links fire whatever was built: the food tips into the bowl, and
- * the cat's blanket slides to a stop in the sun. The person laughs.
+ * There is more than one way from the mug to the food on the fridge, and
+ * any one of them will do (`WAYS`): along the shelves of the sitting room
+ * and the dining table to the counter; down the cat tree with the yarn;
+ * or round through the study. A way is joined when every link in it is
+ * poised. Until one is, the mug will not go: swatted, it teeters at the
+ * edge of the coffee table like everything else.
+ *
+ * And then the mug. One swat at it, with a way joined, and the camera
+ * leaves the cat (`Simulation.watching`) and follows the chain down every
+ * way in turn: each link goes over until one that was never got ready,
+ * where that way stops and the rest of it stays standing. The yarn ball
+ * comes down off the cat tree and across the room to the kitchen, gathering
+ * whatever is on the floor, the vacuum included if it is in the way. Then
+ * the last two links, whichever way got there: the food tips into the bowl,
+ * and the cat's blanket slides to a stop in the sun. The person laughs.
  */
 
-type LinkId = "books" | "lamp" | "vase" | "ball" | "table" | "fruit" | "desk" | "keepsake";
+type LinkId = "books" | "lamp" | "table" | "fruit" | "vase" | "yarn" | "deskLamp" | "desk" | "keepsake";
+/** The ways from the mug to the food, named as their lines on the list are. */
+export type WayId = "shelves" | "ball" | "study";
+/** Each way's links, in the order they go. */
+export const WAYS: Readonly<Record<WayId, readonly LinkId[]>> = {
+  shelves: ["books", "lamp", "table", "fruit"],
+  ball: ["vase", "yarn"],
+  study: ["deskLamp", "desk"],
+};
 type Spots = Record<"keepsake" | "sofa" | "sofaSide" | "kitchen" | "middle" | "food" | "bowl" | "sun" | "treeTop" | `round${number}`, THREE.Vector3>;
 type Zones = Record<"treeTop" | "bed" | "coffeeTable", Zone>;
 
@@ -100,13 +116,20 @@ export const home: Stage = (sim: Simulation): Scene => {
   const links: Link[] = [
     link("books", byHome("book", -2.3, -3.42), "edge"),
     link("lamp", props.byTag("sideLamp")[0] as Prop, "edge"),
-    link("vase", props.byTag("bookcaseVase")[0] as Prop, "edge"),
-    link("ball", byHome("yarn", -1.4, -0.4), zones.treeTop),
     link("table", props.byTag("tableVase")[0] as Prop, "edge"),
     link("fruit", props.byTag("fruitBowl")[0] as Prop, "edge"),
+    link("vase", props.byTag("bookcaseVase")[0] as Prop, "edge"),
+    link("yarn", byHome("yarn", -1.4, -0.4), zones.treeTop),
+    link("deskLamp", props.byTag("deskLamp")[0] as Prop, "edge"),
     link("desk", props.byTag("deskMug")[0] as Prop, "edge"),
   ];
-  if (keepsake) links.push(link("keepsake", keepsake, zones.bed));
+  // What came home is in no way of its own: it goes last, with the blanket, if it is in the bed.
+  const kept = keepsake ? link("keepsake", keepsake, zones.bed) : null;
+  if (kept) links.push(kept);
+  const linkOf = (id: LinkId): Link => links.find((each) => each.id === id) as Link;
+  const ways = (Object.keys(WAYS) as WayId[]).map((id) => ({ id, links: WAYS[id].map(linkOf) }));
+  const joined = (way: { links: readonly Link[] }): boolean => way.links.every((each) => each.poised);
+  const anyJoined = (): boolean => ways.some(joined);
   const food = props.byTag("food")[0] as Prop;
   const blanket = props.byTag("blanket")[0] as Prop;
   const told = new Set<LinkId>();
@@ -141,7 +164,15 @@ export const home: Stage = (sim: Simulation): Scene => {
    * too is the house's kindness. Only a hard knock sends it over from there.
    */
   const teetered = new Set<Link>();
+  const mugOff = new THREE.Vector3();
   const teeter = (): void => {
+    // The mug as well, while there is no way joined for it to start: it is the one thing that cannot go early.
+    if (!anyJoined() && !mug.held && !mug.broken && mug.still <= 0.3 && mug.velocity.y > -0.3 && overEdge(mug, mugOff)) {
+      mug.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      mug.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      mug.velocity.set(0, 0, 0);
+      if (sim.catMeddling === mug) sim.controller.letGo();
+    }
     for (const each of links) {
       const prop = each.prop;
       if (each.ready !== "edge" || prop.held || prop.broken) continue;
@@ -161,6 +192,7 @@ export const home: Stage = (sim: Simulation): Scene => {
     }
   };
   let looked = 0;
+  const joinedOnce = new Set<WayId>();
   const updateLinks = (dt: number): void => {
     if (!fired) teeter();
     looked += dt;
@@ -173,14 +205,21 @@ export const home: Stage = (sim: Simulation): Scene => {
         sim.tell(`poised:${each.id}`, each.prop.position);
       }
     }
-    // The dotted lines: from the mug, and from each poised link, to the next link on; joined up where that is poised too.
+    for (const way of ways) {
+      if (!joined(way) || joinedOnce.has(way.id)) continue;
+      joinedOnce.add(way.id);
+      sim.tell(`way:joined:${way.id}`, food.position);
+    }
+    // The dotted lines, along each way: from the mug, and from each poised link, to the next link on; joined up where that is poised too.
     sim.guides.length = 0;
-    const chain = [{ prop: mug, poised: true }, ...links, { prop: food, poised: true }];
-    for (let index = 0; index < chain.length - 1; index += 1) {
-      const from = chain[index] as { prop: Prop; poised: boolean };
-      if (!from.poised) continue;
-      const to = chain[index + 1] as { prop: Prop; poised: boolean };
-      sim.guides.push({ from: from.prop.position.clone(), to: to.prop.position.clone(), lit: to.poised });
+    for (const way of ways) {
+      const chain = [{ prop: mug, poised: true }, ...way.links, { prop: food, poised: true }];
+      for (let index = 0; index < chain.length - 1; index += 1) {
+        const from = chain[index] as { prop: Prop; poised: boolean };
+        if (!from.poised) break;
+        const to = chain[index + 1] as { prop: Prop; poised: boolean };
+        sim.guides.push({ from: from.prop.position.clone(), to: to.prop.position.clone(), lit: to.poised });
+      }
     }
   };
 
@@ -251,8 +290,8 @@ export const home: Stage = (sim: Simulation): Scene => {
     watched = at;
     sim.watching = watch.copy(at());
   };
-  /** The ball's way down off the tree, across the room, and in under the dining table. */
-  const rolling = [new THREE.Vector3(0.88, 1.18, -3.16), new THREE.Vector3(0.5, 0.07, -2.4), new THREE.Vector3(-0.3, 0.07, -1.0), new THREE.Vector3(-0.8, 0.07, 0.6), new THREE.Vector3(-0.9, 0.07, 1.7)];
+  /** The ball's way down off the tree, by where the toy mouse lives, across the room and the dining end, and into the foot of the fridge. */
+  const rolling = [new THREE.Vector3(0.88, 1.18, -3.16), new THREE.Vector3(0.5, 0.07, -2.4), new THREE.Vector3(-0.3, 0.07, -1.3), new THREE.Vector3(0.3, 0.07, 1.0), new THREE.Vector3(0.9, 0.07, 3.3)];
   const gathered: { prop: Prop; offset: THREE.Vector3 }[] = [];
   const roll = (ball: Prop, then: () => void): void => {
     props.hold(ball);
@@ -311,20 +350,29 @@ export const home: Stage = (sim: Simulation): Scene => {
     count = 1;
     sim.tell("chain:start", mug.position);
     look(() => mug.position);
+    // Every way in turn, each as far as it goes: a way stops at the first link never got ready, and the rest of it stays standing.
+    const order: (Link | { stop: WayId; rest: Link[] })[] = [];
+    for (const way of ways) {
+      const short = way.links.findIndex((each) => !each.poised);
+      if (short < 0) order.push(...way.links);
+      else order.push(...way.links.slice(0, short), { stop: way.id, rest: way.links.slice(short) });
+    }
+    if (kept?.poised) order.push(kept);
     const next = (index: number): void => {
-      const each = links[index];
+      const each = order[index];
       if (!each) {
         finale();
         return;
       }
-      if (!each.poised) {
-        sim.tell(`chain:skip:${each.id}`, each.prop.position);
+      if ("stop" in each) {
+        sim.tell(`way:short:${each.stop}`, (each.rest[0] as Link).prop.position);
+        for (const standing of each.rest) sim.tell(`chain:skip:${standing.id}`, standing.prop.position);
         timers.after(SKIP_TIME, () => next(index + 1));
         return;
       }
       count += 1;
       sim.tell(`chain:link:${each.id}`, each.prop.position);
-      if (each.id === "ball") {
+      if (each.id === "yarn") {
         roll(each.prop, () => next(index + 1));
         return;
       }
@@ -390,11 +438,11 @@ export const home: Stage = (sim: Simulation): Scene => {
 
   sim.listen({
     bat: (prop) => {
-      if (!fired && prop === mug && links.some((each) => each.poised)) fire();
+      if (!fired && prop === mug && anyJoined()) fire();
     },
     // However the mug comes off the table, that is the start of it.
     fall: (prop) => {
-      if (!fired && prop === mug && links.some((each) => each.poised)) fire();
+      if (!fired && prop === mug && anyJoined()) fire();
     },
     swipe: () => {
       if (caught || fired) return;
@@ -426,7 +474,7 @@ export const home: Stage = (sim: Simulation): Scene => {
     },
     prompt() {
       if (fired) return { action: "meow", text: "Watch" };
-      if (Math.hypot(mug.position.x - player.chest.x, mug.position.z - player.chest.z) < 0.6 && links.some((each) => each.poised)) return { action: "swipe", text: "One swat" };
+      if (Math.hypot(mug.position.x - player.chest.x, mug.position.z - player.chest.z) < 0.6 && anyJoined()) return { action: "swipe", text: "One swat" };
       if (Math.hypot(player.chest.x - vacuum.position.x, player.chest.z - vacuum.position.z) < 0.5) return { action: "swipe", text: "Send the vacuum the other way" };
       return null;
     },
