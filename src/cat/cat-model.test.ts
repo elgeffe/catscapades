@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { MAX_CHONK } from "./anatomy";
 import { Cat } from "./cat";
 import { CatModel } from "./cat-model";
 import { BoxEnvironment } from "./environment";
@@ -88,6 +89,34 @@ describe("CatModel", () => {
     });
     const moved = model.skeleton.rest("s:bellyPouch").y - new CatModel({ build: { chonk: 0.1 }, cell: 0.02, shells: 0 }).skeleton.rest("s:bellyPouch").y;
     expect(moved).toBeLessThan(-0.005);
+  });
+
+  it("at the most chonk, is an absolute unit on the same bones: wider, deeper and lower slung", () => {
+    const extent = (model: CatModel): { wide: number; low: number } => {
+      const positions = model.body.positions;
+      let wide = 0;
+      let low = Infinity;
+      for (let index = 0; index < positions.length; index += 3) {
+        wide = Math.max(wide, Math.abs(positions[index] as number));
+        // Only the trunk, between the legs, where the belly hangs.
+        const z = positions[index + 2] as number;
+        if (Math.abs(positions[index] as number) < 0.012 && z > -0.1 && z < 0.06) low = Math.min(low, positions[index + 1] as number);
+      }
+      return { wide, low };
+    };
+    const round = new CatModel({ build: { chonk: 1 }, cell: CELL, shells: 0 });
+    const unit = new CatModel({ build: { chonk: MAX_CHONK }, cell: CELL, shells: 0 });
+    const r = extent(round);
+    const u = extent(unit);
+    expect(u.wide).toBeGreaterThan(r.wide * 1.25);
+    expect(u.low).toBeLessThan(r.low - 0.01);
+    // Still clear of the floor it stands on.
+    expect(u.low).toBeGreaterThan(0.05);
+    // The hands that pick it up are told it is bigger round the ribs.
+    expect(unit.anatomy.landmarks.ribs.half).toBeGreaterThan(round.anatomy.landmarks.ribs.half * 1.3);
+    unit.skeleton.restPositions.slice(0, unit.skeleton.jointCount).forEach((rest, index) => expect(rest.distanceTo(round.skeleton.restPositions[index] as THREE.Vector3), `rest of bone ${index}`).toBe(0));
+    // And no more than that, however much it is asked for.
+    sameCat(new CatModel({ build: { chonk: MAX_CHONK + 3 }, cell: CELL, shells: 0 }), unit);
   });
 
   it("grown again at another density, is the same cat more finely made", () => {
