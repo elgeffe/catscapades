@@ -9,8 +9,8 @@ import { Tasks, type TaskId } from "./tasks";
 /**
  * The finale, played through by a scripted cat: things left poised, the
  * person and the robot vacuum undoing them, and one swat at the mug that
- * sets off whatever is left ready, down to the food in the bowl and the
- * blanket in the sun.
+ * sets off whatever is left ready, down whichever way to the food was
+ * joined up, to the food in the bowl and the blanket in the sun.
  */
 
 const STEP = 1 / 60;
@@ -79,7 +79,10 @@ function nearestHome({ sim }: Evening, kind: string, x: number, z: number): Prop
   return sim.props.all.filter((prop) => prop.kind === kind).sort((p, q) => Math.hypot(p.home.x - x, p.home.z - z) - Math.hypot(q.home.x - x, q.home.z - z))[0]!;
 }
 
-/** The four things that are quickest to make ready, made ready by hand, and the yarn put on the tree. */
+/**
+ * Five things made ready by hand: three of the four along the shelves, which is not a way yet, and
+ * the vase on the bookcase and the yarn on the tree, which is.
+ */
 function poiseFive(today: Evening): void {
   const { sim } = today;
   toEdge(today, nearestHome(today, "book", -2.3, -3.42), 0, 1);
@@ -99,8 +102,9 @@ describe("the finale", () => {
     const kept = sim.props.byTag("keepsake");
     expect(kept.filter((prop) => prop.position.y > -1).map((prop) => prop.kind)).toEqual(["feather"]);
     expect(sim.bowlFull).toBe(false);
-    // Nine lines to begin with; the nap is hidden until the end.
-    expect(tasks.tally).toEqual({ done: 0, total: 9 });
+    // Everything, three ways and the bed to begin with; the nap is hidden until the end.
+    expect(tasks.tally).toEqual({ done: 0, total: 5 });
+    expect(tasks.list.find((task) => task.id === "shelves")?.steps.map((step) => step.id)).toEqual(["books", "lamp", "table", "fruit"]);
 
     const vacuum = sim.level.movers!.vacuum!;
     const start = vacuum.position.clone();
@@ -114,31 +118,35 @@ describe("the finale", () => {
     expect(today.tasks.list.find((task) => task.id === "keepsake")?.done).toBe(true);
   }, 30000);
 
-  it("ticks a line for each thing left at the edge, and joins them up with dotted lines", async () => {
+  it("ticks a step for each thing left at the edge, a way when it joins up, and draws dotted lines along each way", async () => {
     const today = await evening();
-    const { sim, beats, ticked } = today;
+    const { sim, beats, ticked, tasks } = today;
     play(today, null, "idle:1");
-    // Nothing is ready: one faint line from the mug to the first thing, and that is all.
-    expect(sim.guides).toHaveLength(1);
-    expect(sim.guides[0]!.lit).toBe(false);
+    // Nothing is ready: one faint line from the mug to the first thing on each way, and that is all.
+    expect(sim.guides).toHaveLength(3);
+    expect(sim.guides.every((guide) => !guide.lit)).toBe(true);
 
     poiseFive(today);
-    expect(beats.filter((beat) => beat.startsWith("poised:")).sort()).toEqual(["poised:ball", "poised:books", "poised:lamp", "poised:table", "poised:vase"]);
-    expect(ticked).toEqual(expect.arrayContaining(["books", "lamp", "vase", "ball", "table"]));
-    // From the mug through books, lamp, vase, ball and table, the last one faint to the fruit not yet ready.
-    expect(sim.guides).toHaveLength(6);
-    expect(sim.guides.map((guide) => guide.lit)).toEqual([true, true, true, true, true, false]);
+    expect(beats.filter((beat) => beat.startsWith("poised:")).sort()).toEqual(["poised:books", "poised:lamp", "poised:table", "poised:vase", "poised:yarn"]);
+    const shelves = tasks.list.find((task) => task.id === "shelves")!;
+    expect(shelves.steps.filter((step) => step.done).map((step) => step.id)).toEqual(["books", "lamp", "table"]);
+    expect(shelves.done).toBe(false);
+    // The way down the cat tree is joined: its line is ticked and told.
+    expect(ticked).toContain("ball");
+    expect(beats).toContain("way:joined:ball");
+    // Along the shelves as far as the fruit bowl, faint to it; down the tree to the food, all bright; a faint start to the study.
+    expect(sim.guides.map((guide) => guide.lit)).toEqual([true, true, true, false, true, true, true, false]);
   }, 30000);
 
   it("lets a thing pushed up to the edge teeter there, rather than go over", async () => {
     const today = await evening();
-    const { beats, ticked } = today;
+    const { beats } = today;
     // On the dining table, behind the vase, pushing it along until it gets to the edge.
     play(today, [-1.3, 0.8, 1.75, 90], "idle:0.6,fwd+slow:0.3,push:3,idle:0.4");
     for (let tries = 0; tries < 6 && !beats.includes("poised:table"); tries += 1) play(today, null, "fwd+slow:0.2,push:0.4,idle:1.2");
     expect(beats).toContain("teeter:table");
     expect(beats).toContain("poised:table");
-    expect(ticked).toContain("table");
+    expect(today.tasks.list.find((task) => task.id === "shelves")!.steps.find((step) => step.id === "table")!.done).toBe(true);
     expect(today.sim.props.byTag("tableVase")[0]!.position.y).toBeGreaterThan(0.7);
   }, 30000);
 
@@ -146,14 +154,15 @@ describe("the finale", () => {
     const today = await evening();
     const { sim, beats } = today;
     poiseFive(today);
+    const lit = sim.guides.filter((guide) => guide.lit).length;
     expect(wait(today, () => beats.some((beat) => beat.startsWith("tidied:")), 45)).toBe(true);
     const which = beats.find((beat) => beat.startsWith("tidied:"))!.split(":")[1];
     expect(beats).toContain("person:water");
     expect(wait(today, () => !sim.cast.strangers[0]!.busy, 30)).toBe(true);
     // What they put back is not poised any more, and there is one line fewer.
     play(today, null, "idle:0.5");
-    expect(sim.guides.filter((guide) => guide.lit).length).toBeLessThan(5);
-    expect(which).toMatch(/books|lamp|vase|ball|table/);
+    expect(sim.guides.filter((guide) => guide.lit).length).toBeLessThan(lit);
+    expect(which).toMatch(/books|lamp|vase|yarn|table/);
   }, 60000);
 
   it("wakes the person with a crash, and they put back more than one thing", async () => {
@@ -186,11 +195,44 @@ describe("the finale", () => {
     expect(vacuum.position.clone().sub(before).normalize().dot(going)).toBeLessThan(0);
   }, 30000);
 
-  it("does not go off with nothing ready", async () => {
+  it("does not go off, and the mug does not go over, until a way is joined", async () => {
     const today = await evening();
-    play(today, AT_MUG, "idle:0.5,swipe:0.5,idle:3");
-    expect(today.beats).not.toContain("chain:start");
+    const { sim, beats } = today;
+    // Everything but the last thing on each way.
+    toEdge(today, nearestHome(today, "book", -2.3, -3.42), 0, 1);
+    toEdge(today, sim.props.byTag("sideLamp")[0]!, 1, 0);
+    toEdge(today, sim.props.byTag("tableVase")[0]!, 1, 0);
+    toEdge(today, sim.props.byTag("bookcaseVase")[0]!, 0, 1);
+    toEdge(today, sim.props.byTag("deskLamp")[0]!, 1, 0);
+    play(today, null, "idle:1");
+    expect(beats.filter((beat) => beat.startsWith("way:joined"))).toEqual([]);
+    const mug = sim.props.byTag("coffeeMug")[0]!;
+    play(today, AT_MUG, "idle:0.5,swipe:0.5,idle:0.5,swipe:0.5,idle:2");
+    expect(beats).not.toContain("chain:start");
+    expect(mug.broken).toBe(false);
+    expect(mug.position.y).toBeGreaterThan(0.4);
   }, 30000);
+
+  it("goes all the way through the study, on its own", async () => {
+    const today = await evening("nothing");
+    const { sim, beats } = today;
+    toEdge(today, sim.props.byTag("deskLamp")[0]!, 1, 0);
+    toEdge(today, sim.props.byTag("deskMug")[0]!, 0, -1);
+    play(today, null, "idle:1");
+    expect(beats).toContain("way:joined:study");
+    play(today, AT_MUG, "idle:0.5,swipe:0.5,idle:0.5");
+    expect(beats).toContain("chain:start");
+    expect(wait(today, () => beats.some((beat) => beat.startsWith("chain:done:")), 60)).toBe(true);
+    const order = beats.filter((beat) => /^(chain:link|chain:skip|way:short):/.test(beat));
+    expect(order).toEqual([
+      "way:short:shelves", "chain:skip:books", "chain:skip:lamp", "chain:skip:table", "chain:skip:fruit",
+      "way:short:ball", "chain:skip:vase", "chain:skip:yarn",
+      "chain:link:deskLamp", "chain:link:desk", "chain:link:food", "chain:link:blanket",
+    ]);
+    // The mug, the two on the desk, the food and the blanket.
+    expect(beats).toContain("chain:done:5");
+    expect(sim.bowlFull).toBe(true);
+  }, 90000);
 
   it("goes off with one swat, skips what is not ready, and ends with food in the bowl and the blanket in the sun", async () => {
     const today = await evening("ribbon");
@@ -207,9 +249,11 @@ describe("the finale", () => {
     expect(sim.watching).not.toBeNull();
     expect(wait(today, () => beats.some((beat) => beat.startsWith("chain:done:")), 60)).toBe(true);
 
-    const order = beats.filter((beat) => beat.startsWith("chain:link:") || beat.startsWith("chain:skip:")).map((beat) => beat.split(":").slice(1).join(":"));
-    expect(order.slice(0, 4)).toEqual(["link:books", "link:lamp", "link:vase", "link:ball"]);
-    expect(order).toEqual(expect.arrayContaining(["skip:fruit", "skip:desk", "link:keepsake", "link:food", "link:blanket"]));
+    const order = beats.filter((beat) => /^(chain:link|chain:skip|way:short):/.test(beat)).map((beat) => beat.split(":").slice(1).join(":"));
+    // Along the shelves as far as it goes, down the tree all the way, and the study never started.
+    expect(order.slice(0, 5)).toEqual(["link:books", "link:lamp", "link:table", "short:shelves", "skip:fruit"]);
+    expect(order.slice(5, 7)).toEqual(["link:vase", "link:yarn"]);
+    expect(order).toEqual(expect.arrayContaining(["short:study", "skip:deskLamp", "skip:desk", "link:keepsake", "link:food", "link:blanket"]));
     expect(beats.some((beat) => beat.startsWith("ball:gathered:"))).toBe(true);
     expect(sim.bowlFull).toBe(true);
     expect(sim.watching).toBeNull();

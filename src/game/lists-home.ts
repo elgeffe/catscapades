@@ -1,12 +1,17 @@
 import * as THREE from "three";
 import type { Simulation } from "./simulation";
+import { WAYS, type WayId } from "./scenes/home";
 import type { ListSpec } from "./tasks";
 
 /**
  * The list of the finale. The line at the top cannot be ticked until the
  * very end, and the cat writes the rest of the page itself, as the plan:
- * one line for each thing it gets ready. The last line, hidden until the
- * chain has gone, is the same as the first page's last line.
+ * one line for each way from the mug to the food, with a step under it for
+ * each thing on that way to get ready. Any one way will do; the more of
+ * them, the longer the chain. A step stays ticked once done, even if the
+ * person puts the thing back: the dotted lines say what is ready now. The
+ * last line, hidden until the chain has gone, is the same as the first
+ * page's last line.
  *
  * Nothing here makes anything happen. The scene (`scenes/home.ts`) does,
  * and tells.
@@ -21,13 +26,32 @@ export const home: ListSpec = {
   spare: -1,
   tasks: [
     { id: "everything", text: "Everything" },
-    { id: "books", text: "Push the book on the window seat to the edge" },
-    { id: "lamp", text: "Push the lamp to the edge of its table" },
-    { id: "vase", text: "Push the vase to the edge of the bookcase" },
-    { id: "ball", text: "Put the yarn at the top of the cat tree" },
-    { id: "table", text: "Push the vase on the table to the edge" },
-    { id: "fruit", text: "Push the fruit bowl to the edge of the counter" },
-    { id: "desk", text: "Push the mug on the desk to the edge" },
+    {
+      id: "shelves",
+      text: "A way to the food along the shelves",
+      steps: [
+        { id: "books", text: "The book on the window seat, at the edge" },
+        { id: "lamp", text: "The lamp, at the edge of its table" },
+        { id: "table", text: "The vase on the table, at the edge" },
+        { id: "fruit", text: "The fruit bowl, at the edge of the counter" },
+      ],
+    },
+    {
+      id: "ball",
+      text: "A way to the food down the cat tree",
+      steps: [
+        { id: "vase", text: "The vase on the bookcase, at the edge" },
+        { id: "yarn", text: "The yarn, at the top of the cat tree" },
+      ],
+    },
+    {
+      id: "study",
+      text: "A way to the food through the study",
+      steps: [
+        { id: "deskLamp", text: "The desk lamp, at the edge" },
+        { id: "desk", text: "The mug on the desk, at the edge" },
+      ],
+    },
     { id: "keepsake", text: "Put what you brought home in your bed" },
     { id: "nap", text: "Have a nap in the sun" },
   ],
@@ -42,6 +66,8 @@ export const home: ListSpec = {
     let napping = 0;
     // Nothing came down the mountain: then nothing goes in the bed, and that is done already.
     const nothing = (simulation.record.choices.keepsake ?? "nothing") === "nothing";
+    // The steps of each way are the plan, written out from the start.
+    for (const way of Object.keys(WAYS) as WayId[]) ticker.near(way);
     if (nothing) {
       ticker.rewrite("keepsake", "nothing", "Bring nothing home, and mean it");
       ticker.advance("keepsake");
@@ -49,7 +75,11 @@ export const home: ListSpec = {
     simulation.listen({
       story: (beat) => {
         const [what, how, which] = beat.split(":");
-        if (what === "poised" && how) ticker.advance(how as "books");
+        if (what === "poised" && how === "keepsake") ticker.advance("keepsake");
+        else if (what === "poised" && how) {
+          const way = (Object.keys(WAYS) as WayId[]).find((id) => (WAYS[id] as readonly string[]).includes(how));
+          if (way) ticker.step(way, how);
+        }
         else if (what === "chain" && how === "done") {
           const links = Number(which);
           ticker.rewrite("everything", "done", `Everything: ${links} things, one after another`);

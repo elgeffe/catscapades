@@ -34,7 +34,7 @@ export type TaskId =
   // The high country.
   | "trees" | "drink" | "snow" | "far" | "found"
   // The finale.
-  | "everything" | "books" | "lamp" | "table" | "fruit" | "desk" | "keepsake";
+  | "everything" | "study" | "keepsake";
 
 /** A button to tell somebody about, for a task that is there to teach it. */
 export type HintAction = "move" | "look" | "run" | "jump" | "swipe" | "grab" | "meow" | "sit" | "scratch";

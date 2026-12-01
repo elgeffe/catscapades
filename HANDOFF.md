@@ -19,11 +19,13 @@ finale, "Everything", is built, in the house alone** (`?level=home`, with
 - `src/world/home.ts` is the house of chapter 1 (`buildLevel`) with the
   vacuum (a `Mover` with no colliders), the cat food, the blanket and the
   four keepsakes added; the scene puts away the three that did not come.
-- `src/game/scenes/home.ts` is all of it: the links and whether each is
+- `src/game/scenes/home.ts` is all of it: the three ways to the food
+  (`WAYS`, which the list reads too), the links and whether each is
   poised, the teetering (a thing that slides up to an edge stops there,
   and the paw comes off it: `CatController.letGo`), the person and their
   thirst, the vacuum, the chain and the ending. It tells everything as
-  beats (`poised:<id>`, `chain:link:<id>`, `chain:skip:<id>`,
+  beats (`poised:<id>`, `way:joined:<way>`, `way:short:<way>`,
+  `chain:link:<id>`, `chain:skip:<id>`,
   `ball:gathered:<kind>`, `chain:done:<count>`), and `lists-home.ts` only
   listens.
 - `Simulation.watching` is a point the camera follows instead of the cat
