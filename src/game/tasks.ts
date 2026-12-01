@@ -32,7 +32,9 @@ export type TaskId =
   // The campsite.
   | "breakfast" | "tent" | "lose" | "takeBack" | "dry" | "river" | "upward"
   // The high country.
-  | "trees" | "drink" | "snow" | "far" | "found";
+  | "trees" | "drink" | "snow" | "far" | "found"
+  // The finale.
+  | "everything" | "books" | "lamp" | "table" | "fruit" | "desk" | "keepsake";
 
 /** A button to tell somebody about, for a task that is there to teach it. */
 export type HintAction = "move" | "look" | "run" | "jump" | "swipe" | "grab" | "meow" | "sit" | "scratch";
@@ -113,6 +115,8 @@ export interface Ticker {
   rewrite(id: TaskId, way: string, text: string): void;
   /** Something for the back of the page, in other words than the usual if `text` is given. */
   find(id: string, text?: string): void;
+  /** Puts a line that was not on the list yet on it, whatever the rest of the list says. */
+  show(id: TaskId): void;
   /**
    * For a watcher with something of its own to remember across a
    * checkpoint: a choice made, a count kept, what is on the back of the
@@ -191,6 +195,10 @@ export class Tasks {
       stepped: (id, step) => this.get(id).steps.some((part) => part.id === step && part.done),
       rewrite: (id, way, text) => this.rewrite(id, way, text),
       find: (id, text) => this.find(id, text),
+      show: (id) => {
+        const task = this.get(id);
+        if (task.hidden && !task.done) this.reveal(task);
+      },
       keep: (save, load) => void this.keepers.push({ save, load }),
     });
     // What the list itself has to remember that a tick does not say: which steps are done, which way a line went, and the back of the page.
