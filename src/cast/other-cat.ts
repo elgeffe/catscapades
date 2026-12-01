@@ -283,7 +283,8 @@ export class OtherCat {
           break;
         }
         if (this.at(to)) this.routeAt += 1;
-        else if (apart > FOLLOWED && this.routeAt > 0) controller.face = toPlayer;
+        // It waits for a cat that has fallen behind, and not for one that has gone on ahead.
+        else if (apart > FOLLOWED && this.routeAt > 0 && Math.hypot(to.x - player.chest.x, to.z - player.chest.z) > Math.hypot(to.x - here.x, to.z - here.z)) controller.face = toPlayer;
         else this.goTo(to, 0.5);
         break;
       }
