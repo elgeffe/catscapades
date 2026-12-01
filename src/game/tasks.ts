@@ -26,7 +26,13 @@ export type TaskId =
   // The rooftops.
   | "cross" | "line" | "loft" | "dinner" | "tom" | "sun" | "high" | "hills"
   // The night shift.
-  | "dinners" | "tram" | "beam" | "warden" | "poster" | "box";
+  | "dinners" | "tram" | "beam" | "warden" | "poster" | "box"
+  // The pound.
+  | "unpen" | "letOut" | "lure" | "office" | "card" | "release" | "leave"
+  // The campsite.
+  | "breakfast" | "tent" | "lose" | "takeBack" | "dry" | "river" | "upward"
+  // The high country.
+  | "trees" | "drink" | "snow" | "far" | "found";
 
 /** A button to tell somebody about, for a task that is there to teach it. */
 export type HintAction = "move" | "look" | "run" | "jump" | "swipe" | "grab" | "meow" | "sit" | "scratch";

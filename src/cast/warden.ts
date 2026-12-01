@@ -24,11 +24,13 @@ export interface WardenSpec {
   readonly spread: number;
   /** How far up off the ground they are standing on a cat stops being something the beam finds. */
   readonly ledge: number;
+  /** How far up off their own feet the net reaches for a cat: a table, but not a shelf. */
+  readonly netReach: number;
 }
 
 export type WardenState = "beat" | "look" | "chase";
 
-const DEFAULTS: WardenSpec = { reach: 7.5, spread: 0.42, ledge: 1.25 };
+const DEFAULTS: WardenSpec = { reach: 7.5, spread: 0.42, ledge: 1.25, netReach: 0.55 };
 /** How long a look at somewhere lasts once they have got there, seconds, and how long they keep after a cat they can no longer see. */
 const LOOK = 3.2;
 const LOSE = 3.5;
@@ -59,6 +61,8 @@ export class Warden {
   private sweep = 0;
   private replan = 0;
   private dazzled = 0;
+  /** Seconds for which they are having nothing more to do with any of it: shut in the van, say, with the radio up. */
+  private off = 0;
 
   constructor(private readonly world: CastWorld, readonly stranger: Stranger, private readonly paths: Paths, spec: Partial<WardenSpec> = {}) {
     this.spec = { ...DEFAULTS, ...spec };
@@ -90,7 +94,7 @@ export class Warden {
 
   /** Something made a noise. Loud enough, and near enough, and they go and look. */
   hear(where: THREE.Vector3, loudness: number): void {
-    if (this.state !== "beat" || loudness < 0.4) return;
+    if (this.state !== "beat" || loudness < 0.4 || this.off > 0) return;
     // A crash carries the length of a street. Something only just loud enough does not.
     if (where.distanceTo(this.stranger.position) > 8 + loudness * 24) return;
     this.investigate(where, "What was that?");
@@ -118,6 +122,13 @@ export class Warden {
       : body.yaw + Math.sin(this.sweep * 0.9) * 0.3;
     this.beamYaw += angleDelta(this.beamYaw, wantYaw) * (1 - Math.exp(-6 * dt));
 
+    if (this.off > 0) {
+      this.off -= dt;
+      this.seeing = false;
+      this.suspicion = 0;
+      if (this.off <= 0) this.stranger.release();
+      return;
+    }
     this.dazzled = Math.max(0, this.dazzled - dt);
     this.seeing = this.dazzled <= 0 && this.lit(cat.centre);
     const near = Math.hypot(cat.centre.x - body.position.x, cat.centre.z - body.position.z);
@@ -155,7 +166,7 @@ export class Warden {
           this.replan = 0.5;
           stranger.walkTo(this.paths.route(body.position, this.seenAt), null, HURRY);
         }
-        if (near < NET && cat.ground - body.position.y < 0.55 && !cat.airborne) {
+        if (near < NET && cat.ground - body.position.y < this.spec.netReach && !cat.airborne) {
           if (this.hasNet) {
             world.tell("warden:netted", cat.centre);
             this.lose(null);
@@ -174,6 +185,22 @@ export class Warden {
   callOff(line: string | null, dazzled = 0): void {
     this.dazzled = dazzled;
     if (this.state !== "beat") this.lose(line);
+  }
+
+  /** Sends them off to `where` and out of it all for `seconds`: they see nothing and hear nothing until it is over, and then go back to their beat. */
+  standDown(where: readonly THREE.Vector3[], seconds: number, line: string | null): void {
+    if (line) this.stranger.say(line, "alarmed");
+    this.state = "beat";
+    this.suspicion = 0;
+    this.seeing = false;
+    this.off = seconds;
+    this.stranger.walkTo(where, null, HURRY);
+    this.world.tell("warden:off", this.stranger.position);
+  }
+
+  /** True while they are having nothing to do with any of it. */
+  get away(): boolean {
+    return this.off > 0;
   }
 
   private walking(): boolean {

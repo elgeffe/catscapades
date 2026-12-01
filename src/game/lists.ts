@@ -4,6 +4,7 @@ import type { LevelId } from "../world/levels";
 import type { Prop } from "../world/props";
 import type { Simulation } from "./simulation";
 import { market, night, rooftops } from "./lists-city";
+import { pound } from "./lists-wild";
 import type { ListSpec } from "./tasks";
 
 /**
@@ -424,4 +425,4 @@ const street: ListSpec = {
   },
 };
 
-export const LISTS: Readonly<Record<LevelId, ListSpec>> = { tutorial, flat, garden, street, market, rooftops, night };
+export const LISTS: Readonly<Record<LevelId, ListSpec>> = { tutorial, flat, garden, street, market, rooftops, night, pound };

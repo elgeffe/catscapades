@@ -997,6 +997,108 @@ export const PROPS = {
       return group(hoop, bag, grip);
     },
   },
+  latch: {
+    // The bolt of a pen door, dropped into a hole in the floor. Heavy for its size and stiff in its slot: a blow only rattles
+    // it, and it is lifted out by a paw laid against it and pushed, patiently. (The scene says when it has come out.)
+    shapes: [cube(0.05, 0.05, 0.14)],
+    mass: 1.1,
+    friction: 1.1,
+    linearDamping: 3,
+    angularDamping: 8,
+    loudness: 0.5,
+    sound: "metal",
+    radius: 0.07,
+    tint: 0x9aa0a6,
+    build(tint) {
+      const bolt = mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.14, 10), material("metal", tint));
+      bolt.rotation.x = Math.PI / 2;
+      const knob = mesh(new THREE.SphereGeometry(0.022, 10, 8), material("plastic", 0xd9453a), 0, 0.012, -0.05);
+      return group(bolt, knob);
+    },
+  },
+  pineCone: {
+    shapes: [cube(0.05, 0.05, 0.08)],
+    mass: 0.04,
+    friction: 0.9,
+    loudness: 0.08,
+    sound: "wood",
+    radius: 0.05,
+    tint: 0x8a5a3c,
+    carry: [0, 0, 0],
+    ccd: true,
+    build(tint) {
+      const parts: THREE.Object3D[] = [];
+      for (let ring = 0; ring < 5; ring += 1) {
+        const scale = Math.sin(((ring + 0.5) / 5) * Math.PI);
+        const scale2 = mesh(new THREE.ConeGeometry(0.026 * scale + 0.006, 0.02, 7), material("matte", ring % 2 ? tint : 0x6b4430), 0, 0, -0.035 + ring * 0.017);
+        scale2.rotation.x = -Math.PI / 2;
+        parts.push(scale2);
+      }
+      return group(...parts);
+    },
+  },
+  feather: {
+    // One the big bird dropped. It is as long as the cat's head is wide, twice over.
+    shapes: [cube(0.04, 0.012, 0.2)],
+    mass: 0.01,
+    friction: 0.9,
+    loudness: 0.02,
+    sound: "soft",
+    radius: 0.1,
+    tint: 0x4a3a2c,
+    carry: [0, 0, -0.06],
+    ccd: true,
+    build(tint) {
+      const vane = mesh(new THREE.SphereGeometry(1, 10, 6), material("matte", tint));
+      vane.scale.set(0.02, 0.003, 0.09);
+      const tip = mesh(new THREE.SphereGeometry(1, 8, 6), material("matte", 0xe9e2d2), 0, 0.001, 0.07);
+      tip.scale.set(0.014, 0.003, 0.025);
+      const quill = mesh(new THREE.CylinderGeometry(0.002, 0.002, 0.2, 4), material("matte", 0xe9e2d2));
+      quill.rotation.x = Math.PI / 2;
+      return group(vane, tip, quill);
+    },
+  },
+  glove: {
+    shapes: [cube(0.09, 0.025, 0.16)],
+    mass: 0.05,
+    friction: 0.9,
+    loudness: 0.03,
+    sound: "soft",
+    radius: 0.09,
+    tint: 0xc9453a,
+    carry: [0, 0, -0.05],
+    ccd: true,
+    build(tint) {
+      const palm = mesh(box(0.08, 0.02, 0.09, 0.008), material("fabric", tint), 0, 0, -0.02);
+      const parts: THREE.Object3D[] = [palm];
+      for (let finger = 0; finger < 4; finger += 1) parts.push(mesh(box(0.016, 0.018, 0.06, 0.006), material("fabric", tint), -0.027 + finger * 0.018, 0, 0.05));
+      const thumb = mesh(box(0.016, 0.018, 0.05, 0.006), material("fabric", tint), 0.05, 0, -0.01);
+      thumb.rotation.y = -0.6;
+      parts.push(thumb, mesh(box(0.084, 0.022, 0.03, 0.006), material("fabric", 0x2c2d31), 0, 0, -0.07));
+      return group(...parts);
+    },
+  },
+  ribbon: {
+    // The red ribbon off a trail marker.
+    shapes: [cube(0.04, 0.008, 0.18)],
+    mass: 0.01,
+    friction: 0.9,
+    loudness: 0.01,
+    sound: "soft",
+    radius: 0.09,
+    tint: 0xd9312a,
+    carry: [0, 0, 0],
+    ccd: true,
+    build(tint) {
+      const parts: THREE.Object3D[] = [];
+      for (let piece = 0; piece < 6; piece += 1) {
+        const strip = mesh(box(0.035, 0.003, 0.032), material("fabric", tint), Math.sin(piece * 1.3) * 0.008, 0, -0.08 + piece * 0.031);
+        strip.rotation.y = Math.sin(piece * 1.7) * 0.25;
+        parts.push(strip);
+      }
+      return group(...parts);
+    },
+  },
 } satisfies Record<string, PropSpec>;
 
 export type PropKind = keyof typeof PROPS;

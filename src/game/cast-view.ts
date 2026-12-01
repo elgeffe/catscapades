@@ -5,6 +5,7 @@ import type { BirdLike } from "../cast/flock";
 import type { Warden } from "../cast/warden";
 import { damp } from "../core/math";
 import { BirdView, GULL, PIGEON } from "./bird-view";
+import { CritterViews } from "./critter-view";
 
 /**
  * Everybody else as they are seen. The strangers and the other cats bring
@@ -101,6 +102,7 @@ export class CastView {
   private readonly dogs: DogView[] = [];
   private shown = 0;
   private readonly torches: { warden: Warden; light: THREE.SpotLight }[] = [];
+  private readonly critters: CritterViews;
 
   constructor(cast: Cast) {
     for (const stranger of cast.strangers) if (stranger.model) this.group.add(stranger.model.group);
@@ -120,6 +122,8 @@ export class CastView {
       this.torches.push({ warden, light });
       this.group.add(light, light.target);
     }
+    this.critters = new CritterViews(cast.critters, cast.raptors);
+    this.group.add(this.critters.group);
   }
 
   private addBird(bird: BirdLike, view: BirdView): void {
@@ -132,6 +136,7 @@ export class CastView {
     this.shown = damp(this.shown, 1, 8, dt);
     for (const { bird, view } of this.birds) view.update(bird, this.shown < 0.5 ? 1 : dt);
     for (const dog of this.dogs) dog.update(dt);
+    this.critters.update(dt);
     for (const { warden, light } of this.torches) {
       light.visible = warden.hasTorch;
       warden.beamFrom(light.position);

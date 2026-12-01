@@ -167,7 +167,7 @@ export class Game {
     graphics.setSun(simulation.level.sun, simulation.level.bounds, simulation.level.openAir);
     if (simulation.level.dawn) graphics.setDawn();
     if (simulation.level.night) graphics.setNight();
-    graphics.addLamps(simulation.level.lamps);
+    graphics.addLamps(simulation.level.lamps.filter((lamp) => !lamp.tag || !simulation.unlit.has(lamp.tag)));
 
     // Fur, eyes and whiskers take no part in ambient occlusion; the cat does, as one solid shape the size
     // of its coat. (The size of its skin will not do: the floor round the skin is in the cat's shade, and
