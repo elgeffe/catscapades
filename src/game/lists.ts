@@ -3,7 +3,7 @@ import { inZone, type Zone } from "../world/level";
 import type { LevelId } from "../world/levels";
 import type { Prop } from "../world/props";
 import type { Simulation } from "./simulation";
-import { market } from "./lists-city";
+import { market, rooftops } from "./lists-city";
 import type { ListSpec } from "./tasks";
 
 /**
@@ -360,4 +360,4 @@ const street: ListSpec = {
   },
 };
 
-export const LISTS: Readonly<Record<LevelId, ListSpec>> = { tutorial, flat, garden, street, market };
+export const LISTS: Readonly<Record<LevelId, ListSpec>> = { tutorial, flat, garden, street, market, rooftops };

@@ -49,6 +49,8 @@ export interface OtherCatSpec {
   readonly pause?: number;
   /** Where it takes itself off to when it has been faced down. */
   readonly retreat?: THREE.Vector3;
+  /** How things already stand between it and the player's cat, when a place is being carried on with and not begun. */
+  readonly settled?: "faced" | "friends";
 }
 
 type State = "home" | "beat" | "meet" | "standoff" | "retreat" | "sulk" | "chase" | "lead" | "friend";
@@ -113,6 +115,14 @@ export class OtherCat {
     this.controller.autoRest = false;
     this.awake = !spec.asleep;
     this.state = spec.beat && this.awake ? "beat" : "home";
+    if (spec.settled) {
+      // Nothing is said about it: it was said the first time.
+      this.outcome = spec.settled;
+      this.softened = spec.settled === "friends";
+      this.awake = true;
+      this.state = spec.settled === "friends" ? "friend" : "retreat";
+      if (spec.settled === "faced" && spec.retreat) this.cat.place(spec.retreat, spec.home.yaw);
+    }
   }
 
   get position(): THREE.Vector3 {
@@ -128,6 +138,13 @@ export class OtherCat {
   soften(): void {
     this.softened = true;
     if (this.state === "standoff" || this.state === "meet" || this.state === "chase") this.settle("friends");
+  }
+
+  /** Makes a friend of it there and then, whatever it was doing: it has been brought something. */
+  befriend(): void {
+    this.softened = true;
+    this.awake = true;
+    if (this.outcome !== "friends") this.settle("friends");
   }
 
   /**

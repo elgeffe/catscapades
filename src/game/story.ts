@@ -98,14 +98,31 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
     ],
     start: "Get out of the van",
     outro: {
-      title: "To be continued",
+      title: "Up",
       text: [
         "From the top of the fire escape there are roofs, and more roofs, and chimneys, all the way to a line of hills that you have seen before, very small, from the bedroom window.",
         "That way, then. Over the top of everything.",
-        "The rooftops are not built yet.",
       ],
     },
     loading: ["Putting up the stalls", "Counting the oranges", "Annoying the pigeons"],
+  },
+  rooftops: {
+    chapter: "Chapter 2 · The big city",
+    title: "The rooftops",
+    intro: [
+      "It is the afternoon, and the city is underneath you, where it belongs. Up here there are chimney pots, somebody's washing, a man who cannot play the trumpet, and a great deal of nothing between one roof and the next.",
+      "There is also a smell of another cat, a large one, on everything. Home is not in sight. The hills are. Start with the nearest roof.",
+    ],
+    start: "Look over the edge",
+    outro: {
+      title: "To be continued",
+      text: [
+        "From the end of the plank there is nothing higher, and nothing between you and the hills but an evening's worth of city. Nothing about the hills is home. You have simply decided.",
+        "It is getting dark, and you have not eaten since the sandwich, or since not having the sandwich.",
+        "The night shift is not built yet.",
+      ],
+    },
+    loading: ["Hanging out the washing", "Warming the roof", "Waking the tom"],
   },
 };
 

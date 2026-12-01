@@ -12,7 +12,8 @@ the plan those are written from.
 | | The garden | Built |
 | | The street | Built |
 | Chapter 2: The big city | The market | Built |
-| | The rooftops, The night shift | Outline only |
+| | The rooftops | Built |
+| | The night shift | Outline only |
 | Chapter 3: The big wild | The pound, The campsite, The high country | Outline only |
 | The finale | Everything (the return home) | Outline only |
 
@@ -493,7 +494,7 @@ opposite. It is the same record the choices are kept in.
 
 ## Chapter 2: The big city
 
-*The market is built. The rooftops and the night shift are outline only.*
+*The market and the rooftops are built. The night shift is outline only.*
 
 The cat wakes up a long way from the cushion. It is not frightened, because
 it is a cat, but the list has changed without being asked: the first line of
@@ -619,6 +620,20 @@ are hills.
 - **The way out:** from the highest place, the hidden last line: **Go
   towards the hills.** Nothing about the hills is home. The cat has simply
   decided.
+
+**What of this is built** (`src/world/rooftops.ts`,
+`src/game/scenes/rooftops.ts`, the `rooftops` list in
+`src/game/lists-city.ts`): four roofs, all at one height; the leap over the
+street; the pegs, the duvet and the line; the loft, whose hatch comes untied
+when the line has been crossed; dinner through the skylight in three steps;
+the tom, who is proud, patrols his roof, can be stared down or brought the
+sandwich, and is remembered either way; his place in the sun; the water
+tank, and the hoarding towards the hills. Five finds: the trumpet, the
+sunbather's towel, the aerial, the chimney and the loft's roof. **Left out
+for now:** the grey cat and her kittens, the crows, the weathervane, the
+easel, and the cat coming away from the chimney a different colour. The
+duvet lands on a balcony and not on anybody. A cat cannot fall off a roof:
+it will not walk off an edge, and it only jumps at what it can reach.
 
 ### 3. The night shift
 
@@ -1003,9 +1018,9 @@ In rough order of how much each one unlocks. **The first five are built**, in
 a warden), `src/game/tasks.ts` (steps, lines that are rewritten, finds for
 the back of the page), `src/game/record.ts` (what was chosen and who was
 met, kept in the basket) and `src/game/scenes/` (what happens between the
-cast and the cat in one place). The market uses all of them but the warden
-and the two harder tempers of cat, which are tested on their own and wait
-for the rooftops and the night shift.
+cast and the cat in one place). The market and the rooftops use all of them but the warden and the cat that
+cannot be faced down, which are tested on their own and wait for the night
+shift and chapter 3.
 
 1. **More than one kind of person.** Everything the person does now assumes
    one household. Strangers need a lighter version: a beat to walk, a thing

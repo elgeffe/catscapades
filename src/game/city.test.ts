@@ -315,3 +315,181 @@ describe("the market", () => {
     expect(tasks.get("up").hidden).toBe(true);
   }, 60000);
 });
+
+/** The heading from the cat to a point, in the degrees `play` takes. */
+function towards(sim: Simulation, point: THREE.Vector3): number {
+  const centre = sim.cat.centre(new THREE.Vector3());
+  return Math.atan2(point.x - centre.x, point.z - centre.z) / DEGREES;
+}
+
+/** Turns the cat where it stands to look at something. */
+function turnTo(today: Day, point: THREE.Vector3): void {
+  const centre = today.sim.cat.centre(new THREE.Vector3());
+  play(today, [centre.x, today.sim.player.ground, centre.z, towards(today.sim, point)], "idle:0.2");
+}
+
+/** Over the street and over the line, as far as the third roof. */
+function overTheLine(today: Day): void {
+  const { sim, beats } = today;
+  play(today, null, "idle:0.5,e:2.5,e+run:1.0,idle:0.2,e+jump:0.7,idle:1.5");
+  expect(beats).not.toContain("line:clear");
+  for (const peg of sim.props.byTag("peg")) play(today, [peg.position.x - 0.36, 0, 0, 90], "idle:0.3,swipe:0.5,swipe:0.5,idle:0.8");
+  play(today, [0.6, 0, 0, 90], "idle:0.3,e+slow:9,idle:0.5");
+}
+
+describe("the rooftops", () => {
+  it("have two people, some pigeons and a tom on them", async () => {
+    const { sim, tasks } = await day("rooftops");
+    expect(sim.cast.strangers.map((stranger) => stranger.id)).toEqual(["trumpeter", "sunbather"]);
+    expect(sim.cast.cats.map((cat) => cat.id)).toEqual(["tom"]);
+    expect(tasks.tally).toEqual({ done: 0, total: 7 });
+    expect(tasks.get("hills").hidden).toBe(true);
+    expect(tasks.found).toEqual({ found: 0, total: 5 });
+  });
+
+  it("can be got across by a cat that stares the tom down", async () => {
+    const today = await day("rooftops");
+    const { sim, tasks, ticked, beats } = today;
+    let finished = false;
+    tasks.onFinished = () => (finished = true);
+    const tom = sim.cast.cats[0]!;
+    const spots = sim.level.spots!;
+
+    // The street first: a run at it, and a long jump.
+    play(today, null, "idle:0.5,e:2.5,e+run:1.0,idle:0.2,e+jump:0.7,idle:1.5");
+    expect(ticked).toEqual(["cross"]);
+
+    // The line cannot be walked with a duvet on it.
+    const line = tasks.get("line");
+    play(today, [0.6, 0, 0, 90], "idle:0.3,e+slow:5,idle:0.3");
+    expect(sim.cat.centre(new THREE.Vector3()).x).toBeLessThan(2.4);
+    expect(line.near).toBe(true);
+    expect(line.steps.map((step) => step.done)).toEqual([false, false]);
+    // The pegs come off, and it goes.
+    for (const peg of sim.props.byTag("peg")) play(today, [peg.position.x - 0.36, 0, 0, 90], "idle:0.3,swipe:0.5,swipe:0.5,idle:0.8");
+    expect(beats).toContain("line:clear");
+    expect(line.steps.map((step) => step.done)).toEqual([true, false]);
+    expect(sim.level.movers!.duvet!.present).toBe(false);
+    // The hatch of the loft is still tied.
+    expect(sim.level.movers!.hatch!.present).toBe(true);
+    play(today, [0.6, 0, 0, 90], "idle:0.3,e+slow:9,idle:0.5");
+    expect(ticked).toEqual(["cross", "line"]);
+    expect(sim.level.movers!.hatch!.present).toBe(false);
+    expect(tasks.get("loft").steps.map((step) => step.done)).toEqual([true, false]);
+
+    // In at the pigeons' front door.
+    const loft = spots.loftFront!;
+    play(today, [loft.x, 0, loft.z, 90], "idle:0.3,e+slow:3,idle:0.3");
+    expect(ticked).toContain("loft");
+
+    // Dinner: seen, then heard, then patient.
+    const dinner = tasks.get("dinner");
+    const glass = spots.skylight!;
+    play(today, [glass.x, glass.y + 0.02, glass.z, 0], "fwd+slow:0.1,idle:0.3,sit:1.8");
+    expect(dinner.steps.map((step) => step.done)).toEqual([true, false, false]);
+    play(today, null, "meow:1.2");
+    expect(dinner.steps.map((step) => step.done)).toEqual([true, true, false]);
+    // Nobody can open a skylight with a cat sat on it.
+    play(today, null, "idle:6");
+    expect(dinner.done).toBe(false);
+    play(today, null, "n:1.1,idle:5.5");
+    expect(beats).toContain("dinner:invited");
+    expect(ticked).toContain("dinner");
+
+    // His place in the sun cannot be had while he still wants it.
+    const sun = spots.sun!;
+    play(today, [7.1, 0, 5.2, 0], "idle:0.5");
+    expect(wait(today, () => tom.standing, 30)).toBe(true);
+    // Nose to nose, and bigger than him for as long as it takes.
+    turnTo(today, tom.position);
+    play(today, null, "puff:9,idle:0.5");
+    expect(beats).toContain("standoff:faced:tom");
+    expect(beats).toContain("tom:beaten");
+    expect(tasks.get("tom").text).toBe("Stared the ginger tom off his own roof");
+    expect(sim.record.choices.tom).toBe("beaten");
+    expect(ticked).toContain("tom");
+    play(today, [sun.x, 0, sun.z, 180], "fwd+slow:0.1,idle:0.3,sit:1.2,sit:5.5");
+    expect(ticked).toContain("sun");
+
+    // Six done: there is one more thing on the list than there was.
+    expect(tasks.get("hills").hidden).toBe(false);
+    expect(finished).toBe(false);
+
+    // Up the crate, the staging and the tank.
+    play(today, [7.3, 0, 9.4, 90], "idle:0.3,e+jump:0.3,idle:1,e+jump:0.3,idle:1.2,e:0.5,e+jump:0.3,idle:1.5");
+    expect(ticked).toContain("high");
+    // And off the top of it, along the back of the hoarding, towards the hills.
+    play(today, null, "to9.9_9.75:1.5,idle:0.3,n+jump:0.5,idle:1.5");
+    play(today, null, "n:1.6,idle:0.5");
+    expect(ticked).toContain("hills");
+    expect(finished).toBe(true);
+  }, 90000);
+
+  it("go another way for a cat that brings the tom somebody's lunch", async () => {
+    const today = await day("rooftops");
+    const { sim, tasks, ticked, beats } = today;
+    const tom = sim.cast.cats[0]!;
+    const spots = sim.level.spots!;
+    overTheLine(today);
+    expect(ticked).toEqual(["cross", "line"]);
+
+    // His place in the sun, while he still thinks it is his: he comes to say so, and it is not kept.
+    const sun = spots.sun!;
+    play(today, [sun.x + 0.3, 0, sun.z + 0.3, 180], "fwd+slow:0.1,idle:0.3,sit:1.2,sit:6");
+    expect(ticked).not.toContain("sun");
+    expect(beats).toContain("standoff:begin:tom");
+    // Blinking at him is cheek.
+    turnTo(today, tom.position);
+    play(today, null, "sit:1,blink:3");
+    expect(tom.warmth).toBe(0);
+    // Away, then, and back with the sandwich off the table in the garden.
+    const lunch = sim.props.byTag("lunch")[0]!;
+    play(today, [7, 0, 1, 90], "idle:5");
+    // (He saw it off, and it took a moment to get its nerve back.)
+    expect(beats).toContain("standoff:fled:tom");
+    play(today, [lunch.position.x - 0.42, lunch.position.y - 0.03, lunch.position.z, 90], "fwd+slow:0.1,idle:0.3,grab:0.8");
+    expect(sim.carried).toBe(lunch);
+    play(today, null, "n+jump:0.5,idle:1.2,to7.1_3.2:3,to7.1_5.6:3,idle:0.5");
+    expect(sim.carried).toBe(lunch);
+    wait(today, () => tom.standing || Math.hypot(tom.position.x - sim.player.centre.x, tom.position.z - sim.player.centre.z) < 2.2, 30);
+    // Put down in front of him.
+    play(today, null, "grab:0.6,idle:1");
+    expect(beats).toContain("tom:fed");
+    expect(beats).not.toContain("tom:beaten");
+    expect(tom.outcome).toBe("friends");
+    expect(tasks.get("tom").text).toBe("Paid the ginger tom in sandwich");
+    expect(sim.record.choices.tom).toBe("fed");
+    expect(sim.record.friends).toContain("tom");
+    // And now there is room in the sun for two.
+    play(today, [sun.x, 0, sun.z, 180], "fwd+slow:0.1,idle:0.3,sit:1.2,sit:5.5");
+    expect(ticked).toContain("sun");
+  }, 90000);
+
+  it("have things on them that are on no list", async () => {
+    const today = await day("rooftops");
+    const { sim, tasks, found, beats } = today;
+    const spots = sim.level.spots!;
+    const trumpeter = sim.cast.stranger("trumpeter");
+    // Three wrong notes.
+    play(today, [trumpeter.position.x + 1.3, 0, trumpeter.position.z - 0.6, -60], "idle:0.3,meow:1.5,meow:1.5");
+    expect(found).toEqual([]);
+    play(today, null, "meow:1.5");
+    expect(found).toEqual(["trumpet"]);
+    // The aerial is as good as a scratching post, and somebody a floor down was watching the football.
+    play(today, [spots.aerial!.x - 0.42, 0, spots.aerial!.z, 90], "idle:0.3,scratch:1.5,idle:1.2");
+    expect(beats).toContain("aerial:leant");
+    expect(found).toEqual(["trumpet", "aerial"]);
+    // Over the street: the towel, and the chimney.
+    play(today, [spots.towel!.x, 0.03, spots.towel!.z, 180], "fwd+slow:0.1,idle:0.3,sit:1.2,sit:3.2");
+    expect(found).toEqual(["trumpet", "aerial", "towel"]);
+    const stack = sim.level.zones.stack!;
+    play(today, [(stack.min.x + stack.max.x) / 2, stack.min.y + 0.1, (stack.min.z + stack.max.z) / 2, 90], "fwd+slow:0.1,idle:1.8");
+    expect(found).toEqual(["trumpet", "aerial", "towel", "soot"]);
+    // And up on the loft, where the pigeons were going to sit.
+    const roost = sim.level.zones.loftTop!;
+    play(today, [(roost.min.x + roost.max.x) / 2, roost.min.y + 0.08, (roost.min.z + roost.max.z) / 2, 90], "fwd+slow:0.1,idle:0.3,sit:1.8");
+    expect(found).toEqual(["trumpet", "aerial", "towel", "soot", "roost"]);
+    // None of it is needed to get on.
+    expect(tasks.tally.done).toBeLessThan(2);
+  }, 60000);
+});

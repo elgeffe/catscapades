@@ -18,7 +18,7 @@ import { isLevelId, type LevelId } from "./world/levels";
  * Start-up, and the loop that runs the game.
  *
  *   index.html                     the game, wherever the player had got to
- *   index.html?level=<place>       tutorial, flat, garden, street or market, whether or not it has been reached
+ *   index.html?level=<place>       tutorial, flat, garden, street, market or rooftops, whether or not it has been reached
  *   index.html?shot=1&...          one frame, for automated screenshots:
  *     skip=<seconds>               let this much of the day go by first, cat asleep where it lay
  *     at=x,y,z,yaw°                where the cat starts
