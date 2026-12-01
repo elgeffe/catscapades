@@ -26,6 +26,16 @@ shift.** Each leaves things out, and `docs/STORY.md` says which.
   (`Graphics.placeSet`) because it takes its list of special meshes when made.
   Tried in a headless browser once (market to gym, then walked); not over many
   switches, so a slow leak would not have shown.
+- In the house, the kitchen sink is a real basin 0.2 deep (`sinkRun` in
+  `src/world/furniture.ts`: the counter is built round the hole), and the two
+  cardboard boxes are fixed open boxes (`furniture.openBox`) instead of
+  movable props, because a cat stands only on fixed ground and so could never
+  have stood in a box that moves. Both are in and out by a jump; their sides
+  are thicker to the physics than they look, so the leap planner, which looks
+  at the ground every 4 cm, cannot miss them. Tried by `src/game/house.test.ts`
+  and looked at in two still pictures. The gym's, garden's and market's
+  movable boxes are as they were. Turning round inside a box is slow (it is
+  barely a cat long), so the way out is easiest facing a side.
 - `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
   a person with a post or a round, one thing they guard and a temper;
   `other-cat.ts` is another cat and the standoff with it (puff up, or sit

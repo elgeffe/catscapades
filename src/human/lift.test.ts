@@ -20,7 +20,8 @@ const LEGS: readonly LegId[] = ["FL", "FR", "HL", "HR"];
 /** Standing on the desk beside the keyboard, looking down the length of it: side on to whoever is sat there. */
 const ON_DESK = new THREE.Vector3(4.75, 0.7425, 3.95);
 /** On the kitchen worktop, to be sat facing out into the room. */
-const ON_WORKTOP = new THREE.Vector3(-1.2, 0.9, 3.95);
+// Beside the sink, on the dry part of the worktop (the sink itself, from -1.37 to -0.83, is a basin a cat drops into).
+const ON_WORKTOP = new THREE.Vector3(-0.55, 0.9, 3.95);
 /** What a back will do, as shares of its length: see `hang.ts`. */
 const BACK = [0.72, 1.07] as const;
 
