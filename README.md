@@ -3,6 +3,12 @@
 A small game about being a cat in somebody's flat. You have a to-do list. The
 person who lives there has a day of their own and would like to get on with it.
 
+The cat is thirteen and has decided to stop putting things off. The list is
+its unfinished business, and each place in the game is a page of it: a short
+lesson in the cat gym before anybody is up, then the house, the garden and the street, which
+together are chapter 1. Chapters 2 and 3 and the finale are written but not built.
+`docs/STORY.md` has the whole story and the plan for the rest.
+
 Everything in it is generated when the page loads: the cat is grown from a
 description of its bones, muscles and fat, the flat is built from code, and
 every sound is synthesised. There are no model, texture or audio files.
@@ -14,6 +20,18 @@ npm run dev        # then open the address Vite prints
 
 ## What is in it
 
+- **A story in four places.** *The cat gym* is a room laid out as a round
+  that teaches one move at a time, with the button for each at the bottom of
+  the screen. *The house* is the day the game began with. *The garden* has
+  the person working outdoors, a shed roof, a barbecue, a bird on the lawn
+  and a gate that has never been gone through. *The street* has a garage, a
+  car, a playground over the road and a removal van with blankets in it. A
+  card before each says why the cat is there and a card after says what came
+  of it; finishing one opens the next, and how far the player has got is
+  remembered. Any of them can be opened directly with
+  `index.html?level=tutorial`, `flat`, `garden` or `street`.
+- **A cat with a name, if you give it one.** It goes at the top of its list,
+  and the person shouts it when something breaks.
 - **A cat built from anatomy.** A skeleton, two dozen muscles, nine fat pads
   and the skin that follows from them, with shell fur, seven coats and a
   slider from lean to round. Its mouth shuts to a furred crease and opens on
@@ -28,6 +46,10 @@ npm run dev        # then open the address Vite prints
   a run, slow and deep asleep. Touch a key and it drops all of it.
 - **Leaps that look before they go.** Hold jump to see where the cat will land:
   up onto a worktop, down off a shelf, across a gap, along a narrow ledge.
+  A tap goes for the nearest thing. Keep it held and the leap reaches
+  further, about a metre further across a gap and more than that out and
+  down: off the bed onto a stool on the far side of the rug, or from the
+  table to the worktop without touching the floor.
 - **A hunter.** There is a fly in the flat. It buzzes round the cat's head,
   comes down on the floor, and is gone the moment a cat walks up to it. Creep
   to within a spring of it and hold jump: the cat sinks onto its chest with
@@ -36,6 +58,11 @@ npm run dev        # then open the address Vite prints
   the fly, holds it there and eats it. A quick paw can knock one out of the
   air. One it cannot get at, it sits and chatters its teeth at. Its own toys
   get sprung on too, and shoot out from under its paws.
+- **A bird, in the garden.** It comes down onto the lawn to look for worms,
+  hopping and putting its head down. A cat that walks towards it is seen
+  from across the garden and the bird is on the fence before the cat has got
+  anywhere. A cat that creeps can get within a spring of it. Caught, it is
+  under the cat's paws for a moment and then away over the fence.
 - **A red dot.** Sit in front of the sofa while the person is on it, or meow
   at them there, and out comes the pointer. The dot is swept across the floor
   to rest a spring away from the cat's nose; the cat, which cannot take its
@@ -417,7 +444,8 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/main.ts` | Start-up, the frame loop, title, pause and end |
 | `src/game/simulation.ts` | The game without the picture: physics, flat, props, cat, human and the rules between them. Runs headless |
 | `src/game/game.ts` | The simulation plus renderer, camera, prompts and day's statistics |
-| `src/game/tasks.ts` | The to-do list. It only watches the simulation |
+| `src/game/tasks.ts`, `lists.ts` | The to-do list, which only watches the simulation, and what is on it in each place |
+| `src/game/story.ts`, `progress.ts` | What is said before and after each place, and how far the player has got |
 | `src/game/fly.ts`, `fly-view.ts` | The fly: where it goes and what frightens it, and separately how it is drawn |
 | `src/game/dot.ts`, `dot-view.ts` | The red dot: where it is put down and when it is whisked away, and separately the light, the glare and the pointer |
 | `src/game/graphics.ts`, `camera.ts`, `input.ts`, `settings.ts` | Renderer and post-processing, follow camera, keyboard and gamepad, saved settings |
@@ -425,7 +453,9 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth. `hide.ts` is the slow part of making a cat, `hide.worker.ts` does it on a second thread and `grower.ts` decides what is grown when; `chatter.ts` is when the teeth meet, for the jaw and the sound alike; `hang.ts` is what the cat does in a pair of hands |
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
 | `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat, `lift.ts` the two that pick it up |
-| `src/world/` | The flat (`level.ts` is the only file that knows where things are), furniture, the prop catalogue, procedural textures |
+| `src/game/bird.ts`, `bird-view.ts` | The bird in the garden, which stands where the fly stands in the simulation and behaves nothing like it |
+| `src/world/` | The places: `levels.ts` lists them, and `gym.ts`, `level.ts` (the house), `garden.ts` and `street.ts` are each the only file that knows where things are in one of them. `outdoors.ts` is fences, trees, sheds, cars and the rest of what stands outside; then furniture, the prop catalogue, procedural textures |
+| `docs/STORY.md` | The story: the cat, the three chapters, what is built and what is only planned |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
 | `src/audio/` | Every sound, synthesised. `audio.ts` is the room and plays the cat's voice, `voice.ts` works the purr, meow and chatter out sample by sample, `tune.ts` the music as it is written down and the conductor that hands it out, `music.ts` the band |
 | `src/ui/` | The heads-up display, in plain DOM and CSS |
@@ -624,7 +654,7 @@ scripted cat gets through every item on the to-do list.
 
 - Desktop browsers with WebGL 2 only. There are no touch controls.
 - The picture is tuned by eye in a software renderer; sharpness adapts to the
-  frame rate, and "Picture" on the title and pause screens trades fur,
+  frame rate, and "Quality" on the title and pause screens trades fur,
   shadows and the fineness of the cat's skin for speed.
 - A cat of another build is grown on a second thread, which takes a second or
   two: a rougher one stands in for it meanwhile, and its skin can be seen to
@@ -707,7 +737,21 @@ scripted cat gets through every item on the to-do list.
   and its rump. In random play it still brushes a few centimetres into the
   top edge of an armrest now and then, where the way out is up and not
   sideways.
-- One flat, one person, one day.
+- Chapter 1 only. The garden and the street were built after the flat and
+  have had far less looking at: each has been seen in a dozen still pictures
+  and played through by a scripted cat in the tests, and nobody has walked
+  round either. The person's day in the garden is the flat's day with the
+  furniture moved outdoors.
+- Nobody lives in the street, and the cars do not move.
+- Going from one place to the next loads the page again.
+- The gym is the only place with a time of day of its own (dawn, by
+  `dawn` on its level and `Graphics.setDawn`). Everywhere else is the same
+  afternoon.
+- Nothing inside a level is saved: only which level was reached.
+  `docs/STORY.md` says what saving should become.
+- The bird makes no sound, and is the same bird every time.
+- The long leap has been tried in the gym and in the tests and nowhere else:
+  where else in the house it lets a cat get to has not been looked at.
 
 ## Where the work stopped
 

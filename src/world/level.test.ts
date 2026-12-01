@@ -91,8 +91,9 @@ describe("the flat", () => {
     const physics = await Physics.create();
     const level = buildLevel(physics, false);
     const sample: GroundSample = { y: 0, normal: new THREE.Vector3() };
-    expect(level.setDowns.length).toBeGreaterThan(1);
-    for (const spot of level.setDowns) {
+    const home = level.home!;
+    expect(home.setDowns.length).toBeGreaterThan(1);
+    for (const spot of home.setDowns) {
       // The floor, or a rug on it, is the first thing under the place from above head height, and under everywhere a cat's length from it: nothing is over it, and nothing is on it.
       for (let ring = 0; ring <= 8; ring += 1) {
         const angle = (ring / 8) * Math.PI * 2;
@@ -112,9 +113,10 @@ describe("the flat", () => {
     const sample: GroundSample = { y: 0, normal: new THREE.Vector3() };
     const from = new THREE.Vector3();
     const to = new THREE.Vector3();
-    for (const [a, b] of level.nav.edges) {
-      const p = level.nav.nodes[a];
-      const q = level.nav.nodes[b];
+    const home = level.home!;
+    for (const [a, b] of home.nav.edges) {
+      const p = home.nav.nodes[a];
+      const q = home.nav.nodes[b];
       expect(p, a).toBeDefined();
       expect(q, b).toBeDefined();
       if (!p || !q) continue;
@@ -125,9 +127,9 @@ describe("the flat", () => {
         expect(physics.sweepBall(from, to, 0.24, "solid"), `${a} -> ${b} at ${height}`).toBe(1);
       }
     }
-    for (const [name, station] of Object.entries(level.stations)) {
+    for (const [name, station] of Object.entries(home.stations)) {
       expect(physics.groundBelow(station.position.x, station.position.z, 0.3, -0.3, sample), name).toBe(true);
-      expect(level.nav.nodes[station.node], name).toBeDefined();
+      expect(home.nav.nodes[station.node], name).toBeDefined();
     }
     expect(physics.groundBelow(level.catStart.position.x, level.catStart.position.z, 0.4, -0.2, sample)).toBe(true);
   });

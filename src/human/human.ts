@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { Posture } from "../cat/controller";
 import { angleDelta, clamp, clamp01, lerp, moveToward, Random, smoothstep } from "../core/math";
 import type { Physics } from "../physics/physics";
-import { inZone, type Level, type Station, type StationName } from "../world/level";
+import { inZone, type Home, type Level, type Station, type StationName } from "../world/level";
 import type { Prop, Props } from "../world/props";
 import { Fuss, type Strokable } from "./fuss";
 import { HumanBody, ONE_HAND, ROOM_HEIGHTS, TAKE_TIME, type Gesture, type Handhold, type Seat } from "./human-body";
@@ -48,6 +48,8 @@ export type Offence = "counter" | "table" | "desk" | "laptop" | "thief" | "sofa"
 export interface HumanWorld extends Strokable, Liftable {
   readonly physics: Physics;
   readonly level: Level;
+  /** What makes the place somewhere they live. A world with nobody in it has none, and nobody asks. */
+  readonly home: Home;
   readonly props: Props;
   /** What the cat has in its mouth. */
   readonly carried: Prop | null;
@@ -641,7 +643,7 @@ export class Human {
     this.body = new HumanBody(model ?? undefined);
     this.fuss = new Fuss(this.body, world);
     this.lift = new Lift(this.body, world);
-    this.nav = new Nav(world.level, world.physics);
+    this.nav = new Nav(world.home, world.physics);
     this.capsule = world.physics.addKinematic({ type: "capsule", halfHeight: 0.55, radius: 0.2 }, "human");
     this.seated = world.physics.addKinematic(
       [
@@ -654,7 +656,7 @@ export class Human {
     this.lap = world.physics.addKinematic({ type: "box", half: [LAP_SIZE[0] / 2, LAP_THICKNESS / 2, LAP_SIZE[1] / 2] }, "perch");
     world.physics.setLayer(this.lap, "none");
     // The day starts at the desk.
-    const desk = world.level.stations.desk;
+    const desk = world.home.stations.desk;
     this.body.place(desk.entry ?? desk.position, desk.yaw);
     this.body.seat = this.seatOf(desk);
     this.body.sitting = 1;
@@ -684,7 +686,7 @@ export class Human {
       return;
     }
     if (cause === "scratch") {
-      const sofa = this.world.level.zones.sofa;
+      const sofa = this.world.home.zones.sofa;
       const onSofa = position.x > sofa.min.x - 0.25 && position.x < sofa.max.x + 0.35 && position.z > sofa.min.z - 0.35 && position.z < sofa.max.z + 0.35;
       if (!onSofa) return;
       this.lastScratch = this.time;
@@ -751,7 +753,7 @@ export class Human {
     this.glanceAt(position, 1.8);
     this.meows.push(this.time);
     while (this.meows.length > 0 && this.time - (this.meows[0] as number) > 9) this.meows.shift();
-    const bowl = this.world.level.bowl;
+    const bowl = this.world.home.bowl;
     const byBowl = Math.hypot(position.x - bowl.x, position.z - bowl.z) < 1.6;
     const wanted = byBowl ? 2 : 3;
     if (this.meows.length >= wanted && !this.world.bowlFull && this.time > this.feedAfter && PRIORITY[this.activity.kind] < 3) {
@@ -895,8 +897,7 @@ export class Human {
   }
 
   private room(point: THREE.Vector3): number {
-    if (point.x < 2.4) return 0;
-    return point.z > 0.6 ? 1 : 2;
+    return this.world.home.room(point.x, point.z);
   }
 
   // ---- senses -------------------------------------------------------------------------------
@@ -955,7 +956,7 @@ export class Human {
     if (world.catHeld) return null;
     if (world.carried && !TOYS.has(world.carried.kind)) return "thief";
     if (world.catAirborne) return null;
-    const zones = world.level.zones;
+    const zones = world.home.zones;
     const point = this.catPoint;
     if (inZone(zones.laptop, point)) return "laptop";
     if (inZone(zones.kitchenTops, point)) return "counter";
@@ -971,7 +972,7 @@ export class Human {
       this.activity.reason = offence;
       return;
     }
-    this.say(LINES[offence], "cross", true);
+    this.say((offence !== "thief" && offence !== "defiance" ? this.world.home.lines?.[offence] : undefined) ?? LINES[offence], "cross", true);
     this.setMood("cross", 6);
     this.world.humanMoment("scold");
     this.begin({ kind: "shoo", reason: offence, stage: "chase", timer: 0, replan: 0, lost: 0, done: false }, 5);
@@ -1005,7 +1006,7 @@ export class Human {
     const here = this.body.position;
     switch (next.kind) {
       case "station": {
-        const station = this.world.level.stations[next.name];
+        const station = this.world.home.stations[next.name];
         this.nav.routeVia(here.x, here.z, station.node, station.entry ?? station.position, this.path);
         this.go(WALK);
         break;
@@ -1014,7 +1015,7 @@ export class Human {
         this.plan(next.point, 1.3, next.hurry ? HURRY : WALK);
         break;
       case "feed": {
-        const station = this.world.level.stations.bowl;
+        const station = this.world.home.stations.bowl;
         this.nav.routeVia(here.x, here.z, station.node, station.position, this.path);
         this.go(WALK);
         break;
@@ -1493,7 +1494,7 @@ export class Human {
   private carryOff(activity: Extract<Activity, { kind: "lift" }>): void {
     const here = this.body.position;
     const from = activity.from;
-    const spots = this.world.level.setDowns;
+    const spots = this.world.home.setDowns;
     const tried = new Set<THREE.Vector3>();
     for (let pass = 0; pass < spots.length; pass += 1) {
       let best: THREE.Vector3 | null = null;
@@ -1738,7 +1739,7 @@ export class Human {
     const world = this.world;
     switch (activity.kind) {
       case "station": {
-        const station = world.level.stations[activity.name];
+        const station = world.home.stations[activity.name];
         if (activity.stage === "go") {
           if (!this.arrived) break;
           this.face = station.yaw;
@@ -2049,7 +2050,7 @@ export class Human {
         break;
       }
       case "feed": {
-        const station = world.level.stations.bowl;
+        const station = world.home.stations.bowl;
         if (activity.stage === "go") {
           if (!this.arrived) break;
           this.face = station.yaw;
@@ -2059,7 +2060,7 @@ export class Human {
         } else {
           body.gesture = "reach";
           body.grasp = null;
-          body.reach.copy(world.level.bowl);
+          body.reach.copy(world.home.bowl);
           body.reach.y += 0.12;
           activity.timer += dt;
           if (activity.timer > 1.5 && !world.bowlFull) {
@@ -2207,7 +2208,7 @@ export class Human {
     const activity = this.activity;
     if (activity.kind === "station" && activity.stage === "use") {
       // What they are there to look at; unless they have a book open, which is what they look at then.
-      const focus = this.world.level.stations[activity.name].focus;
+      const focus = this.world.home.stations[activity.name].focus;
       body.lookAt = focus && activity.name !== "sofa" && body.gesture !== "read" ? focus : null;
       return;
     }

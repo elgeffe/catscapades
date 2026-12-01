@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Physics } from "../physics/physics";
-import type { Level } from "../world/level";
+import type { Home } from "../world/level";
 
 /**
  * How the human finds their way about: a handful of named spots joined by
@@ -48,16 +48,16 @@ export class Nav {
   private readonly distance: number[][];
   private readonly next: number[][];
 
-  constructor(level: Level, private readonly physics: Physics) {
-    this.names = Object.keys(level.nav.nodes);
+  constructor(home: Home, private readonly physics: Physics) {
+    this.names = Object.keys(home.nav.nodes);
     for (const name of this.names) {
-      const [x, z] = level.nav.nodes[name] as readonly [number, number];
+      const [x, z] = home.nav.nodes[name] as readonly [number, number];
       this.points.push(new THREE.Vector3(x, 0, z));
     }
     const count = this.names.length;
     this.distance = Array.from({ length: count }, (_, i) => Array.from({ length: count }, (_, j) => (i === j ? 0 : Infinity)));
     this.next = Array.from({ length: count }, (_, i) => Array.from({ length: count }, (_, j) => (i === j ? i : -1)));
-    for (const [a, b] of level.nav.edges) {
+    for (const [a, b] of home.nav.edges) {
       const i = this.names.indexOf(a);
       const j = this.names.indexOf(b);
       if (i < 0 || j < 0) throw new Error(`Unknown node in edge ${a} - ${b}.`);

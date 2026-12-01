@@ -1,7 +1,9 @@
 import type { Quality } from "../game/graphics";
-import type { Settings } from "../game/settings";
+import { NAME_LENGTH, tidyName, type Settings } from "../game/settings";
+import { nextLevel, STORY } from "../game/story";
 import type { Task } from "../game/tasks";
 import type { HumanMood } from "../human/human";
+import { LEVEL_ORDER, type LevelId } from "../world/levels";
 import "./hud.css";
 
 /**
@@ -10,7 +12,7 @@ import "./hud.css";
  * tells it what to show and it reports back what was clicked.
  */
 
-export type PromptAction = "swipe" | "grab" | "jump" | "meow" | "sit" | "scratch" | "list";
+export type PromptAction = "move" | "look" | "run" | "swipe" | "grab" | "jump" | "meow" | "sit" | "scratch" | "list";
 
 export interface Prompt {
   readonly action: PromptAction;
@@ -25,12 +27,23 @@ export interface DayStats {
   readonly meows: number;
 }
 
+/** Where in the story the player is. */
+export interface Chapter {
+  /** The place being played. */
+  readonly level: LevelId;
+  /** How far along the places the player may go. */
+  readonly reached: number;
+}
+
 export interface CoatChoice {
   readonly id: string;
   readonly label: string;
 }
 
 const GLYPHS: Record<PromptAction, { key: string; pad: string }> = {
+  move: { key: "W A S D", pad: "Left stick" },
+  look: { key: "Mouse", pad: "Right stick" },
+  run: { key: "Shift", pad: "RT" },
   swipe: { key: "E", pad: "X" },
   grab: { key: "F", pad: "B" },
   jump: { key: "Space", pad: "A" },
@@ -78,6 +91,8 @@ export class Hud {
   onResume: (() => void) | null = null;
   /** Start the day again from the beginning. */
   onRestart: (() => void) | null = null;
+  /** Go and play somewhere else. */
+  onLevel: ((level: LevelId) => void) | null = null;
   /**
    * A setting changed: `changed` says which. `settled` is false while a
    * slider is still being dragged, and there may be more to come.
@@ -86,7 +101,9 @@ export class Hud {
 
   private readonly root: HTMLElement;
   private readonly note: HTMLElement;
+  private readonly noteName: HTMLElement;
   private readonly noteCount: HTMLElement;
+  private readonly endName: HTMLElement = el("small", "whose");
   private readonly noteList: HTMLElement;
   private readonly noteFoot: HTMLElement;
   private readonly tab: HTMLElement;
@@ -108,16 +125,17 @@ export class Hud {
   private playing = false;
   private gamepad = false;
 
-  constructor(parent: HTMLElement, private readonly tasks: readonly Task[], private readonly settings: Settings, private readonly coats: readonly CoatChoice[]) {
+  constructor(parent: HTMLElement, private readonly tasks: readonly Task[], private readonly settings: Settings, private readonly coats: readonly CoatChoice[], private readonly chapter: Chapter = { level: "flat", reached: LEVEL_ORDER.length - 1 }) {
     const root = el("div");
     root.id = "hud";
     this.root = root;
 
     // ---- the note ----
     this.note = el("div", "note");
-    const heading = el("div", "note-title", "To do");
+    const heading = el("div", "note-title");
+    this.noteName = el("span");
     this.noteCount = el("small");
-    heading.append(this.noteCount);
+    heading.append(this.noteName, this.noteCount);
     this.noteList = el("ul", "note-list");
     this.noteFoot = el("div", "note-foot");
     this.note.append(heading, this.noteList, this.noteFoot);
@@ -195,8 +213,37 @@ export class Hud {
     return row;
   }
 
+  /** Something to type a few words into. `write` is told what is there at each key, and `settled` once it has been left. */
+  private field(label: string, hint: string, length: number, read: () => string, write: (value: string, settled: boolean) => void): HTMLElement {
+    const row = el("label", "row");
+    const input = el("input");
+    input.type = "text";
+    input.maxLength = length;
+    input.placeholder = hint;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.value = read();
+    input.addEventListener("input", () => write(input.value, false));
+    input.addEventListener("change", () => {
+      write(input.value, true);
+      input.value = read();
+    });
+    // Enter is the end of a name, and not the start of the day.
+    input.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") input.blur();
+    });
+    input.addEventListener("keyup", (event) => event.stopPropagation());
+    row.append(el("span", "", label), input);
+    this.controls.push(() => {
+      if (document.activeElement !== input) input.value = read();
+    });
+    return row;
+  }
+
   private changed(changed: keyof Settings, settled = true): void {
     for (const show of this.controls) show();
+    if (changed === "name") this.refreshNote();
     this.onSettings?.(this.settings, changed, settled);
   }
 
@@ -205,6 +252,10 @@ export class Hud {
     const settings = this.settings;
     const coatIndex = (): number => Math.max(0, this.coats.findIndex((coat) => coat.id === settings.coat));
     return [
+      this.field("Name", "Not yet", NAME_LENGTH, () => settings.name, (value, settled) => {
+        settings.name = tidyName(value);
+        this.changed("name", settled);
+      }),
       this.stepper(
         "Coat",
         () => this.coats[coatIndex()]?.label ?? settings.coat,
@@ -215,7 +266,7 @@ export class Hud {
           this.changed("coat");
         },
       ),
-      this.slider("Chonk", 0, 1, () => settings.chonk, (value, settled) => {
+      this.slider("Chonkiness", 0, 1, () => settings.chonk, (value, settled) => {
         settings.chonk = value;
         this.changed("chonk", settled);
       }),
@@ -225,7 +276,7 @@ export class Hud {
   private pictureRow(): HTMLElement {
     const settings = this.settings;
     return this.stepper(
-      "Picture",
+      "Quality",
       () => QUALITY_LABEL[settings.quality],
       (direction) => {
         settings.quality = QUALITIES[(QUALITIES.indexOf(settings.quality) + direction + QUALITIES.length) % QUALITIES.length] as Quality;
@@ -239,10 +290,24 @@ export class Hud {
     const main = el("div", "main");
     const wordmark = el("h1", "wordmark");
     wordmark.append("Cat", el("em", "", "scapades"));
-    const start = button("Start the day", "primary", () => this.onStart?.());
+    const card = STORY[this.chapter.level];
+    const start = button(card.start, "primary", () => this.onStart?.());
     const buttons = el("div", "buttons");
     buttons.append(start);
-    main.append(wordmark, el("p", "tagline", "A day in the life of a small domestic menace."), buttons);
+    const story = el("div", "story");
+    story.append(el("small", "", card.chapter), el("h2", "", card.title), ...card.intro.map((line) => el("p", "", line)));
+    // The places there are to play in, so that one already done can be gone back to.
+    const places = el("div", "places");
+    LEVEL_ORDER.forEach((level, index) => {
+      const place = button(STORY[level].title, "small", () => this.onLevel?.(level));
+      if (level === this.chapter.level) place.classList.add("here");
+      if (index > this.chapter.reached) {
+        place.disabled = true;
+        place.title = "Not yet";
+      }
+      places.append(place);
+    });
+    main.append(wordmark, el("p", "tagline", "The unfinished business of a small domestic menace."), story, buttons, places);
 
     const side = el("div", "panel side");
     side.append(el("h2", "", "The cat"), ...this.catRows(), this.pictureRow());
@@ -279,7 +344,7 @@ export class Hud {
     const buttons = el("div", "buttons");
     buttons.append(
       button("Back to it", "primary", () => this.onResume?.()),
-      button("Start the day again", "", () => this.onRestart?.()),
+      button("Start this again", "", () => this.onRestart?.()),
     );
     panel.append(buttons);
     const side = el("div", "panel side");
@@ -291,15 +356,14 @@ export class Hud {
   private buildEnd(): HTMLElement {
     const screen = el("div", "screen centre end");
     const panel = el("div", "panel");
-    panel.append(
-      el("h2", "", "A good day's work"),
-      el("p", "", "Everything that needed doing has been done, and there was a nap in the sun to finish. The human will be finding things for weeks."),
-      this.endStats,
-    );
+    const card = STORY[this.chapter.level];
+    panel.append(this.endName, el("h2", "", card.outro.title), ...card.outro.text.map((line) => el("p", "", line)), this.endStats);
     const buttons = el("div", "buttons");
+    const next = nextLevel(this.chapter.level);
+    if (next) buttons.append(button(`Next: ${STORY[next].title}`, "primary", () => this.onLevel?.(next)));
     buttons.append(
-      button("Stay a while", "primary", () => this.onResume?.()),
-      button("Start a new day", "", () => this.onRestart?.()),
+      button("Stay a while", next ? "" : "primary", () => this.onResume?.()),
+      button("Do it all again", "", () => this.onRestart?.()),
     );
     panel.append(buttons);
     screen.append(panel);
@@ -337,7 +401,13 @@ export class Hud {
     this.noteCount.textContent = `${done} of ${total}`;
     const glyph = this.gamepad ? GLYPHS.list.pad : GLYPHS.list.key;
     this.noteFoot.textContent = `${glyph} folds this away`;
-    this.tab.replaceChildren(`To do · ${done}/${total}`, this.kbd(glyph));
+    // A cat with a name has its name on its list.
+    const name = this.settings.name;
+    const title = name ? `${name}'s list` : "To do";
+    this.noteName.textContent = title;
+    this.endName.textContent = name ? `${name}'s day` : "";
+    this.endName.hidden = !name;
+    this.tab.replaceChildren(`${title} · ${done}/${total}`, this.kbd(glyph));
     const show = this.playing;
     this.note.dataset.open = String(show && this.listOpen);
     this.tab.dataset.open = String(show && !this.listOpen);

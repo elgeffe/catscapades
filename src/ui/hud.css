@@ -386,10 +386,67 @@
 .tagline {
   /* The wordmark's line is set tight, so the tail of its "p" hangs below it:
      the line under it needs room of its own, and more of it as the title grows. */
-  margin: clamp(16px, 2.4vw, 34px) 0 30px;
+  margin: clamp(16px, 2.4vw, 34px) 0 26px;
   padding-left: 0.3em;
   font-size: clamp(16px, 1.7vw, 22px);
   opacity: 0.92;
+}
+
+/* What the story has to say before a place, under the title. */
+.story {
+  max-width: 560px;
+  margin: 0 0 22px;
+  padding-left: 0.3em;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+.story small {
+  font: 700 13px/1.3 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f2b34c;
+}
+
+.story h2 {
+  margin: 2px 0 10px;
+  font: 700 clamp(28px, 3.2vw, 40px)/1.1 var(--hand);
+}
+
+.story p {
+  margin: 0 0 10px;
+  font-size: clamp(15px, 1.25vw, 17px);
+  line-height: 1.5;
+  opacity: 0.95;
+}
+
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+  padding-left: 0.3em;
+}
+
+#hud .places button {
+  background: rgba(253, 246, 231, 0.16);
+  box-shadow: none;
+  color: #fdf6e7;
+  backdrop-filter: blur(4px);
+}
+
+#hud .places button:hover,
+#hud .places button:focus-visible {
+  background: rgba(253, 246, 231, 0.3);
+}
+
+#hud .places button.here {
+  background: #fdf6e7;
+  color: var(--ink);
+}
+
+#hud .places button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .panel {
@@ -492,6 +549,33 @@
 #hud input[type="range"] {
   width: 170px;
   accent-color: var(--accent);
+}
+
+#hud input[type="text"] {
+  width: 170px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #fffaf0;
+  box-shadow: 0 0 0 1px rgba(58, 45, 39, 0.25) inset;
+  color: var(--ink);
+  font: 700 17px/1.2 var(--hand);
+  text-align: center;
+  user-select: text;
+}
+
+#hud input[type="text"]:focus {
+  outline: 2px solid var(--accent);
+}
+
+.panel .whose {
+  display: block;
+  margin-bottom: 2px;
+  font: 700 13px/1.3 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-dark);
 }
 
 #hud input[type="checkbox"] {
