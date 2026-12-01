@@ -105,3 +105,79 @@ export const pound: ListSpec = {
     };
   },
 };
+
+// ---- the campsite ---------------------------------------------------------------------------------
+
+export const campsite: ListSpec = {
+  order: "day",
+  spare: 2,
+  tasks: [
+    {
+      id: "breakfast",
+      text: "Steal breakfast",
+      steps: [
+        { id: "away", text: "The cook is looking somewhere else" },
+        { id: "taken", text: "...a sausage is taken" },
+        { id: "across", text: "...and it gets to the far bank" },
+      ],
+    },
+    {
+      id: "tent",
+      text: "Get into a tent",
+      steps: [
+        { id: "in", text: "In through the flap" },
+        { id: "bag", text: "...and into a sleeping bag, for a bit" },
+      ],
+    },
+    { id: "lose", text: "Lose something to the fox" },
+    { id: "takeBack", text: "Take it back" },
+    { id: "dry", text: "Dry off in the sun" },
+    { id: "river", text: "Cross the river without getting wet" },
+    { id: "upward", text: "Keep going up" },
+  ],
+  finds: [
+    { id: "dents", text: "Walked over somebody's tent while they were in it" },
+    { id: "bucket", text: "Took the fish out of the bucket" },
+    { id: "birdwatcher", text: "Got written down as \"cat\"" },
+    { id: "map", text: "Sat on the map, and so that is where they are going" },
+    { id: "hedgehog", text: "Swatted the hedgehog. Never again." },
+    { id: "ducklings", text: "Led the ducklings across the campsite" },
+    { id: "share", text: "Left the fox a share" },
+  ],
+  watch(simulation, ticker) {
+    const zones = simulation.level.zones as Record<"tent" | "bag" | "dome" | "map", Zone>;
+    let bagTime = 0;
+    let mapTime = 0;
+    simulation.listen({
+      story: (beat) => {
+        const [what, how] = beat.split(":");
+        if (beat === "cook:away") {
+          ticker.near("breakfast");
+          ticker.step("breakfast", "away");
+        } else if (beat === "breakfast:taken") ticker.step("breakfast", "taken");
+        else if (beat === "breakfast:across") ticker.step("breakfast", "across");
+        else if (beat === "fox:took") ticker.advance("lose");
+        else if (beat === "fox:dropped" || beat === "fox:robbed") ticker.advance("takeBack");
+        else if (beat === "river:wet") ticker.near("dry");
+        else if (beat === "river:dried") ticker.advance("dry");
+        else if (beat === "river:crossed") ticker.advance("river");
+        else if (beat === "trail:up" && !ticker.get("upward").hidden) ticker.advance("upward");
+        else if (beat === "dome:dents") ticker.find("dents");
+        else if (beat === "bucket:fish") ticker.find("bucket");
+        else if (beat === "watcher:wrote") ticker.find("birdwatcher");
+        else if (beat === "hedgehog:swatted") ticker.find("hedgehog");
+        else if (beat === "ducklings:led") ticker.find("ducklings");
+        else if (what === "fox" && how === "fed") ticker.find("share");
+      },
+    });
+    return (dt) => {
+      const controller = simulation.controller;
+      const at = standing(simulation);
+      if (at && inZone(zones.tent, at)) ticker.step("tent", "in");
+      bagTime = at && controller.posture === "lie" && inZone(zones.bag, at) ? bagTime + dt : 0;
+      if (bagTime > NAP) ticker.step("tent", "bag");
+      mapTime = at && controller.posture !== "stand" && inZone(zones.map, at) ? mapTime + dt : 0;
+      if (mapTime > SETTLED) ticker.find("map");
+    };
+  },
+};

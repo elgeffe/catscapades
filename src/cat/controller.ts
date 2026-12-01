@@ -765,6 +765,7 @@ export class CatController {
     }
 
     // ---- moving -----------------------------------------------------------------------
+    this.jump.reach = 1 - 0.8 * this.sodden;
     const pace = (command.sprint && this.sodden < 0.5 ? SPEED.run : command.sneak ? SPEED.sneak : moveLength > 0.62 ? SPEED.trot : SPEED.walk) * (1 - 0.4 * this.sodden);
     let wantSpeed = wantsMove ? pace * (moveLength > 0.62 ? 1 : moveLength / 0.62) : 0;
     let wantYaw = moveYaw;

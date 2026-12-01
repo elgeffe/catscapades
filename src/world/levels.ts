@@ -1,4 +1,5 @@
 import type { Physics } from "../physics/physics";
+import { buildCampsite } from "./campsite";
 import { buildGarden } from "./garden";
 import { buildGym } from "./gym";
 import { buildLevel, type Level } from "./level";
@@ -14,9 +15,9 @@ import { buildStreet } from "./street";
  * knows where things are there.
  */
 
-export type LevelId = "tutorial" | "flat" | "garden" | "street" | "market" | "rooftops" | "night" | "pound";
+export type LevelId = "tutorial" | "flat" | "garden" | "street" | "market" | "rooftops" | "night" | "pound" | "campsite";
 
-export const LEVEL_ORDER: readonly LevelId[] = ["tutorial", "flat", "garden", "street", "market", "rooftops", "night", "pound"];
+export const LEVEL_ORDER: readonly LevelId[] = ["tutorial", "flat", "garden", "street", "market", "rooftops", "night", "pound", "campsite"];
 
 export function isLevelId(value: string | null): value is LevelId {
   return value !== null && (LEVEL_ORDER as readonly string[]).includes(value);
@@ -42,4 +43,5 @@ export const PLACES: Readonly<Record<LevelId, Place>> = {
   night: { build: buildNight, human: false, fly: false },
   // The way home. Nobody here is the cat's.
   pound: { build: buildPound, human: false, fly: false },
+  campsite: { build: buildCampsite, human: false, fly: false },
 };

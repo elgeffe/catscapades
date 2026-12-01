@@ -65,6 +65,7 @@ const CHOICES_OF: Partial<Record<LevelId, readonly (keyof Choices)[]>> = {
   rooftops: ["tom"],
   night: ["warden"],
   pound: ["pound"],
+  campsite: ["fox"],
 };
 
 /**

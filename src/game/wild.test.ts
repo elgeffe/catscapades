@@ -237,3 +237,164 @@ describe("the pound", () => {
     expect(found).toContain("mouse");
   }, 120000);
 });
+
+describe("the campsite", () => {
+  const cookAway = (sim: Simulation): (() => boolean) => {
+    const cook = sim.cast.stranger("cook");
+    const coolBox = sim.level.spots!.coolBox!;
+    return () => cook.position.distanceTo(coolBox) < 0.3;
+  };
+  /** Up on the cook's table, at the plate, and a sausage taken. */
+  const steal = (today: Day): void => play(today, [-1.5, 0.74, -0.4, -90], "idle:0.3,grab:0.5,idle:0.3");
+  /** Hops from the near bank to the far one by the stepping stones. */
+  const stones = (today: Day): void => play(today, [5.5, 0, 1.75, 0], "fwd+slow:0.1,idle:0.3,n+jump:0.2,idle:1.1,n+jump:0.2,idle:1.1,n+jump:0.2,idle:1.2");
+
+  it("has a cook, a fox, ducks, a hedgehog, the dog from the pound, and three ways over the river", async () => {
+    const { sim } = await day("campsite", record({ pound: "dog" }));
+    expect(sim.cast.strangers.map((stranger) => stranger.id)).toEqual(["cook", "fisher", "watcher", "dad"]);
+    expect(sim.cast.critters.map((critter) => critter.kind)).toEqual(["fox", "hedgehog", "duck", "duckling", "duckling", "duckling", "dog"]);
+    expect(sim.props.byTag("sausage")).toHaveLength(2);
+  });
+
+  it("puts a cat that goes in the river out on the shingle, soaked, and the sun dries it", async () => {
+    const today = await day("campsite");
+    const { sim, ticked, beats } = today;
+    play(today, [2, 0, 1.75, 0], "fwd+slow:0.1,idle:0.3,n+jump:0.2,idle:2");
+    expect(beats).toContain("river:wet");
+    expect(sim.controller.sodden).toBeGreaterThan(0.9);
+    expect(where(sim).distanceTo(sim.level.spots!.shingle!)).toBeLessThan(0.6);
+    expect(sim.player.carrying).toBe(null);
+    // Soaked, it cannot make the hop to the first stone.
+    stones(today);
+    expect(beats.filter((beat) => beat === "river:wet").length).toBe(2);
+    expect(ticked).not.toContain("river");
+    // Lying in the sun, it dries.
+    play(today, [-3.2, 0, -2.6, 90], "fwd+slow:0.1,sit:1.5,sit:4");
+    expect(sim.sunlit(sim.cat.locomotion.chest.clone())).toBe(true);
+    expect(wait(today, () => beats.includes("river:dried"), 12)).toBe(true);
+    expect(ticked).toContain("dry");
+  }, 60000);
+
+  it("is crossed dry by the stones, and by the log, but not by walking off the bank", async () => {
+    const today = await day("campsite");
+    const { ticked, beats } = today;
+    play(today, [2, 0, 1.2, 0], "fwd+slow:0.1,n:2.5,idle:0.5");
+    expect(beats).not.toContain("river:wet");
+    stones(today);
+    expect(beats).not.toContain("river:wet");
+    expect(ticked).toContain("river");
+    const log = await day("campsite");
+    play(log, [-8.2, 0, 1.4, 0], "fwd+slow:0.1,idle:0.3,n:2.2,idle:0.5,n+jump:0.3,idle:1.2");
+    expect(log.ticked).toContain("river");
+    expect(log.sim.controller.sodden).toBe(0);
+  }, 60000);
+
+  it("is breakfast, stolen and lost to the fox and taken back, and the fox left a share, which shows the way over", async () => {
+    const today = await day("campsite", record({ pound: "parrot" }));
+    const { sim, tasks, ticked, beats, found } = today;
+    let finished = false;
+    tasks.onFinished = () => (finished = true);
+    const fox = sim.cast.critter("fox");
+    // Seen at it, and seen off.
+    steal(today);
+    expect(beats).toContain("shoo:cook");
+    expect(sim.player.carrying).toBe(null);
+    play(today, null, "idle:2.5");
+    // The parrot calls the cook over to the tree, and that is the moment.
+    play(today, [3.4, 0, -1.6, -60], "fwd+slow:0.1,idle:0.3,meow:1,idle:3.5");
+    expect(beats).toContain("parrot:said");
+    steal(today);
+    expect(sim.player.carrying?.kind).toBe("sausage");
+    expect(tasks.get("breakfast").steps!.map((step) => step.done)).toEqual([true, true, false]);
+    // Along the ground in the open with it, and the fox has it, and is off home with it.
+    play(today, [fox.position.x - 1.6, 0, fox.position.z, 90], "fwd+slow:0.1,idle:2");
+    expect(beats).toContain("fox:took");
+    expect(ticked).toContain("lose");
+    expect(wait(today, () => fox.mode === "stay" && fox.carrying === null, 20)).toBe(true);
+    const stash = sim.props.byTag("sausage").find((prop) => prop.position.distanceTo(sim.level.spots!.hut!) < 1)!;
+    expect(stash).toBeDefined();
+    // Puffed up at, it lets go of it, and it is picked up again.
+    play(today, [fox.position.x, 0, fox.position.z + 1.3, 180], "fwd+slow:0.1,idle:0.2,puff:1.5,idle:1");
+    expect(beats).toContain("fox:dropped");
+    play(today, [stash.position.x, 0.02, stash.position.z + 0.4, 180], "idle:0.3,grab:0.6,idle:0.3");
+    expect(sim.player.carrying).toBe(stash);
+    expect(ticked).toContain("takeBack");
+    // And put down for it, on purpose, once it has come back.
+    expect(wait(today, () => fox.mode === "wander", 20)).toBe(true);
+    play(today, [fox.position.x - 1.1, 0, fox.position.z, 90], "fwd+slow:0.1,grab:0.4,idle:5");
+    expect(beats).toContain("fox:fed");
+    expect(sim.record.choices.fox).toBe("fed");
+    expect(found).toContain("share");
+    expect(wait(today, () => fox.position.distanceTo(sim.level.spots!.stonesNear!) < 0.4, 30)).toBe(true);
+    // The other sausage, at the next trip to the cool box, and over the river with it. The fox lets it go by.
+    expect(wait(today, cookAway(sim), 40)).toBe(true);
+    steal(today);
+    expect(sim.player.carrying?.kind).toBe("sausage");
+    play(today, [5.5, 0, 0.6, 0], "fwd+slow:0.1,idle:1.5");
+    stones(today);
+    expect(beats).not.toContain("river:wet");
+    expect(ticked).toContain("breakfast");
+    expect(ticked).toContain("river");
+    // Four lines out of six, and the last one shows: up the trail.
+    expect(tasks.get("upward").hidden).toBe(false);
+    play(today, [10.5, 0, 8.6, 0], "fwd+slow:0.1,n:2.5,idle:0.5");
+    expect(ticked).toContain("upward");
+    expect(finished).toBe(true);
+  }, 120000);
+
+  it("shuts the fox in the rubbish hut, for a cat that knocks the stick away while it is inside", async () => {
+    const today = await day("campsite", record({ pound: "rabbits" }));
+    const { sim, beats } = today;
+    const fox = sim.cast.critter("fox");
+    // The rabbits send the cook off to the tent.
+    const rabbit = sim.cast.critter("rabbit0");
+    play(today, [rabbit.position.x, 0, rabbit.position.z + 1.6, 180], "fwd+slow:0.1,s+slow:1.2,idle:3");
+    expect(beats).toContain("rabbits:tent");
+    steal(today);
+    expect(sim.player.carrying?.kind).toBe("sausage");
+    play(today, [fox.position.x - 1.6, 0, fox.position.z, 90], "fwd+slow:0.1,idle:2");
+    expect(beats).toContain("fox:took");
+    expect(wait(today, () => fox.mode === "stay", 20)).toBe(true);
+    const stick = sim.props.byTag("stick")[0]!;
+    play(today, [stick.position.x + 0.45, 0, stick.position.z, -90], "fwd+slow:0.1,idle:0.3,swipe:0.5,idle:2");
+    expect(beats).toContain("fox:shut");
+    expect(sim.record.choices.fox).toBe("shut");
+    // It stays shut, and the fox in.
+    play(today, null, "idle:8");
+    expect(sim.level.zones.hut!.min.x).toBeLessThan(fox.position.x);
+  }, 120000);
+
+  it("has the dog beg breakfast off the cook, and see off the fox", async () => {
+    const today = await day("campsite", record({ pound: "dog" }));
+    const { sim, beats } = today;
+    const dog = sim.cast.critter("dog");
+    play(today, [dog.position.x + 0.8, 0, dog.position.z, -90], "fwd+slow:0.1,sit:1,idle:3");
+    expect(beats).toContain("dog:begged");
+    steal(today);
+    expect(beats).toContain("breakfast:taken");
+    expect(beats).not.toContain("cook:caught");
+  }, 60000);
+
+  it("has things in it that are on no list", async () => {
+    const today = await day("campsite");
+    const { sim, found } = today;
+    const spots = sim.level.spots!;
+    play(today, [spots.dome!.x, 0.92, spots.dome!.z, 0], "idle:0.6");
+    expect(found).toContain("dents");
+    play(today, [spots.bucket!.x - 0.45, 0, spots.bucket!.z, 90], "fwd+slow:0.1,idle:0.3,grab:0.6,idle:0.3");
+    expect(found).toContain("bucket");
+    play(today, [spots.watcher!.x + 2.2, 0, spots.watcher!.z, -90], "fwd+slow:0.1,sit:2.4");
+    expect(found).toContain("birdwatcher");
+    const map = sim.level.zones.map!;
+    play(today, [(map.min.x + map.max.x) / 2, map.min.y + 0.06, (map.min.z + map.max.z) / 2, 0], "fwd+slow:0.1,sit:2");
+    expect(found).toContain("map");
+    const hedgehog = sim.cast.critter("hedgehog");
+    play(today, [hedgehog.position.x, 0, hedgehog.position.z - 0.45, 0], "fwd+slow:0.1,swipe:0.6,idle:0.3");
+    expect(found).toContain("hedgehog");
+    const duckling = sim.cast.critter("duckling0");
+    play(today, [duckling.position.x + 0.9, 0, duckling.position.z, 90], "fwd+slow:0.1,e+slow:9");
+    expect(found).toContain("ducklings");
+    play(today, [-5.6, 0, -2.2, 180], "fwd+slow:0.1,s:1.5,to-5.8_-4.4:2,sit:1.5,sit:4");
+    expect(today.tasks.get("tent").done).toBe(true);
+  }, 120000);
+});

@@ -157,6 +157,23 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
     },
     loading: ["Locking the pens", "Feeding the parrot", "Putting the kettle on"],
   },
+  campsite: {
+    chapter: "Chapter 3 · The big wild",
+    title: "The campsite",
+    intro: [
+      "The trees ran out at a river, and on this side of the river people are asleep in bags, or nearly, and one of them is cooking sausages. You have not eaten since the night before last, if the night shift counts, which it does not.",
+      "Something with a long red tail is watching the sausages as well. It has seen you. It does not seem worried.",
+    ],
+    start: "Smell the sausages",
+    outro: {
+      title: "Up",
+      text: [
+        "The trail goes up between the trees on the far bank, and keeps going up, and nobody on it is cooking anything.",
+        "You are fairly sure that home is over the top. You are not sure of anything else, and you are dry, mostly.",
+      ],
+    },
+    loading: ["Filling the river", "Pitching the tents", "Lighting the stove"],
+  },
 };
 
 /** The place that comes after `level`, or null after the last that there is. */

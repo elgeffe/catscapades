@@ -1016,6 +1016,25 @@ export const PROPS = {
       return group(bolt, knob);
     },
   },
+  stick: {
+    // A length of branch, wedged under a door to keep it open. Light, and not wedged very well: one swat and it goes.
+    shapes: [cube(0.04, 0.04, 0.34)],
+    mass: 0.12,
+    friction: 0.8,
+    loudness: 0.12,
+    sound: "wood",
+    radius: 0.17,
+    tint: 0x7a5a40,
+    carry: [0, 0, 0],
+    ccd: true,
+    build(tint) {
+      const branch = mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.34, 7), material("matte", tint));
+      branch.rotation.x = Math.PI / 2;
+      const twig = mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.08, 5), material("matte", tint), 0.02, 0, 0.06);
+      twig.rotation.set(Math.PI / 2, 0, -0.8);
+      return group(branch, twig);
+    },
+  },
   pineCone: {
     shapes: [cube(0.05, 0.05, 0.08)],
     mass: 0.04,
