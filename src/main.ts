@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GameAudio } from "./audio/audio";
+import { MAX_CHONK } from "./cat/anatomy";
 import { coatById, COATS } from "./cat/coat";
 import { createCommand } from "./cat/controller";
 import { Game } from "./game/game";
@@ -71,7 +72,7 @@ async function boot(): Promise<void> {
   // The address bar wins over what was saved, so that a link can show a particular cat.
   settings.quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? settings.quality;
   settings.coat = coatById(params.get("coat") ?? settings.coat).id;
-  settings.chonk = Math.min(1, Math.max(0, number("chonk", settings.chonk)));
+  settings.chonk = Math.min(MAX_CHONK, Math.max(0, number("chonk", settings.chonk)));
   // A picture is of the flat unless it says otherwise; a game picks up where the player left off.
   const progress = loadProgress();
   const asked = params.get("level");
