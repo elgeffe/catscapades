@@ -51,10 +51,27 @@ export interface Task {
   hidden: boolean;
 }
 
+/** Anything that can be written down and read back again. */
+export type Kept = null | boolean | number | string | readonly Kept[] | { readonly [key: string]: Kept };
+
 /** What the watcher of a place is given to tick things off with. */
 export interface Ticker {
   advance(id: TaskId): void;
   get(id: TaskId): Task;
+  /**
+   * For a watcher with something of its own to remember across a
+   * checkpoint: a choice made, a count kept, what is on the back of the
+   * page. `save` is asked at every tick; `load` is handed back what it said
+   * when the game carries on from there. Call it once, while watching starts.
+   */
+  keep(save: () => Kept, load: (kept: Kept) => void): void;
+}
+
+/** How the list stood at a tick: enough to put it back as it was. */
+export interface ListState {
+  readonly tasks: readonly { readonly id: string; readonly count: number; readonly done: boolean; readonly hidden: boolean }[];
+  /** What each watcher asked to keep, in the order it asked. */
+  readonly kept: readonly Kept[];
 }
 
 export interface ListSpec {
@@ -85,6 +102,7 @@ export class Tasks {
   private readonly look: (dt: number) => void;
   /** When the newest thing on the list turned up: what happened at that very moment was done for the one before. */
   private revealed = -1;
+  private readonly keepers: { save: () => Kept; load: (kept: Kept) => void }[] = [];
 
   constructor(private readonly simulation: Simulation) {
     const spec = LISTS[simulation.levelId];
@@ -101,7 +119,47 @@ export class Tasks {
     }));
     for (const task of this.list) this.byId.set(task.id, task);
     this.last = this.list[this.list.length - 1] as Task;
-    this.look = spec.watch(simulation, { advance: (id) => this.advance(id), get: (id) => this.get(id) });
+    this.look = spec.watch(simulation, {
+      advance: (id) => this.advance(id),
+      get: (id) => this.get(id),
+      keep: (save, load) => void this.keepers.push({ save, load }),
+    });
+  }
+
+  /** How the list stands, for a checkpoint. */
+  snapshot(): ListState {
+    return {
+      tasks: this.list.map(({ id, count, done, hidden }) => ({ id, count, done, hidden })),
+      kept: this.keepers.map((keeper) => keeper.save()),
+    };
+  }
+
+  /**
+   * Puts the list back as a checkpoint had it, without telling anybody: it
+   * is as if it had always been so. Lines it does not know of (a list that
+   * has changed since) are left as they start.
+   */
+  restore(state: ListState): void {
+    for (const mark of state.tasks) {
+      const task = this.byId.get(mark.id as TaskId);
+      if (!task) continue;
+      task.count = Math.min(task.goal, Math.max(0, Math.floor(mark.count)));
+      task.done = mark.done || task.count >= task.goal;
+      if (task.done) task.count = task.goal;
+      task.hidden = mark.hidden && !task.done;
+    }
+    this.finished = this.last.done;
+    // A tick is kept before whatever it brings on to the list turns up: bring that on now.
+    if (this.spec.order === "steps") {
+      const next = this.list.find((task) => !task.done);
+      if (next) next.hidden = false;
+    } else if (this.last.hidden && this.list.filter((task) => task !== this.last && !task.done).length <= (this.spec.spare ?? 0)) {
+      this.last.hidden = false;
+    }
+    this.keepers.forEach((keeper, index) => {
+      const kept = state.kept[index];
+      if (kept !== undefined) keeper.load(kept);
+    });
   }
 
   get(id: TaskId): Task {
