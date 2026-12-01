@@ -19,6 +19,7 @@ import type { InputState } from "./input";
 import type { LevelId } from "../world/levels";
 import { Simulation } from "./simulation";
 import { STORY } from "./story";
+import type { Checkpoint } from "./saves";
 import { Tasks } from "./tasks";
 
 /**
@@ -90,6 +91,8 @@ export class Game {
   private readonly grower: CatGrower;
   /** The cat as it has been asked for, which it may not have finished growing into yet. */
   private build: CatBuild;
+  /** The ground under the middle of the cat the last time it was on its feet and nobody had hold of it, and which way it faced. */
+  private readonly safe = { at: new THREE.Vector3(), yaw: 0 };
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -154,6 +157,8 @@ export class Game {
     scene.add(this.aimMarker);
 
     this.tasks = new Tasks(simulation);
+    this.safe.at.copy(simulation.level.catStart.position);
+    this.safe.yaw = simulation.level.catStart.yaw;
     const stats = this.stats;
     simulation.listen({
       fall: () => (stats.knocked += 1),
@@ -234,6 +239,7 @@ export class Game {
     const step = Math.min(dt / steps, 1 / 24);
     for (let index = 0; index < steps; index += 1) {
       this.simulation.step(step, command);
+      this.noteSafePlace();
       this.tasks.update(step);
       // Buttons that fire once must not fire again in the same frame.
       if (index === 0 && steps > 1) {
@@ -302,6 +308,54 @@ export class Game {
 
   render(): void {
     this.graphics.render();
+  }
+
+  /**
+   * Somewhere to put the cat back to: on its own four feet, on something
+   * level, and not in the air, in anybody's hands or hanging off anything.
+   */
+  private noteSafePlace(): void {
+    const controller = this.simulation.controller;
+    if (controller.held || controller.jump.active || controller.hang.active || controller.spooked > 0) return;
+    const locomotion = this.simulation.cat.locomotion;
+    const front = locomotion.frontPoint;
+    const rear = locomotion.rearPoint;
+    if (Math.abs(front.y - rear.y) > 0.04) return;
+    this.safe.at.addVectors(front, rear).multiplyScalar(0.5);
+    this.safe.yaw = locomotion.yaw;
+  }
+
+  /** How things stand, to be carried on from later. */
+  checkpoint(): Checkpoint {
+    const simulation = this.simulation;
+    const carried = simulation.carried;
+    const index = carried ? simulation.props.all.indexOf(carried) : -1;
+    const round = (value: number): number => Math.round(value * 1000) / 1000;
+    return {
+      list: this.tasks.snapshot(),
+      at: [round(this.safe.at.x), round(this.safe.at.y), round(this.safe.at.z)],
+      yaw: round(this.safe.yaw),
+      carrying: index >= 0 ? index : null,
+      seconds: Math.round(this.time),
+      stats: { ...this.stats },
+    };
+  }
+
+  /** Carries on from a checkpoint, in a place that has only just been built. */
+  resume(checkpoint: Checkpoint): void {
+    const simulation = this.simulation;
+    this.tasks.restore(checkpoint.list);
+    const at = new THREE.Vector3(...checkpoint.at);
+    simulation.teleport(at, checkpoint.yaw);
+    this.safe.at.copy(at);
+    this.safe.yaw = checkpoint.yaw;
+    const prop = checkpoint.carrying === null ? undefined : simulation.props.all[checkpoint.carrying];
+    if (prop) simulation.giveToCat(prop);
+    this.time = checkpoint.seconds;
+    Object.assign(this.stats, checkpoint.stats);
+    simulation.cat.centre(centre);
+    this.camera.snap(centre, checkpoint.yaw);
+    this.present(0);
   }
 
   /** The day's figures, for the end card. */

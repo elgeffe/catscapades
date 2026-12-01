@@ -325,12 +325,23 @@ account of the trip: friends made, enemies made, things taken.
 
 ## Saving, checkpoints and starting again
 
-*Design only, except where it says otherwise.*
+**What there is today (built):** three baskets, each its own cat (name,
+coat, chonkiness) with its own place in the story. Every tick on the list
+is a checkpoint: the list as it stood, anything a watcher asked to keep, the
+last place the cat was safely on its feet, what it had in its mouth, and the
+time and figures for the end card. A paw print shows in the corner when it
+is kept. The title screen offers "Carry on" (with how much is done) and
+"Start this again", which asks first; the pause screen has "Back to the
+last tick" beside it. Each place keeps its own last tick, so playing an
+earlier place again does not lose the later one. If the browser will not
+keep anything, the game says so once and plays on. All of this lives in
+`src/game/saves.ts`, and a new place gets it without doing anything; a
+watcher with something of its own to remember (a choice, a count) calls
+`ticker.keep(save, load)`.
 
-**What there is today (built):** the game remembers which level was reached
-and the player's settings, and the pause screen has "Start this again",
-which starts the level from the top. Nothing inside a level is kept: close
-the tab at eleven ticks out of thirteen and they are gone.
+Not yet: things a remaining line depends on being left where the cat left
+them (the room is simply tidy), being caught as a checkpoint, a record of
+choices carried between places, and "carry on from here" in the picker.
 
 **What it should be:**
 

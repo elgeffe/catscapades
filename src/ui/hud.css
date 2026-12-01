@@ -634,3 +634,70 @@
     display: none;
   }
 }
+
+/* ---- keeping things ------------------------------------------------------------------------- */
+
+/* A paw print in the corner for a moment, each time a tick is kept. */
+.paw {
+  position: absolute;
+  right: 26px;
+  bottom: 24px;
+  width: 34px;
+  height: 34px;
+  fill: #fdf6e7;
+  filter: drop-shadow(0 2px 6px rgba(20, 12, 8, 0.55));
+  opacity: 0;
+  transform: scale(0.7) rotate(-14deg);
+  transition: opacity 0.35s, transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+.paw[data-show="true"] {
+  opacity: 0.9;
+  transform: scale(1) rotate(-14deg);
+}
+
+.paw svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* How far the list had got, under "Carry on". */
+#hud .buttons button small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+/* A button that is asking whether it is sure. */
+#hud button.asking {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.baskets {
+  align-items: center;
+  margin-top: 12px;
+}
+
+.baskets .label {
+  margin-right: 4px;
+  font: 700 12px/1.3 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f2b34c;
+}
+
+#hud .baskets button.empty {
+  font-style: italic;
+  opacity: 0.75;
+}
+
+#hud .baskets button.quiet {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  opacity: 0.7;
+}
