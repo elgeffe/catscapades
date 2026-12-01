@@ -220,6 +220,8 @@ export class Game {
     command.sneak = input.sneak;
     command.jump = input.jump;
     command.scratch = input.scratch;
+    command.puff = input.puff;
+    command.blink = input.blink;
     command.swipe = input.swipe;
     command.paw = input.paw;
     command.grab = input.grab;

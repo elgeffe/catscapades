@@ -795,6 +795,208 @@ export const PROPS = {
       );
     },
   },
+  // ---- the city ------------------------------------------------------------------------------
+  bigFish: {
+    // A great deal bigger than the last one: as long as the cat's back, and carried by the middle with both ends hanging.
+    shapes: [cube(0.09, 0.05, 0.42)],
+    mass: 0.4,
+    friction: 0.5,
+    linearDamping: 0.4,
+    angularDamping: 1,
+    loudness: 0.1,
+    sound: "soft",
+    radius: 0.2,
+    tint: 0x8fa9bd,
+    carry: [0, 0, 0],
+    ccd: true,
+    build(tint) {
+      const body = mesh(new THREE.SphereGeometry(0.05, 16, 12), material("plastic", tint));
+      body.scale.set(0.62, 0.85, 3.6);
+      const belly = mesh(new THREE.SphereGeometry(0.046, 14, 10), material("plastic", 0xe4e9ec), 0, -0.012, 0.01);
+      belly.scale.set(0.6, 0.6, 3.2);
+      const tail = mesh(new THREE.ConeGeometry(0.06, 0.09, 4), material("plastic", 0x6f8799), 0, 0, -0.2);
+      tail.rotation.x = Math.PI / 2;
+      tail.scale.x = 0.25;
+      const fin = mesh(new THREE.ConeGeometry(0.03, 0.05, 4), material("plastic", 0x6f8799), 0, 0.045, -0.02);
+      fin.scale.x = 0.2;
+      const eye = mesh(new THREE.SphereGeometry(0.007, 8, 6), material("matte", 0x111111), 0.024, 0.012, 0.13);
+      const other = mesh(new THREE.SphereGeometry(0.007, 8, 6), material("matte", 0x111111), -0.024, 0.012, 0.13);
+      return group(body, belly, tail, fin, eye, other);
+    },
+  },
+  bucket: {
+    // Ice and what it has melted to. It stands by somebody's feet.
+    shapes: [cyl(0.13, 0.12)],
+    mass: 1.3,
+    friction: 0.6,
+    angularDamping: 0.5,
+    loudness: 0.8,
+    sound: "metal",
+    liquid: 0xb9d6e6,
+    radius: 0.15,
+    tint: 0x9aa3ab,
+    build(tint) {
+      const ice = mesh(new THREE.CircleGeometry(0.108, 20), material("ceramic", 0xe8f2f7), 0, 0.1, 0);
+      ice.rotation.x = -Math.PI / 2;
+      ice.name = "liquid";
+      const handle = mesh(new THREE.TorusGeometry(0.11, 0.005, 6, 20, Math.PI), material("metal", tint), 0, 0.13, 0);
+      return group(mesh(vessel(0.095, 0.12, 0.26, 0.005, 24), material("metal", tint)), ice, handle);
+    },
+  },
+  flowerBucket: {
+    // A bucket of cut flowers, all of one colour: the tint is the flowers'.
+    shapes: [cyl(0.12, 0.1)],
+    mass: 1.2,
+    friction: 0.7,
+    angularDamping: 0.6,
+    loudness: 0.5,
+    sound: "plastic",
+    radius: 0.13,
+    tint: 0xd9573f,
+    build(tint) {
+      const parts: THREE.Object3D[] = [mesh(vessel(0.08, 0.1, 0.24, 0.006, 20), material("plastic", 0x2f3a36))];
+      for (let index = 0; index < 7; index += 1) {
+        const angle = (index / 7) * Math.PI * 2;
+        const out = index === 0 ? 0 : 0.055;
+        const height = 0.2 + (index % 3) * 0.03;
+        const stem = mesh(new THREE.CylinderGeometry(0.003, 0.003, height, 5), material("matte", 0x5f8a4a), Math.sin(angle) * out * 0.6, height / 2 - 0.02, Math.cos(angle) * out * 0.6);
+        const bloom = mesh(new THREE.SphereGeometry(0.034, 10, 8), material("matte", tint), Math.sin(angle) * out, height, Math.cos(angle) * out);
+        bloom.scale.y = 0.7;
+        parts.push(stem, bloom);
+      }
+      return group(...parts);
+    },
+  },
+  flower: {
+    shapes: [cube(0.04, 0.03, 0.2)],
+    mass: 0.03,
+    friction: 0.9,
+    loudness: 0.02,
+    sound: "soft",
+    radius: 0.09,
+    tint: 0xd9573f,
+    carry: [0, 0, 0.03],
+    ccd: true,
+    build(tint) {
+      const stem = mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.2, 5), material("matte", 0x5f8a4a));
+      stem.rotation.x = Math.PI / 2;
+      const bloom = mesh(new THREE.SphereGeometry(0.03, 10, 8), material("matte", tint), 0, 0, 0.1);
+      bloom.scale.z = 0.7;
+      return group(stem, bloom);
+    },
+  },
+  newspaper: {
+    shapes: [cube(0.3, 0.02, 0.22)],
+    mass: 0.12,
+    friction: 0.9,
+    loudness: 0.04,
+    sound: "paper",
+    radius: 0.16,
+    tint: 0xe9e4d6,
+    build(tint) {
+      return group(
+        mesh(box(0.3, 0.014, 0.22, 0.004), material("matte", tint)),
+        mesh(box(0.24, 0.002, 0.03), material("matte", 0x2c2d31), 0, 0.008, -0.07),
+        mesh(box(0.11, 0.002, 0.09), material("matte", 0x8c98a4), -0.06, 0.008, 0.03),
+      );
+    },
+  },
+  peg: {
+    // A clothes peg, a good deal bigger than life so that it can be seen from across a roof.
+    shapes: [cube(0.03, 0.09, 0.03)],
+    mass: 0.04,
+    friction: 0.8,
+    loudness: 0.12,
+    sound: "wood",
+    radius: 0.045,
+    tint: 0xd8b889,
+    carry: [0, 0, 0],
+    ccd: true,
+    build(tint) {
+      return group(mesh(box(0.012, 0.09, 0.028, 0.003), material("matte", tint), -0.008, 0, 0), mesh(box(0.012, 0.09, 0.028, 0.003), material("matte", tint), 0.008, 0, 0), mesh(new THREE.TorusGeometry(0.012, 0.003, 6, 12), material("metal", 0xc7ccd1), 0, 0.01, 0));
+    },
+  },
+  scrap: {
+    // What comes out of a kitchen's back door: the end of something.
+    shapes: [cube(0.07, 0.035, 0.11)],
+    mass: 0.09,
+    friction: 0.9,
+    loudness: 0.05,
+    sound: "soft",
+    radius: 0.07,
+    tint: 0xb97a55,
+    carry: [0, 0, 0],
+    ccd: true,
+    build(tint) {
+      const meat = mesh(new THREE.SphereGeometry(0.035, 10, 8), material("plastic", tint));
+      meat.scale.set(1, 0.5, 1.5);
+      const bone = mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 6), material("ceramic", 0xf3efe7), 0, 0.004, -0.04);
+      bone.rotation.x = Math.PI / 2;
+      return group(meat, bone);
+    },
+  },
+  keys: {
+    shapes: [cube(0.09, 0.02, 0.12)],
+    mass: 0.12,
+    friction: 0.7,
+    loudness: 0.6,
+    sound: "metal",
+    radius: 0.07,
+    tint: 0xc9a13c,
+    carry: [0, 0, -0.03],
+    ccd: true,
+    build(tint) {
+      const ring = mesh(new THREE.TorusGeometry(0.028, 0.004, 6, 18), material("metal", 0xc7ccd1), 0, 0, -0.03);
+      ring.rotation.x = Math.PI / 2;
+      const parts: THREE.Object3D[] = [ring];
+      for (const [x, turn] of [[-0.022, -0.5], [0, 0], [0.024, 0.45]] as const) {
+        const key = mesh(box(0.014, 0.004, 0.07), material("metal", tint), x, 0, 0.02);
+        key.rotation.y = turn;
+        parts.push(key);
+      }
+      return group(...parts);
+    },
+  },
+  torch: {
+    shapes: [cube(0.05, 0.05, 0.22)],
+    mass: 0.3,
+    friction: 0.7,
+    loudness: 0.45,
+    sound: "plastic",
+    radius: 0.11,
+    tint: 0x2c2d31,
+    carry: [0, 0, 0],
+    ccd: true,
+    build(tint) {
+      const barrel = mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 12), material("plastic", tint), 0, 0, -0.03);
+      barrel.rotation.x = Math.PI / 2;
+      const head = mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.06, 14), material("plastic", tint), 0, 0, 0.075);
+      head.rotation.x = Math.PI / 2;
+      const lens = mesh(new THREE.CircleGeometry(0.026, 14), material("glow", 0xfff1c9), 0, 0, 0.106);
+      return group(barrel, head, lens);
+    },
+  },
+  net: {
+    // The business end of a catching pole: a hoop and a bag of mesh.
+    shapes: [cube(0.3, 0.06, 0.34)],
+    mass: 0.35,
+    friction: 0.8,
+    loudness: 0.25,
+    sound: "soft",
+    radius: 0.2,
+    tint: 0x4f7b83,
+    carry: [0, 0, -0.16],
+    ccd: true,
+    build(tint) {
+      const hoop = mesh(new THREE.TorusGeometry(0.14, 0.008, 6, 22), material("metal", 0xc7ccd1), 0, 0, 0.03);
+      hoop.rotation.x = Math.PI / 2;
+      const bag = mesh(new THREE.SphereGeometry(0.135, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), material("fabric", tint), 0, 0, 0.03);
+      bag.scale.y = 0.45;
+      const grip = mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.12, 8), material("plastic", 0x2c2d31), 0, 0, -0.16);
+      grip.rotation.x = Math.PI / 2;
+      return group(hoop, bag, grip);
+    },
+  },
 } satisfies Record<string, PropSpec>;
 
 export type PropKind = keyof typeof PROPS;
