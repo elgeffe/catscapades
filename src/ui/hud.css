@@ -122,20 +122,17 @@
   transform: rotate(40deg) scale(0.8);
 }
 
-.task.done .text::after {
-  content: "";
-  position: absolute;
-  left: -3px;
-  right: -3px;
-  top: 52%;
-  height: 2px;
-  background: var(--ink-soft);
-  border-radius: 2px;
-  transform: rotate(-0.8deg);
-  transform-origin: 0 50%;
+/* The strike is the words' own background, a thin band a little under the middle of each line. On an inline span
+   that is cut and drawn again on every line it wraps onto (box-decoration-break), so two lines get two strikes. */
+.task.done .words {
+  padding: 0 3px;
+  margin: 0 -3px;
+  background: linear-gradient(var(--ink-soft), var(--ink-soft)) no-repeat 0 55% / 100% 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
-.task.fresh .text::after {
+.task.fresh .words {
   animation: strike 0.45s ease-out both;
 }
 
@@ -149,8 +146,8 @@
 }
 
 @keyframes strike {
-  from { transform: rotate(-0.8deg) scaleX(0); }
-  to { transform: rotate(-0.8deg) scaleX(1); }
+  from { background-size: 0% 2px; }
+  to { background-size: 100% 2px; }
 }
 
 @keyframes tick {
