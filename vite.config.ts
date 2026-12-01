@@ -10,13 +10,15 @@ export default defineConfig({
     host: true,
   },
   build: {
+    target: "es2022",
+    chunkSizeWarningLimit: 3200,
     rollupOptions: {
-      // `viewer.html` is a development tool rather than part of the game entry
-      // point, but it ships in the same build so the model-viewer skill can
-      // drive a production preview without a second toolchain.
+      // `lab.html` is the creature lab: the cat on its own, with every
+      // simulation layer inspectable. It ships beside the game so a production
+      // preview can be reviewed without a second toolchain.
       input: {
         game: resolve(root, "index.html"),
-        viewer: resolve(root, "viewer.html"),
+        lab: resolve(root, "lab.html"),
       },
     },
   },

@@ -1,99 +1,383 @@
 import * as THREE from "three";
-import "./styles.css";
-import { InputController } from "./input";
-import { CatscapadesGame } from "./game";
-import { loadSettings, saveSettings, type GameSettings } from "./settings";
+import { GameAudio } from "./audio/audio";
+import { coatById, COATS } from "./cat/coat";
+import { createCommand } from "./cat/controller";
+import { Game } from "./game/game";
+import { createInputState, Input } from "./game/input";
+import { Script } from "./game/script";
+import { loadSettings, saveSettings } from "./game/settings";
+import { Hud, type Prompt } from "./ui/hud";
 
-const canvas = requireElement<HTMLCanvasElement>("#game");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+/**
+ * Start-up, and the loop that runs the game.
+ *
+ *   index.html                     the game
+ *   index.html?shot=1&...          one frame, for automated screenshots:
+ *     skip=<seconds>               let this much of the day go by first, cat asleep where it lay
+ *     at=x,y,z,yaw°                where the cat starts
+ *     fly=x,y,z                    where the fly is sitting, and stays
+ *     put=kind:x,y,z,yaw°          one of those things, somewhere else: as often as wanted
+ *     drive=<script>               what it does first (see game/script.ts)
+ *     t=<seconds>                  how long to let things settle afterwards
+ *     cam=x,y,z&look=x,y,z&fov=    a fixed camera instead of the one that follows
+ *     orbit=yaw°,pitch°,distance   where the following camera sits
+ *     hud=play|title|pause|end     draw the heads-up display as well
+ *     list=0                       with the to-do list folded away, as Tab leaves it
+ *     q=low|medium|high  coat=  chonk=  shells=
+ */
 
-let settings = loadSettings();
-const input = new InputController((method) => document.body.dataset.input = method);
-const game = await CatscapadesGame.create(
-  renderer,
-  requireElement("#objectives"),
-  requireElement("#prompt"),
-  requireElement("#toast"),
-  requireElement("#camera-label"),
-  requireElement("#success-screen"),
-);
-game.applySettings(settings);
+declare global {
+  interface Window {
+    __ready?: boolean;
+    __info?: unknown;
+    __game?: Game;
+    /** The sound, for a meter to be hung on. */
+    __audio?: GameAudio;
+  }
+}
 
-const pauseScreen = requireElement("#pause-screen");
-let paused = false;
-const setPaused = (value: boolean): void => {
-  paused = value;
-  game.setPaused(value);
-  pauseScreen.classList.toggle("visible", value);
+const params = new URLSearchParams(location.search);
+const number = (name: string, fallback: number): number => {
+  const raw = params.get(name);
+  return raw === null || raw === "" || Number.isNaN(Number(raw)) ? fallback : Number(raw);
 };
-requireElement<HTMLButtonElement>("#resume-button").addEventListener("click", () => setPaused(false));
-requireElement<HTMLButtonElement>("#pause-restart-button").addEventListener("click", () => game.restart());
+const numbers = (name: string): number[] | null => {
+  const raw = params.get(name);
+  if (raw === null) return null;
+  const values = raw.split(",").map(Number);
+  return values.every((value) => Number.isFinite(value)) ? values : null;
+};
 
-const bindSettings = (): void => {
-  const master = requireElement<HTMLInputElement>("#master-volume");
-  const effects = requireElement<HTMLInputElement>("#effects-volume");
-  const music = requireElement<HTMLInputElement>("#music-volume");
-  const graphics = requireElement<HTMLSelectElement>("#graphics-quality");
-  const reducedMotion = requireElement<HTMLInputElement>("#reduced-motion");
-  const highContrast = requireElement<HTMLInputElement>("#high-contrast");
-  master.value = String(settings.masterVolume);
-  effects.value = String(settings.effectsVolume);
-  music.value = String(settings.musicVolume);
-  graphics.value = settings.graphics;
-  reducedMotion.checked = settings.reducedMotion;
-  highContrast.checked = settings.highContrast;
-  const update = (): void => {
-    settings = {
-      masterVolume: Number(master.value),
-      effectsVolume: Number(effects.value),
-      musicVolume: Number(music.value),
-      graphics: graphics.value as GameSettings["graphics"],
-      reducedMotion: reducedMotion.checked,
-      highContrast: highContrast.checked,
-    };
-    saveSettings(settings);
-    game.applySettings(settings);
+const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
+const loading = document.querySelector<HTMLElement>("#loading")!;
+const loadingLabel = document.querySelector<HTMLElement>("#loading-label")!;
+const capture = params.get("shot") === "1";
+const coats = COATS.map((coat) => ({ id: coat.id, label: coat.label }));
+
+function fail(error: unknown): void {
+  console.error(error);
+  loading.hidden = false;
+  loadingLabel.textContent = `Something went wrong: ${error instanceof Error ? error.message : String(error)}`;
+  window.__info = { error: String(error) };
+  window.__ready = true;
+}
+
+async function boot(): Promise<void> {
+  const settings = loadSettings();
+  // The address bar wins over what was saved, so that a link can show a particular cat.
+  settings.quality = (["low", "medium", "high"] as const).find((name) => name === params.get("q")) ?? settings.quality;
+  settings.coat = coatById(params.get("coat") ?? settings.coat).id;
+  settings.chonk = Math.min(1, Math.max(0, number("chonk", settings.chonk)));
+  const game = await Game.create(canvas, {
+    quality: settings.quality,
+    coat: settings.coat,
+    chonk: settings.chonk,
+    shells: params.has("shells") ? number("shells", 24) : undefined,
+    onProgress: async (label) => {
+      loadingLabel.textContent = label;
+      // Let the page paint before the next slow thing.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    },
+  });
+  window.__game = game;
+  loading.hidden = true;
+
+  if (capture) {
+    game.resize(window.innerWidth, window.innerHeight, 1);
+    runCapture(game);
+    return;
+  }
+
+  // ---- the picture: as sharp as the machine can manage at a decent rate -------------------
+  const ceiling = (): number => Math.min(window.devicePixelRatio, settings.quality === "low" ? 1 : 1.75);
+  let sharpness = 1;
+  const resize = (): void => game.resize(window.innerWidth, window.innerHeight, ceiling() * sharpness);
+  resize();
+  window.addEventListener("resize", resize);
+
+  const hud = new Hud(document.body, game.tasks.list, settings, coats);
+  const audio = new GameAudio();
+  window.__audio = audio;
+  audio.setVolume(settings.volume);
+  const input = new Input(canvas);
+  const BASE_SENSITIVITY = input.sensitivity;
+  type Mode = "title" | "play" | "pause" | "end";
+  let mode: Mode = "title";
+  const applySettings = (): void => {
+    input.sensitivity = BASE_SENSITIVITY * settings.sensitivity;
+    input.invertY = settings.invertY;
+    audio.setVolume(settings.volume);
+    audio.setMusic(settings.music && mode !== "end");
   };
-  [master, effects, music, graphics, reducedMotion, highContrast]
-    .forEach((element) => element.addEventListener("change", update));
-  master.addEventListener("input", update);
-  effects.addEventListener("input", update);
-  music.addEventListener("input", update);
-};
-bindSettings();
+  applySettings();
 
-// Development-only handle used by the capture tooling in `scripts/`.
-if (import.meta.env.DEV) {
-  (window as unknown as { __catscapades?: unknown }).__catscapades = game;
-}
+  const simulation = game.simulation;
+  const catPoint = new THREE.Vector3();
+  const humanPoint = new THREE.Vector3();
+  simulation.listen(
+    audio.listener({
+      cat: () => simulation.cat.centre(catPoint),
+      human: () => (simulation.human ? humanPoint.copy(simulation.human.position).setY(1.5) : null),
+    }),
+  );
+  simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
 
-const startScreen = requireElement("#start-screen");
-requireElement<HTMLButtonElement>("#start-button").addEventListener("click", () => {
-  startScreen.classList.remove("visible");
-  game.start();
-});
-requireElement<HTMLButtonElement>("#restart-button").addEventListener("click", () => game.restart());
+  let ending = -1;
+  let ended = false;
+  let usingPad = false;
 
-function frame(): void {
-  const frameInput = input.read();
-  if (frameInput.pausePressed && game.hasStarted()) setPaused(!paused);
-  if (frameInput.debugPressed) game.toggleDebug();
-  game.update(frameInput);
+  game.tasks.onProgress = (task) => {
+    hud.progress(task);
+    if (task.done) audio.tick();
+  };
+  game.tasks.onFinished = () => {
+    // Let the nap settle in before the curtain.
+    ending = 3.2;
+  };
+
+  const play = (): void => {
+    if (mode === "title") game.followCat();
+    mode = "play";
+    hud.showPlay();
+    audio.start();
+    audio.resume();
+    // Back from the end of the day, the tune starts again; back from a pause, it was never stopped.
+    audio.setMusic(settings.music);
+    if (!usingPad) input.lock();
+    canvas.focus();
+  };
+  const pause = (): void => {
+    if (mode !== "play") return;
+    mode = "pause";
+    hud.showPause();
+    audio.suspend();
+    input.unlock();
+  };
+  const finish = (): void => {
+    mode = "end";
+    ended = true;
+    hud.showEnd(game.day);
+    // The day's last notes are the fanfare's, in a key of its own.
+    audio.setMusic(false);
+    audio.fanfare();
+    input.unlock();
+  };
+
+  hud.onStart = play;
+  hud.onResume = play;
+  hud.onRestart = () => location.reload();
+  hud.onSettings = (_settings, changed, settled) => {
+    if (settled) saveSettings(settings);
+    // The cat is changed where it stands, and the picture as it is being drawn: nothing is started again.
+    if (changed === "coat") game.setCoat(settings.coat);
+    else if (changed === "chonk") game.setChonk(settings.chonk);
+    else if (changed === "quality") {
+      game.setQuality(settings.quality);
+      resize();
+    } else applySettings();
+  };
+  hud.showTitle();
+  game.faceCat();
+
+  canvas.addEventListener("click", () => {
+    if (mode === "play") input.lock();
+  });
+  document.addEventListener("pointerlockchange", () => {
+    // Escape takes the pointer back before the page hears about the key: treat that as pause.
+    if (!input.locked && mode === "play" && !usingPad) pause();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pause();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (mode === "title" && (event.code === "Enter" || event.code === "Space")) play();
+  });
+
+  const still = createInputState();
+  const prompts: Prompt[] = [];
+  const place = { x: 0, y: 0, ahead: false };
+  const head = new THREE.Vector3();
+  let last = performance.now();
+  let average = 1 / 60;
+  let slow = 0;
+  let fast = 0;
+  let settled = 0;
+
+  const frame = (now: number): void => {
+    const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    const state = input.poll(dt);
+    usingPad = state.gamepad;
+
+    // Give up sharpness before giving up smoothness, and take it back only when there is plenty to
+    // spare. This comes before drawing: changing the size of the picture wipes it.
+    if (mode === "play") {
+      average += (dt - average) * 0.06;
+      settled += dt;
+      slow = average > 1 / 42 ? slow + dt : 0;
+      fast = average < 1 / 57 ? fast + dt : 0;
+      if (slow > 1.5 && sharpness > 0.5) {
+        sharpness = Math.max(0.5, sharpness * 0.84);
+        slow = 0;
+        settled = 0;
+        resize();
+      } else if (fast > 8 && settled > 40 && sharpness < 1) {
+        sharpness = Math.min(1, sharpness / 0.9);
+        fast = 0;
+        settled = 0;
+        resize();
+      }
+    }
+
+    if (mode === "title") {
+      if (state.gamepad && (state.jump || state.pause)) play();
+      else {
+        game.drift(dt);
+        game.update(dt, still);
+      }
+    } else if (mode === "play") {
+      if (state.pause) pause();
+      else {
+        if (state.list) hud.toggleList();
+        game.update(dt, state);
+        if (ending > 0 && !ended) {
+          ending -= dt;
+          if (ending <= 0) finish();
+        }
+      }
+    } else if (state.pause || (state.gamepad && state.jump)) {
+      play();
+    }
+
+    if (mode === "play") {
+      hud.setPrompts(game.prompts(prompts), state.gamepad);
+      const controller = simulation.controller;
+      // Dozing off, the purr dies away to almost nothing; a yawn or a wash stops it.
+      const settled = controller.leisure.asleep ? 0.2
+        : controller.posture === "lie" ? 0.85
+        : controller.eating > 0 ? 0.7
+        : controller.posture === "sit" && controller.idle > 2 ? 0.45 : 0;
+      // A hand on it brings it on at once, asleep or not.
+      const content = controller.leisure.act !== "none" ? 0 : Math.max(settled, controller.bliss);
+      audio.setPurr(controller.spooked > 0 ? 0 : content, simulation.cat.rig.pose.breath);
+      const fly = simulation.fly;
+      audio.setBuzz(fly && fly.state === "flying" ? fly.position : null, fly ? fly.velocity.length() : 0);
+    } else {
+      // Nothing is moving while a card is up, and a fly that hangs in one place is not a fly.
+      audio.setBuzz(null);
+    }
+    if (game.speechPoint(head)) {
+      game.project(head, window.innerWidth, window.innerHeight, place);
+      hud.placeSpeech(place.x, place.y, place.ahead);
+    }
+    hud.update(dt);
+    audio.listen(game.graphics.camera);
+    game.render();
+
+    requestAnimationFrame(frame);
+  };
   requestAnimationFrame(frame);
+  window.__ready = true;
 }
-requestAnimationFrame(frame);
 
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden && game.hasStarted()) setPaused(true);
-});
+function runCapture(game: Game): void {
+  const simulation = game.simulation;
+  const cat = simulation.cat;
+  // The human's day goes by at its own pace: this is how to get a picture of the middle of it.
+  const idle = createCommand();
+  for (let skip = number("skip", 0); skip > 0; skip -= 1 / 60) simulation.step(1 / 60, idle);
+  const at = numbers("at");
+  if (at && at.length >= 3) simulation.teleport(new THREE.Vector3(at[0], at[1], at[2]), ((at[3] ?? 0) * Math.PI) / 180);
+  const sat = numbers("fly");
+  if (sat && sat.length >= 3) simulation.fly?.perchAt(new THREE.Vector3(sat[0], sat[1], sat[2]), 3600);
+  for (const entry of params.getAll("put")) {
+    // The first of that kind that has not been moved already.
+    const [kind, where] = entry.split(":");
+    const place = (where ?? "").split(",").map(Number);
+    const prop = simulation.props.all.find((candidate) => candidate.kind === kind && !candidate.disturbed);
+    if (!prop || place.length < 3 || !place.every((value) => Number.isFinite(value))) throw new Error(`Cannot put "${entry}".`);
+    simulation.props.place(prop, new THREE.Vector3(place[0], place[1], place[2]), ((place[3] ?? 0) * Math.PI) / 180);
+    prop.disturbed = true;
+  }
+  const centre = cat.centre(new THREE.Vector3());
+  const orbit = numbers("orbit");
+  game.camera.snap(centre, cat.locomotion.yaw);
+  if (orbit) {
+    game.camera.yaw = ((orbit[0] ?? 0) * Math.PI) / 180;
+    game.camera.pitch = ((orbit[1] ?? 17) * Math.PI) / 180;
+    game.camera.distance = orbit[2] ?? 1.55;
+    game.camera.snap(centre, game.camera.yaw);
+    game.camera.hands = orbit.length > 3 ? 10 : 0;
+  }
 
-function requireElement<T extends Element = HTMLElement>(selector: string): T {
-  const element = document.querySelector<T>(selector);
-  if (!element) throw new Error(`Missing element: ${selector}`);
-  return element;
+  const screen = params.get("hud");
+  const hud = screen ? new Hud(document.body, game.tasks.list, loadSettings(), coats) : null;
+  if (hud) {
+    simulation.listen({ says: (text, mood) => hud.speak(text, mood) });
+    game.tasks.onProgress = (task) => hud.progress(task);
+    hud.freeze();
+    hud.showPlay();
+    if (params.get("list") === "0") hud.toggleList();
+  }
+
+  const STEP = 1 / 60;
+  const script = new Script(params.get("drive") ?? "");
+  const settle = number("t", 0.5);
+  let remaining = script.duration + settle;
+  while (remaining > 0) {
+    cat.centre(centre);
+    const command = script.advance(STEP, { x: centre.x, z: centre.z, yaw: cat.locomotion.yaw });
+    if (orbit && orbit.length <= 3) game.camera.hands = 0;
+    game.advance(STEP, command);
+    hud?.update(STEP);
+    remaining -= STEP;
+  }
+  const cam = numbers("cam");
+  const look = numbers("look");
+  if (cam && cam.length === 3) {
+    const camera = game.graphics.camera;
+    camera.position.set(cam[0]!, cam[1]!, cam[2]!);
+    if (look && look.length === 3) camera.lookAt(look[0]!, look[1]!, look[2]!);
+    else camera.lookAt(cat.centre(centre));
+    camera.fov = number("fov", camera.fov);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+  if (hud) {
+    hud.setPrompts(game.prompts([]), params.get("pad") === "1");
+    const head = new THREE.Vector3();
+    const place = { x: 0, y: 0, ahead: false };
+    if (game.speechPoint(head)) {
+      game.project(head, window.innerWidth, window.innerHeight, place);
+      hud.placeSpeech(place.x, place.y, place.ahead);
+    }
+    if (screen === "title") {
+      hud.showTitle();
+      game.faceCat();
+      game.present(0);
+    } else if (screen === "pause") hud.showPause();
+    else if (screen === "end") hud.showEnd(game.day);
+  }
+  game.render();
+  const round = (value: number): number => Number(value.toFixed(3));
+  cat.centre(centre);
+  const human = simulation.human;
+  window.__info = {
+    cat: centre.toArray().map(round),
+    yaw: round((cat.locomotion.yaw * 180) / Math.PI),
+    gait: cat.locomotion.gait,
+    posture: simulation.controller.posture,
+    carrying: simulation.carried?.kind ?? null,
+    focus: simulation.focus?.kind ?? null,
+    human: human ? { at: [round(human.position.x), round(human.position.z)], doing: human.activity.kind, mood: human.mood } : null,
+    fly: simulation.fly ? { at: simulation.fly.position.toArray().map(round), state: simulation.fly.state } : null,
+    dot: simulation.dot.on ? { at: simulation.dot.position.toArray().map(round), pounced: simulation.dot.pounced } : null,
+    tasks: game.tasks.list.filter((task) => task.done).map((task) => task.id),
+    time: round(simulation.time),
+    drawCalls: game.graphics.renderer.info.render.calls,
+    triangles: game.graphics.renderer.info.render.triangles,
+  };
+  window.__ready = true;
 }
+
+boot().catch(fail);

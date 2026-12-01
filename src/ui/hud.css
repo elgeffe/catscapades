@@ -1,0 +1,552 @@
+/* Everything drawn over the game: the to-do note, prompts, speech and the menus. */
+
+#hud {
+  --paper: #f7efdc;
+  --paper-edge: #e6d9bd;
+  --ink: #3a2d27;
+  --ink-soft: #7b6a5d;
+  --accent: #d9573f;
+  --accent-dark: #b24430;
+  --hand: "Bradley Hand", "Segoe Print", "Chalkboard SE", "Comic Sans MS", "Comic Neue", cursive;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  color: var(--ink);
+  font: 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+#hud [hidden] {
+  display: none !important;
+}
+
+/* For automated screenshots: everything in its final state at once. */
+#hud.still,
+#hud.still *,
+#hud.still *::before,
+#hud.still *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ---- the to-do note --------------------------------------------------------------------- */
+
+.note {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  width: min(318px, 78vw);
+  padding: 16px 20px 12px 26px;
+  background:
+    linear-gradient(90deg, transparent 0 17px, rgba(217, 87, 63, 0.35) 17px 18.5px, transparent 18.5px),
+    repeating-linear-gradient(180deg, transparent 0 25px, rgba(70, 110, 150, 0.16) 25px 26px),
+    var(--paper);
+  border-radius: 3px 14px 4px 10px;
+  box-shadow: 0 12px 30px rgba(20, 12, 8, 0.38), 0 1px 0 var(--paper-edge) inset;
+  transform: rotate(-1.4deg);
+  transform-origin: 0 0;
+  transition: transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.1), opacity 0.2s;
+  font-family: var(--hand);
+}
+
+.note[data-open="false"] {
+  transform: rotate(-6deg) translate(-115%, -30px);
+  opacity: 0;
+}
+
+.note-title {
+  margin: 0 0 4px;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.note-title small {
+  float: right;
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+
+.note-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  min-height: 26px;
+  font-size: 16px;
+  line-height: 26px;
+}
+
+.task .box {
+  position: relative;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--ink);
+  border-radius: 3px 4px 2px 5px;
+  transform: translateY(2px) rotate(-3deg);
+}
+
+.task .count {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.task .text {
+  position: relative;
+}
+
+.task.done {
+  color: var(--ink-soft);
+}
+
+.task.done .box::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: -9px;
+  width: 8px;
+  height: 17px;
+  border: solid var(--accent);
+  border-width: 0 3px 3px 0;
+  border-radius: 2px;
+  transform: rotate(40deg) scale(0.8);
+}
+
+.task.done .text::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: 52%;
+  height: 2px;
+  background: var(--ink-soft);
+  border-radius: 2px;
+  transform: rotate(-0.8deg);
+  transform-origin: 0 50%;
+}
+
+.task.fresh .text::after {
+  animation: strike 0.45s ease-out both;
+}
+
+.task.fresh .box::after {
+  animation: tick 0.3s ease-out both;
+}
+
+.task.new {
+  animation: appear 0.6s ease-out both;
+  color: var(--accent-dark);
+}
+
+@keyframes strike {
+  from { transform: rotate(-0.8deg) scaleX(0); }
+  to { transform: rotate(-0.8deg) scaleX(1); }
+}
+
+@keyframes tick {
+  from { opacity: 0; transform: rotate(40deg) scale(1.8); }
+  to { opacity: 1; transform: rotate(40deg) scale(0.8); }
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
+}
+
+.note-foot {
+  margin-top: 8px;
+  font: 12px/1.3 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink-soft);
+  letter-spacing: 0.03em;
+}
+
+.tab {
+  position: absolute;
+  top: 22px;
+  left: 0;
+  padding: 7px 16px 7px 14px;
+  background: var(--paper);
+  border-radius: 0 12px 12px 0;
+  box-shadow: 0 6px 18px rgba(20, 12, 8, 0.32);
+  font-family: var(--hand);
+  font-size: 17px;
+  font-weight: 700;
+  transition: transform 0.25s ease-out, opacity 0.2s;
+}
+
+.tab[data-open="false"] {
+  transform: translateX(-110%);
+  opacity: 0;
+}
+
+.tab kbd {
+  margin-left: 8px;
+}
+
+/* ---- keys --------------------------------------------------------------------------------- */
+
+#hud kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 1px 7px 2px;
+  border-radius: 7px;
+  background: #fffaf0;
+  box-shadow: 0 2px 0 #cbbd9f, 0 0 0 1px rgba(58, 45, 39, 0.25);
+  color: var(--ink);
+  font: 600 13px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#hud kbd.pad {
+  border-radius: 999px;
+  background: var(--ink);
+  box-shadow: 0 2px 0 #1c1512;
+  color: #fffaf0;
+}
+
+/* ---- prompts ------------------------------------------------------------------------------ */
+
+.prompts {
+  position: absolute;
+  left: 50%;
+  bottom: 7vh;
+  display: flex;
+  gap: 12px;
+  transform: translateX(-50%);
+}
+
+.prompt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px 7px 9px;
+  border-radius: 999px;
+  background: rgba(34, 25, 20, 0.72);
+  color: #fdf6e7;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+  animation: pop 0.16s ease-out both;
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---- the toast when something is ticked off ------------------------------------------------- */
+
+.toast {
+  position: absolute;
+  top: 9vh;
+  left: 50%;
+  padding: 12px 26px 12px 20px;
+  background: var(--paper);
+  border-radius: 4px 14px 5px 12px;
+  box-shadow: 0 14px 34px rgba(20, 12, 8, 0.42);
+  font-family: var(--hand);
+  font-size: 23px;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -24px) rotate(-1.2deg);
+  transition: opacity 0.25s, transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+
+.toast[data-show="true"] {
+  opacity: 1;
+  transform: translate(-50%, 0) rotate(-1.2deg);
+}
+
+.toast .mark {
+  margin-right: 10px;
+  color: var(--accent);
+}
+
+.toast s {
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--ink-soft);
+}
+
+.toast small {
+  display: block;
+  margin-top: 2px;
+  font: 600 12px/1.3 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* ---- what the human says -------------------------------------------------------------------- */
+
+.speech {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 260px;
+  padding: 9px 15px 10px;
+  background: #fffdf6;
+  border-radius: 16px;
+  box-shadow: 0 8px 22px rgba(20, 12, 8, 0.35);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.18s;
+  will-change: transform;
+}
+
+.speech::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 18px;
+  height: 18px;
+  background: inherit;
+  border-radius: 3px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.speech[data-show="true"] {
+  opacity: 1;
+}
+
+.speech[data-edge="true"]::after {
+  display: none;
+}
+
+.speech[data-mood="cross"] { color: #a3301c; }
+.speech[data-mood="alarmed"] { color: #a3301c; font-size: 20px; }
+.speech[data-mood="fond"] { color: #3f6b46; }
+.speech[data-mood="calm"] { color: var(--ink-soft); font-weight: 600; }
+
+/* ---- screens: title, pause, the end ---------------------------------------------------------- */
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4vw;
+  padding: 6vh 6vw;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(27, 20, 16, 0) 30%, rgba(27, 20, 16, 0.78) 100%);
+  color: #fdf6e7;
+  pointer-events: auto;
+  animation: fade 0.35s ease-out both;
+}
+
+.screen.centre {
+  align-items: center;
+  justify-content: center;
+  background: rgba(27, 20, 16, 0.62);
+  backdrop-filter: blur(5px);
+}
+
+/* The cat can be given another coat from here, and has to be seen to be: the cards
+   stand to either side of it, and the middle of the picture is left clear and sharp. */
+.screen.pause {
+  justify-content: space-between;
+  background: linear-gradient(90deg, rgba(27, 20, 16, 0.66) 0%, rgba(27, 20, 16, 0.1) 40%, rgba(27, 20, 16, 0.1) 60%, rgba(27, 20, 16, 0.66) 100%);
+  backdrop-filter: none;
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.wordmark {
+  margin: 0;
+  font: 800 clamp(48px, 9vw, 124px)/0.92 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -0.035em;
+  text-shadow: 0 6px 30px rgba(0, 0, 0, 0.45);
+}
+
+.wordmark em {
+  color: #f2b34c;
+  font-style: normal;
+}
+
+.tagline {
+  /* The wordmark's line is set tight, so the tail of its "p" hangs below it:
+     the line under it needs room of its own, and more of it as the title grows. */
+  margin: clamp(16px, 2.4vw, 34px) 0 30px;
+  padding-left: 0.3em;
+  font-size: clamp(16px, 1.7vw, 22px);
+  opacity: 0.92;
+}
+
+.panel {
+  width: min(430px, 92vw);
+  /* On a short screen a card is as tall as there is room for, and scrolls. */
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 22px 26px;
+  box-sizing: border-box;
+  background: var(--paper);
+  border-radius: 6px 18px 8px 16px;
+  box-shadow: 0 18px 44px rgba(10, 6, 4, 0.5);
+  color: var(--ink);
+}
+
+.panel h2 {
+  margin: 0 0 12px;
+  font: 700 27px/1.1 var(--hand);
+}
+
+.panel h2:not(:first-child) {
+  margin-top: 20px;
+}
+
+.panel p {
+  margin: 0 0 12px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+#hud button {
+  padding: 11px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: #efe3c8;
+  box-shadow: 0 3px 0 #cbbd9f;
+  color: var(--ink);
+  font: 700 16px/1.2 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+#hud button:hover,
+#hud button:focus-visible {
+  background: #fff6de;
+  outline: none;
+}
+
+#hud button:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #cbbd9f;
+}
+
+#hud button.primary {
+  padding: 15px 34px;
+  background: var(--accent);
+  box-shadow: 0 4px 0 #8f3524;
+  color: #fff8ea;
+  font-size: 20px;
+}
+
+#hud button.primary:hover,
+#hud button.primary:focus-visible {
+  background: #e86a50;
+}
+
+#hud button.small {
+  padding: 5px 13px;
+  font-size: 15px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+}
+
+.row > span:first-child {
+  font-weight: 600;
+}
+
+.row .value {
+  min-width: 118px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.row .stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#hud input[type="range"] {
+  width: 170px;
+  accent-color: var(--accent);
+}
+
+#hud input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 14px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.keys dt {
+  white-space: nowrap;
+}
+
+.keys dd {
+  margin: 0;
+  align-self: center;
+}
+
+.panel .note-line {
+  margin: 18px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 18px;
+  margin: 6px 0 4px;
+  font: 600 18px/1.5 var(--hand);
+}
+
+.stats b {
+  text-align: right;
+}
+
+@media (max-width: 880px) {
+  .screen {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+  }
+  .screen.centre {
+    align-items: center;
+    justify-content: center;
+  }
+  .screen .side {
+    display: none;
+  }
+}
