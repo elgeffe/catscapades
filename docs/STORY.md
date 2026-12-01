@@ -13,6 +13,7 @@ the plan those are written from.
 | | The street | Built |
 | Chapter 2: The big city | The market, The rooftops, The night shift | Outline only |
 | Chapter 3: The big wild | The pound, The campsite, The high country | Outline only |
+| The finale | Everything (the return home) | Outline only |
 
 ## The cat
 
@@ -42,8 +43,9 @@ Two forces drive it, and the three chapters lean on them differently:
 
 The shape of the whole story is *there and back again*: every level in
 chapter 1 goes one door further from the cushion, chapter 2 takes the cat
-somewhere it cannot walk home from, and chapter 3 is the long way back. The
-last task of the game is the same line as the last task of the flat: **Have a
+somewhere it cannot walk home from, and chapter 3 is the long way back. Then
+there is one level more, at home, where everything the cat has learned goes
+into a single evening's work. The last task of the game is the same line as the last task of the flat: **Have a
 nap in the sun.** It means something different the second time.
 
 ### The person
@@ -341,13 +343,127 @@ knows exactly.
   paperwork, because that is what one does, and the ranger looks from the cat
   to the board and back.
 
-**The end.** The ranger drives the cat home. It sleeps the whole way in the
-back of the truck, on a blanket, which is how all this started. The last
-scene is the flat, in the evening, with one line on the page: **Have a nap in
-the sun.** The person moves the laptop without being asked.
+**After:** the ranger drives the cat home. It sleeps the whole way in the
+back of the truck, on a blanket, which is how all this started. There is one
+level left.
+
+## The finale: Everything
+
+*Outline only. Nothing here is built.*
+
+The last level, and the only one that is a single piece of mischief. The cat
+is home. It has been to the city and up a mountain, it has every trick it
+learned on the way, and the flat has not changed at all. So it does the one
+thing left on the list, which is all of it, at once.
+
+The idea in a line: **the cat spends the level quietly building one enormous
+chain of accidents out of the whole house, and ends it with a single paw.**
+The building is the game. The unleashing is the reward, and the player only
+watches.
+
+### The setup
+
+The evening the cat comes home. The person has cried, fed it twice, and
+fallen asleep on the sofa with the lost-cat posters still in their lap. While
+it was away they cat-proofed the flat: everything breakable is up high and
+pushed well back, and there is a new robot vacuum, bought for the company,
+which goes round on its own and does not like things being left on the floor.
+
+The page has one line at the top that cannot be ticked yet: **Everything.**
+Under it the cat writes its own plan, a line at a time, as the player finds
+the pieces.
+
+The place is all of chapter 1 joined up: the flat, with the back door and
+the front door both open, the garden beyond one and the street beyond the
+other. Nothing in it is new. Everything in it is something the player has
+already knocked over once, on its own.
+
+### Getting it ready
+
+Things can now be left **poised**: pushed to the very edge and no further,
+stood on end, balanced on something that rolls. A poised thing wobbles and
+settles and shows a faint dotted line to whatever it would hit if it went.
+When two poised things are linked, the line joins up. The player can see the
+chain growing through the house, and can see the gaps.
+
+- **Small things start it.** The chain has to begin with something a paw can
+  move and end with things no cat could. So it is built in sizes: a mug tips
+  a row of books stood on end along a shelf, the last book drops on the
+  kitchen bin's pedal, the lid throws a tin, and so on up.
+- **The ball.** The yarn ball is the heart of it. Rolled off the top of the
+  cat tree it picks up what it rolls over: socks, cutlery, the tablecloth
+  and everything on the tablecloth. It gets bigger and heavier as it goes,
+  and what it could not have moved at the start of the hall it goes straight
+  through at the end. Where it is sent, and what is laid in its path, is
+  most of what the player decides.
+- **Every chapter gives one piece.** The washing line carries something
+  across the garden the way the rooftop lines did. A latch lifted with a
+  patient paw holds the shed door until it is wanted. The watering can is
+  left where it will fall into the barbecue. The bins are stood at the top
+  of the drive, and the car is left with its handbrake looked at very hard.
+- **The plan, roughly:** stand the books up; put the ball at the top of the
+  tree; drag the tablecloth's corner over the edge; push the vase to the
+  edge, and only the edge; open the fridge; hang the toy mouse from the lamp
+  cord; get the washing line across the gate; stand both bins on the slope;
+  leave something on the removal van's tail lift.
+
+### What is in the way
+
+This is the boss, and it is not a fight. Two things undo the cat's work, and
+neither means any harm.
+
+- **The robot vacuum** goes round on a beat, bumps what is poised and sets
+  bits of the chain off early, alone, to no effect. It can be shut in a
+  room, turned over, led away with a sock, or worked into the plan. It is the
+  best thing in the house to wrap the yarn round.
+- **The person**, half asleep, gets up now and then for a glass of water and
+  puts one thing back where it goes without really waking. Creeping matters:
+  a crash before the end wakes them properly, and they tidy a whole room.
+
+Nothing here can be lost. A piece that goes off early is stood up again. The
+only question is how much of the house is in the chain when the cat decides
+it is ready, and that is the player's to judge.
+
+### The last act
+
+When the cat has had enough of getting ready, it goes back to where the game
+began: the coffee table, and the mug. The line at the top of the page can be
+ticked now. One swat.
+
+Then the camera leaves the cat and follows the chain. The mug, the books, the
+bin, the ball coming down the cat tree and through the sitting room gathering
+the tablecloth and the dinner on it, the bookcase going over like the last
+domino, the fridge emptying itself, the ball out through the back door with
+the robot vacuum inside it and still running, the washing line, the gnome,
+the barbecue, the shed; round the side of the house, the bins down the drive,
+the car, the playground, and the removal van's tail lift, which goes up.
+
+The player has one button during all this, and it is the meow.
+
+Every link that fires is counted on screen, the way the list was. Links that
+were never joined simply stay standing, which is its own small joke, and a
+reason to play it again.
+
+### The happy ending
+
+The last thing in the chain is not a crash. Whatever the player built, it
+ends the same way: the bag of cat food tips into the bowl, the cat's bed
+slides to a stop in the last patch of evening sun, and the person, awake now,
+sitting in the middle of what used to be a flat, looks at all of it and then
+at the cat, and laughs until they have to sit down again.
+
+They pick the cat up. It lets them.
+
+Then the page has its last line, the same as the first page's: **Have a nap
+in the sun.** The cat has it in the wreckage, on the person, with the robot
+vacuum still going round somewhere under the tablecloth.
 
 The list is not finished. It was never going to be. But the cat knows that
 now, and has stopped minding.
+
+**The card at the end** counts it up: links in the chain, things knocked off
+things, things broken, the biggest thing moved, how far the ball got, and
+how long it all took from the mug to the bowl.
 
 ## One new thing at a time
 
@@ -366,6 +482,7 @@ taught by a wall of text.
 | The pound | Getting out: latches, other animals, distractions |
 | The campsite | Water, and something that steals from the thief |
 | The high country | One real threat, and a list that is nearly empty |
+| Everything | Leaving things poised, and one chain made of all the rest |
 
 ## What would have to be built for chapters 2 and 3
 
@@ -385,6 +502,20 @@ In rough order of how much each one unlocks:
    smaller places.
 5. **Water**, and a wet cat.
 6. **Things that open:** latches, tent zips, cage doors.
+
+The finale needs things of its own, and most of them could be tried in the
+flat as it stands, long before chapters 2 and 3 exist:
+
+1. **Poised things**: a thing left on an edge that knows what it would hit,
+   and the dotted line that shows it.
+2. **Furniture that falls.** Today the furniture is fixed and only the props
+   move. The bookcase, the chairs and the bins have to be able to go over.
+3. **The ball that gathers**: things it rolls over stick to it and add to
+   its size and weight.
+4. **A camera that follows the chain** and not the cat.
+5. **The robot vacuum**, which is the first thing in the house besides the
+   person to move about on its own.
+6. **The three places as one**, with the doors open between them.
 
 ## Open questions
 

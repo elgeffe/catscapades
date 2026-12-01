@@ -6,7 +6,7 @@ person who lives there has a day of their own and would like to get on with it.
 The cat is eleven and has decided to stop putting things off. The list is
 its unfinished business, and each place in the game is a page of it: a short
 lesson before anybody is up, then the flat, the garden and the street, which
-together are chapter 1. Chapters 2 and 3 are written but not built.
+together are chapter 1. Chapters 2 and 3 and the finale are written but not built.
 `docs/STORY.md` has the whole story and the plan for the rest.
 
 Everything in it is generated when the page loads: the cat is grown from a
