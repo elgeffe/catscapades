@@ -7,7 +7,7 @@ import { Game } from "./game/game";
 import { createInputState, Input } from "./game/input";
 import { Script } from "./game/script";
 import { finished } from "./game/progress";
-import { beginPlace, emptyRecord } from "./game/record";
+import { beginPlace, emptyRecord, settleChoices } from "./game/record";
 import { currentBasket, loadSaves, storeSaves } from "./game/saves";
 import { loadSettings, saveSettings } from "./game/settings";
 import { STORY } from "./game/story";
@@ -19,7 +19,10 @@ import { isLevelId, type LevelId } from "./world/levels";
  * Start-up, and the loop that runs the game.
  *
  *   index.html                     the game, wherever the player had got to
- *   index.html?level=<place>       tutorial, flat, garden, street, market, rooftops or night, whether or not it has been reached
+ *   index.html?level=<place>       tutorial, flat, garden, street, market, rooftops, night, pound, campsite, high or home,
+ *                                  whether or not it has been reached
+ *   index.html?choose=<line:way,…> as if earlier places had gone that way: warden:keys|torch|net, pound:dog|parrot|rabbits,
+ *                                  fox:shut|fed, keepsake:cone|feather|glove|ribbon|nothing (see game/record.ts)
  *   index.html?shot=1&...          one frame, for automated screenshots:
  *     skip=<seconds>               let this much of the day go by first, cat asleep where it lay
  *     at=x,y,z,yaw°                where the cat starts
@@ -87,13 +90,20 @@ async function boot(): Promise<void> {
   let level: LevelId = isLevelId(asked) ? asked : capture ? "flat" : basket.level;
   // A place started from the top is started clean: only one carried on from a tick remembers which way its line went.
   if (!capture && !basket.checkpoints[level]) beginPlace(basket.record, level);
+  // A link can say how the places before this one went, to try one way through it and then another.
+  const chosen = params.get("choose");
+  const shotRecord = emptyRecord();
+  if (chosen) {
+    settleChoices(basket.record, chosen);
+    settleChoices(shotRecord, chosen);
+  }
   const say = async (label: string): Promise<void> => {
     loadingLabel.textContent = label;
     // Let the page paint before the next slow thing.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   };
   let game = await Game.create(canvas, {
-    record: capture ? emptyRecord() : basket.record,
+    record: capture ? shotRecord : basket.record,
     quality: settings.quality,
     coat: settings.coat,
     chonk: settings.chonk,
@@ -111,9 +121,10 @@ async function boot(): Promise<void> {
   }
 
   // The address is not to go on asking for the place that was asked for this time: from here the player goes where they like.
-  if (asked !== null) {
+  if (asked !== null || chosen !== null) {
     const url = new URL(location.href);
     url.searchParams.delete("level");
+    url.searchParams.delete("choose");
     history.replaceState(null, "", url);
   }
 

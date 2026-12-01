@@ -225,6 +225,8 @@ export class Simulation implements HumanWorld, CastWorld {
   readonly models: CastModels | null;
   /** What goes on here, if anything does. */
   readonly scene: Scene | null;
+  /** The lamps of the place (by their tags) that are out tonight: the scene says, as it is set out. */
+  readonly unlit = new Set<string>();
   /** Where the cat last stood that it could be put back: somewhere solid, with nothing after it. */
   readonly safe = { position: new THREE.Vector3(), yaw: 0 };
   /** Seconds for which wherever the cat is is no place to put it back to: something is after it. */

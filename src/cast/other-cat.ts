@@ -103,6 +103,8 @@ export class OtherCat {
   private routeAt = 0;
   private ledTo: (() => void) | null = null;
   private sitWait = 0;
+  /** True while it is going somewhere at a run, and not showing anybody the way. */
+  private rushing = false;
 
   constructor(private readonly world: CastWorld, spec: OtherCatSpec) {
     this.spec = spec;
@@ -152,11 +154,30 @@ export class OtherCat {
    * not being followed, and sitting down at the end of it.
    */
   lead(route: readonly THREE.Vector3[], then: (() => void) | null = null): void {
+    this.rushing = false;
     this.route = route;
     this.routeAt = 0;
     this.ledTo = then;
     this.state = "lead";
     this.awake = true;
+  }
+
+  /**
+   * Sends it along `route` at a run, waiting for nobody, and home again
+   * afterwards: a cat that has somewhere to be, or somebody to go for.
+   */
+  rush(route: readonly THREE.Vector3[], then: (() => void) | null = null): void {
+    this.route = route;
+    this.routeAt = 0;
+    this.ledTo = then;
+    this.state = "lead";
+    this.awake = true;
+    this.rushing = true;
+  }
+
+  /** True while it is on its way somewhere at a run. */
+  get running(): boolean {
+    return this.state === "lead" && this.rushing;
   }
 
   update(dt: number): void {
@@ -293,13 +314,18 @@ export class OtherCat {
         this.want("stand");
         const to = this.route[this.routeAt];
         if (!to) {
-          this.state = "friend";
+          this.state = this.rushing ? "home" : "friend";
+          this.rushing = false;
           const then = this.ledTo;
           this.ledTo = null;
           then?.();
           break;
         }
         if (this.at(to)) this.routeAt += 1;
+        else if (this.rushing) {
+          command.sprint = true;
+          this.goTo(to, 1);
+        }
         // It waits for a cat that has fallen behind, and not for one that has gone on ahead.
         else if (apart > FOLLOWED && this.routeAt > 0 && Math.hypot(to.x - player.chest.x, to.z - player.chest.z) > Math.hypot(to.x - here.x, to.z - here.z)) controller.face = toPlayer;
         else this.goTo(to, 0.5);

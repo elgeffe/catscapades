@@ -136,10 +136,26 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
       text: [
         "It was an excellent box. It was dry, it was in a doorway, and it was exactly the right size.",
         "That ought to have been a clue.",
-        "Chapter 3, the big wild, is not built yet.",
       ],
     },
     loading: ["Filling the puddles", "Lighting the lamps", "Winding up the tram"],
+  },
+  pound: {
+    chapter: "Chapter 3 · The big wild",
+    title: "The pound",
+    intro: [
+      "The box had a lid, and the lid had a van round it, and the van had a building at the end of the drive. You are in a pen. It has a blanket in it, which is something, and a bolt on the door, which is something else.",
+      "Everybody else here is in a pen too. The old cat next door has been in three times and out twice, and does not explain anything. Watch him.",
+    ],
+    start: "Look at the bolt",
+    outro: {
+      title: "Out",
+      text: [
+        "The gate swung to behind you, and the noise of everybody being let out at once went on without you on the other side of it.",
+        "Past the fence there are trees, a great many of them, and it is getting light. Home is somewhere the other side of all of it.",
+      ],
+    },
+    loading: ["Locking the pens", "Feeding the parrot", "Putting the kettle on"],
   },
 };
 
