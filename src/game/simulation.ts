@@ -679,6 +679,11 @@ export class Simulation implements HumanWorld, CastWorld {
     this.body.reset();
   }
 
+  /** Moves the cat along with something it is standing on that has moved. */
+  carry(dx: number, dz: number): void {
+    if (!this.controller.jump.active) this.cat.locomotion.carry(dx, dz);
+  }
+
   /** Advances everything by `dt` seconds with the cat doing what `command` asks. */
   step(dt: number, command: CatCommand): void {
     this.time += dt;

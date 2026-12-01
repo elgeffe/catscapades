@@ -115,14 +115,31 @@ export const STORY: Readonly<Record<LevelId, StoryCard>> = {
     ],
     start: "Look over the edge",
     outro: {
-      title: "To be continued",
+      title: "Down",
       text: [
         "From the end of the plank there is nothing higher, and nothing between you and the hills but an evening's worth of city. Nothing about the hills is home. You have simply decided.",
         "It is getting dark, and you have not eaten since the sandwich, or since not having the sandwich.",
-        "The night shift is not built yet.",
       ],
     },
     loading: ["Hanging out the washing", "Warming the roof", "Waking the tom"],
+  },
+  night: {
+    chapter: "Chapter 2 · The big city",
+    title: "The night shift",
+    intro: [
+      "It has rained, and stopped. The street is full of lights that are also in the puddles, and the kitchens along the back of it have started throwing things out.",
+      "There is somebody about with a torch whose job, as far as you can make out, is cats. You do not have a job. You have a list. Dinner first: three courses, three kitchens.",
+    ],
+    start: "Come down off the drainpipe",
+    outro: {
+      title: "To be continued",
+      text: [
+        "It was an excellent box. It was dry, it was in a doorway, and it was exactly the right size.",
+        "That ought to have been a clue.",
+        "Chapter 3, the big wild, is not built yet.",
+      ],
+    },
+    loading: ["Filling the puddles", "Lighting the lamps", "Winding up the tram"],
   },
 };
 

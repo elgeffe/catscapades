@@ -44,7 +44,7 @@ const WAYS: { readonly [K in keyof Choices]-?: readonly NonNullable<Choices[K]>[
 };
 
 /** The line of each place that can go more than one way. */
-const CHOICE_OF: Partial<Record<LevelId, keyof Choices>> = { market: "fish", rooftops: "tom" };
+const CHOICE_OF: Partial<Record<LevelId, keyof Choices>> = { market: "fish", rooftops: "tom", night: "warden" };
 
 /**
  * A place is being started from the top: whichever way its line went last

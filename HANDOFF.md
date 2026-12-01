@@ -14,8 +14,8 @@ everything that exists; this file only says where the work had got to.
 Added on 1 December 2026, on branch `claude/project-thread-2jhoqz`, on top
 of the saves and baskets of pull request 10. The owner asked for chapter 2
 (the market, the rooftops, the night shift) built as systems that chapter 3
-can use. **The systems, the market and the rooftops are built. The night shift is
-not.**
+can use. **All of it is built: the systems, the market, the rooftops and the night
+shift.** Each leaves things out, and `docs/STORY.md` says which.
 
 - `src/cast/`: everybody who is not the cat or its person. `stranger.ts` is
   a person with a post or a round, one thing they guard and a temper;
@@ -26,7 +26,7 @@ not.**
   whom the cat is to keep out of sight of; `paths.ts` is how any of them
   walks round things; `cast.ts` holds them. All of it runs headless.
 - `src/game/scenes/`: what happens between the cast and the cat in one
-  place. `market.ts` and `rooftops.ts`. A scene tells the story with beats
+  place. `market.ts`, `rooftops.ts` and `night.ts`. A scene tells the story with beats
   (`sim.tell("fish:given")`), and the lists and the record listen.
 - `src/game/tasks.ts`: a line can have steps that are shown under it, can be
   rewritten when a choice is made, and a list can have finds, which go on
@@ -43,7 +43,7 @@ not.**
   buttons: puff up (G, left bumper) and slow blink (B, D-pad up), both only
   offered in a standoff.
 
-How it stands: `npm run typecheck`, `npm test` (357 tests in 37 files) and
+How it stands: `npm run typecheck`, `npm test` (365 tests in 37 files) and
 `npm run build` pass. `src/game/city.test.ts` plays the market through with a scripted cat both
 ways (fish stolen, fish given) and checks the chase, the gull, the awning
 and all six finds; `src/cast/cast.test.ts` holds the three tempers of cat
@@ -56,8 +56,8 @@ been tried with a gamepad.
 What is known to be thin or missing: the cast makes no sound; a fall
 is stiff (see below); the
 back of the page is only shown in the list, with no way to turn to it;
-strangers all have the person's build. The warden and the unmovable
-cat are in no place yet.
+strangers all have the person's build. The unmovable cat is in no place
+yet.
 
 The rooftops came second (`src/world/rooftops.ts`,
 `src/game/scenes/rooftops.ts`). Every roof is at height nought, because
@@ -74,11 +74,27 @@ screen: it does not turn over in the air. `city.test.ts` plays the
 rooftops through both ways, finds all six things and falls off twice. Looked at in six
 headless pictures; nobody has walked round it.
 
-To build the night shift: add the place to `LevelId` and
-`LEVEL_ORDER` (`src/world/levels.ts`), a builder file, a list in
-`lists-city.ts`, a card in `story.ts`, a scene in `src/game/scenes/` and a
-play-through in `city.test.ts`; put its choice in `CHOICE_OF` in
-`record.ts`. A place may say `night: true`, and nothing draws that yet.
+The night shift came third (`src/world/night.ts`,
+`src/game/scenes/night.ts`). `Graphics.setNight` turns the sun into a thin
+moon and leaves the lighting to the place's lamps; `CastView` gives each
+warden a spotlight the shape of what they can see. The tram is a `Mover`
+that the scene drives, and a cat on it is moved by the same amount
+(`Simulation.carry`, `CatLocomotion.carry`): its paws stay planted on the
+floor of the tram and it can sit down. The warden hears further the louder
+the noise (`Warden.hear`) and can be called off and dazzled
+(`Warden.callOff`). A warden walking back to the beat after a look is still
+looking: the scripted play-through waits up on a ledge for that reason.
+`city.test.ts` plays it through with the torch stolen, nets the cat once,
+tries both memories of the tom and finds all four things. Looked at in four
+headless pictures; nobody has walked round it, and how hard the warden is
+to live with has only been judged by a script that knows where they are.
+
+For chapter 3: add each place to `LevelId` and `LEVEL_ORDER`
+(`src/world/levels.ts`), a builder file, a list (a `lists-wild.ts` would be
+the pattern), a card in `story.ts`, a scene in `src/game/scenes/` and a
+play-through test; put its choice in `CHOICE_OF` in `record.ts`. What the
+warden lost is `record.choices.warden`, and decides which way through the
+pound is open.
 
 ## Before that: a story, a lesson and two more places
 

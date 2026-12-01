@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Cast } from "../cast/cast";
 import type { Dog } from "../cast/dog";
 import type { BirdLike } from "../cast/flock";
+import type { Warden } from "../cast/warden";
 import { damp } from "../core/math";
 import { BirdView, GULL, PIGEON } from "./bird-view";
 
@@ -99,6 +100,7 @@ export class CastView {
   private readonly birds: { bird: BirdLike; view: BirdView }[] = [];
   private readonly dogs: DogView[] = [];
   private shown = 0;
+  private readonly torches: { warden: Warden; light: THREE.SpotLight }[] = [];
 
   constructor(cast: Cast) {
     for (const stranger of cast.strangers) if (stranger.model) this.group.add(stranger.model.group);
@@ -112,6 +114,12 @@ export class CastView {
       this.dogs.push(view);
       this.group.add(view.group, view.extras);
     }
+    for (const warden of cast.wardens) {
+      // The torch: a cone of light as wide and as long as what the warden can see by it.
+      const light = new THREE.SpotLight(0xfff2cf, 60, warden.spec.reach * 1.15, warden.spec.spread, 0.35, 1.2);
+      this.torches.push({ warden, light });
+      this.group.add(light, light.target);
+    }
   }
 
   private addBird(bird: BirdLike, view: BirdView): void {
@@ -124,5 +132,11 @@ export class CastView {
     this.shown = damp(this.shown, 1, 8, dt);
     for (const { bird, view } of this.birds) view.update(bird, this.shown < 0.5 ? 1 : dt);
     for (const dog of this.dogs) dog.update(dt);
+    for (const { warden, light } of this.torches) {
+      light.visible = warden.hasTorch;
+      warden.beamFrom(light.position);
+      light.target.position.set(light.position.x + Math.sin(warden.beamYaw) * 4, 0.2, light.position.z + Math.cos(warden.beamYaw) * 4);
+      light.target.updateMatrixWorld();
+    }
   }
 }

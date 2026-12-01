@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { LevelId } from "../world/levels";
+import { emptyRecord, type StoryRecord } from "./record";
 import { Script } from "./script";
 import { Simulation } from "./simulation";
 import { Tasks, type TaskId } from "./tasks";
@@ -16,8 +17,8 @@ interface Day {
   readonly found: string[];
 }
 
-async function day(level: LevelId): Promise<Day> {
-  const sim = await Simulation.create({ human: false, level });
+async function day(level: LevelId, record?: StoryRecord): Promise<Day> {
+  const sim = await Simulation.create({ human: false, level, record });
   sim.controller.autoRest = false;
   const tasks = new Tasks(sim);
   const ticked: TaskId[] = [];
@@ -527,5 +528,197 @@ describe("the rooftops", () => {
     play(today, null, "s+jump:0.6,idle:3");
     expect(rescued).toEqual(["fell", "fell"]);
     expect(centre().y).toBeGreaterThan(0);
+  }, 60000);
+});
+
+describe("the night shift", () => {
+  /** Stands the cat in the torchlight, three metres down the beam, once the warden is out in the street with room in front of them. */
+  function intoTheBeam(today: Day): void {
+    const warden = today.sim.cast.wardens[0]!;
+    const from = warden.stranger.position;
+    today.sim.teleport(new THREE.Vector3(-13, 0, 8.8), 0);
+    expect(wait(today, () => warden.state === "beat" && from.x > -8 && from.x < 5 && Math.abs(from.z) < 0.6, 120)).toBe(true);
+    today.sim.teleport(new THREE.Vector3(from.x + Math.sin(warden.beamYaw) * 3, 0, from.z + Math.cos(warden.beamYaw) * 3), warden.beamYaw + Math.PI);
+  }
+
+  it("has a warden, a cook, a man waiting for a tram, and no tom unless he was asked", async () => {
+    const { sim, tasks } = await day("night");
+    expect(sim.cast.strangers.map((stranger) => stranger.id)).toEqual(["warden", "cook", "umbrella"]);
+    expect(sim.cast.wardens).toHaveLength(1);
+    expect(sim.cast.cats).toHaveLength(0);
+    expect(sim.level.night).toBe(true);
+    expect(tasks.tally).toEqual({ done: 0, total: 5 });
+    expect(tasks.get("box").hidden).toBe(true);
+    expect(tasks.found).toEqual({ found: 0, total: 4 });
+  });
+
+  it("can be got through: three dinners, the tram, the torch, and a box", async () => {
+    const today = await day("night");
+    const { sim, tasks, ticked, beats } = today;
+    let finished = false;
+    tasks.onFinished = () => (finished = true);
+    const warden = sim.cast.wardens[0]!;
+    const cook = sim.cast.stranger("cook");
+    const tram = sim.level.movers!.tram!;
+    const dinners = tasks.get("dinners");
+
+    // The first kitchen: the bins go over, and something comes out of the door after them.
+    const bin = sim.props.byTag("bins")[0]!;
+    const scrap = sim.props.byTag("dinner:bins")[0]!;
+    expect(scrap.position.y).toBeGreaterThan(2);
+    play(today, facing(bin, 180, 0.5, 0), "idle:0.3,swipe:0.7,swipe:0.7,swipe:0.7,idle:2.5");
+    expect(beats).toContain("kitchen:bins");
+    expect(scrap.position.y).toBeLessThan(0.5);
+    // A bin going over is a noise, and the warden comes to see about noises. By then the cat has eaten and gone.
+    expect(warden.state).toBe("look");
+    play(today, facing(scrap, 180, 0.4, 0), "idle:0.3,grab:0.8,grab:0.6");
+    expect(dinners.count).toBe(1);
+
+    // The third: nobody comes out, there is a dog under the window, and there is a ledge the dog cannot get up on.
+    play(today, [9.25, 1.0, 6.92, -90], "idle:0.4,w+jump:0.3,idle:1.2,to6.85_6.72+slow:6,idle:0.3,grab:0.8");
+    expect(sim.carried?.tag).toBe("dinner:window");
+    expect(dinners.count).toBe(2);
+    expect(sim.cast.dogs[0]!.rushes).toBe(0);
+    play(today, null, "grab:0.6");
+
+    // The second: sat politely in front of a man on his break.
+    // (Not until the warden, who came to see about the bins, has gone back round to the street. Up on the ledge is as
+    // good a place to wait as any: the torch does not find a cat that is higher than a head.)
+    expect(wait(today, () => warden.state === "beat" && warden.stranger.position.z < 2 && !cook.busy && cook.position.x < 0.6, 120)).toBe(true);
+    play(today, [cook.position.x, 0, cook.position.z + 1.0, 180], "idle:0.3,sit:1.2,idle:4");
+    play(today, null, "grab:0.8,grab:0.6");
+    expect(dinners.count).toBe(3);
+    expect(ticked).toEqual(["dinners"]);
+
+    // The lamp post on the corner. The cat does not look up.
+    expect(beats).not.toContain("warden:netted");
+    const corner = sim.level.spots!.corner!;
+    // It is on the warden's beat, so it is passed while the warden is up at the other end.
+    play(today, [-2, 0, 8.8, 90], "idle:0.5");
+    expect(wait(today, () => warden.state === "beat" && warden.stranger.position.x > 6, 120)).toBe(true);
+    play(today, [corner.x + 0.5, 0, corner.z + 0.6, 180], "idle:0.5");
+    expect(ticked).toEqual(["dinners", "poster"]);
+    expect(beats).not.toContain("warden:netted");
+
+    // Into the torchlight, and out of it again before anybody gets there.
+    intoTheBeam(today);
+    expect(wait(today, () => warden.state === "look", 6)).toBe(true);
+    play(today, [-2, 0, 8.8, 90], "idle:0.5");
+    expect(wait(today, () => beats.includes("beam:slipped"), 40)).toBe(true);
+    expect(beats).not.toContain("warden:netted");
+    expect(ticked).toEqual(["dinners", "poster", "beam"]);
+
+    // Something of the warden's. A noise in the alley first, to get them away from the van. (A bin would do it. This is one.)
+    const line = tasks.get("warden");
+    wait(today, () => warden.state === "beat");
+    sim.noise(new THREE.Vector3(-6, 0, 8), 0.9, "crash");
+    expect(warden.state).toBe("look");
+    const torch = sim.props.byTag("torch")[0]!;
+    play(today, facing(torch, 90, 0.42, torch.position.y - 0.02), "fwd+slow:0.1,idle:0.3");
+    expect(line.near).toBe(true);
+    play(today, null, "grab:0.8");
+    expect(sim.carried).toBe(torch);
+    expect(line.steps.map((step) => step.done)).toEqual([true, false]);
+    // And onto the tram with it, wherever the tram has got to.
+    const rides = beats.filter((beat) => beat === "tram:rode").length;
+    expect(wait(today, () => beats[beats.length - 1]?.startsWith("tram:in") === true, 40)).toBe(true);
+    play(today, [tram.position.x, 0.36, tram.position.z + 0.2, 90], "fwd+slow:0.1,idle:0.3,sit:1");
+    expect(sim.carried).toBe(torch);
+    const from = tram.position.x;
+    expect(wait(today, () => beats.filter((beat) => beat === "tram:rode").length > rides, 40)).toBe(true);
+    // It went the whole way, and so did the cat, sat down.
+    expect(Math.abs(tram.position.x - from)).toBeCloseTo(16, 1);
+    expect(Math.abs(sim.cat.centre(new THREE.Vector3()).x - tram.position.x)).toBeLessThan(1);
+    expect(sim.controller.posture).toBe("sit");
+    expect(sim.record.choices.warden).toBe("torch");
+    expect(line.text).toBe("Took the warden's torch for a ride on the tram");
+    expect(line.way).toBe("torch");
+    expect(ticked).toEqual(["dinners", "poster", "beam", "tram", "warden"]);
+    // A warden whose torch has gone for a ride sees no further than the end of an arm.
+    play(today, null, "idle:0.5");
+    expect(warden.hasTorch).toBe(false);
+    expect(warden.hasNet).toBe(true);
+
+    // One more thing has turned up on the list.
+    expect(tasks.get("box").hidden).toBe(false);
+    expect(finished).toBe(false);
+    const box = sim.level.zones.box!;
+    play(today, [(box.min.x + box.max.x) / 2, 0.02, (box.min.z + box.max.z) / 2, -90], "grab:0.5,fwd+slow:0.1,idle:0.3,sit:2");
+    expect(ticked).toContain("box");
+    expect(finished).toBe(true);
+  }, 120000);
+
+  it("has a warden who nets a cat that sits and waits, and it is only put back at the start", async () => {
+    const today = await day("night");
+    const { sim, beats, ticked } = today;
+    const rescued: string[] = [];
+    sim.listen({ rescue: (why) => rescued.push(why) });
+    const corner = sim.level.spots!.corner!;
+    play(today, [corner.x + 0.5, 0, corner.z + 0.6, 180], "idle:0.5");
+    expect(ticked).toEqual(["poster"]);
+    intoTheBeam(today);
+    expect(wait(today, () => beats.includes("warden:netted"), 30)).toBe(true);
+    expect(rescued).toEqual(["netted"]);
+    expect(sim.cat.centre(new THREE.Vector3()).distanceTo(sim.level.catStart.position)).toBeLessThan(1);
+    // Nothing that was ticked is unticked.
+    expect(ticked).toEqual(["poster"]);
+  }, 60000);
+
+  it("remembers the tom: beaten, he has had the first dinner; fed, he walks through the torchlight once", async () => {
+    const beaten = await day("night", { ...emptyRecord(), choices: { tom: "beaten" } });
+    const bin = beaten.sim.props.byTag("bins")[0]!;
+    const scrap = beaten.sim.props.byTag("dinner:bins")[0]!;
+    play(beaten, facing(bin, 180, 0.5, 0), "idle:0.3,swipe:0.7,swipe:0.7,swipe:0.7,idle:2.5");
+    expect(beaten.beats).toContain("dinner:stolen");
+    expect(scrap.position.y).toBeGreaterThan(2);
+    expect(beaten.sim.cast.cats).toHaveLength(0);
+    // The bins are stood up again, and go over again.
+    play(beaten, [-13, 0, 8.6, 0], "idle:4");
+    play(beaten, facing(bin, 180, 0.5, 0), "idle:0.3,swipe:0.7,swipe:0.7,swipe:0.7,idle:2.5");
+    expect(beaten.beats).toContain("kitchen:bins");
+    expect(scrap.position.y).toBeLessThan(0.5);
+
+    const fed = await day("night", { ...emptyRecord(), choices: { tom: "fed" }, friends: ["tom"], name: 1 });
+    expect(fed.sim.cast.cats.map((cat) => cat.id)).toEqual(["tom"]);
+    expect(fed.sim.cast.cat("tom").state).toBe("friend");
+    const warden = fed.sim.cast.wardens[0]!;
+    intoTheBeam(fed);
+    expect(wait(fed, () => fed.beats.includes("warden:chase"), 20)).toBe(true);
+    play(fed, null, "idle:1.5");
+    expect(fed.beats).toContain("tom:beam");
+    expect(fed.beats).not.toContain("warden:netted");
+    expect(warden.state).toBe("beat");
+    // Once. The second time there is nobody to walk through it.
+    intoTheBeam(fed);
+    expect(wait(fed, () => fed.beats.includes("warden:netted"), 30)).toBe(true);
+  }, 90000);
+
+  it("has things in it that are on no list", async () => {
+    const today = await day("night");
+    const { sim, found, beats } = today;
+    const zones = sim.level.zones;
+    const warden = sim.cast.wardens[0]!;
+    const middle = (zone: { min: THREE.Vector3; max: THREE.Vector3 }, lift: number): readonly [number, number, number] => [(zone.min.x + zone.max.x) / 2, zone.min.y + lift, (zone.min.z + zone.max.z) / 2];
+    // On the sill, looking in.
+    const sill = middle(zones.date!, 0.1);
+    play(today, [sill[0], sill[1], sill[2], 90], "fwd+slow:0.1,idle:0.3,sit:1.8");
+    expect(found).toEqual(["date"]);
+    // Under the lamp post with the poster on it.
+    const corner = sim.level.spots!.corner!;
+    play(today, [corner.x + 0.4, 0, corner.z + 0.5, 180], "fwd+slow:0.1,idle:0.3,sit:2.4");
+    expect(found).toEqual(["date", "lamp"]);
+    // At the feet of the man with the umbrella, until he moves.
+    const umbrella = sim.cast.stranger("umbrella");
+    const stood = umbrella.position.clone();
+    play(today, [stood.x + 0.3, 0, stood.z + 0.8, 180], "fwd+slow:0.1,idle:0.3,sit:1.2,idle:3");
+    expect(found).toEqual(["date", "lamp", "umbrella"]);
+    play(today, [-13, 0, 8.6, 0], "idle:4");
+    expect(umbrella.position.distanceTo(stood)).toBeGreaterThan(1.5);
+    // On the taxi. The horn is a noise like any other.
+    const taxi = middle(zones.taxi!, 0.12);
+    play(today, [taxi[0] + 1.2, taxi[1], taxi[2], 90], "fwd+slow:0.1,idle:0.8");
+    expect(beats).toContain("taxi:horn");
+    expect(found).toEqual(["date", "lamp", "umbrella", "taxi"]);
+    expect(warden.state).toBe("look");
   }, 60000);
 });
