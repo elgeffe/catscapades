@@ -221,6 +221,171 @@ new.** The only place that counts is the blankets in the back of the van.
 not hear the doors shut, or the engine, or anything else for some hours. When
 you wake the van has stopped, and nothing outside it smells of home."
 
+## How the list grows
+
+*Design only. Chapter 1 is built with the first two rows; the rest is not.*
+
+Chapter 1 teaches the page: one line, one act, one tick. If chapters 2 and 3
+only had more lines of the same kind they would feel like the same level in
+a new place. So the lines themselves grow up, a step at a time, and no level
+asks for two new kinds of line at once.
+
+| Where | What a line can be | An example |
+| --- | --- | --- |
+| The gym, the house | One act | Knock the mug off the table |
+| The garden, the street | An act that is counted, or carried somewhere | Dig up three flowers |
+| The market | Two steps: get something ready, then do it | Send the pigeons through the fish stall, then take the fish |
+| The rooftops | Three steps, and lines that need another line done first | The loft's hatch is held shut by the washing line |
+| The night shift | A chain right across the level, with a clock in it | Lure the warden off, take the keys, get them onto the tram before it leaves |
+| The pound | Chains made of other creatures: make A do B so that C | Show the dog the rabbits, so the warden leaves the office |
+| The campsite | Chains with somebody working against them | Breakfast has to reach the far bank before the fox does |
+| The high country | Very few lines, and each one is a whole journey | Get above the trees |
+| Everything | One chain, and the player designs it | The finale |
+
+**How a chain looks on the page.** A line with steps is written as one line,
+the way the cat would think of it. When the cat first gets near it, the steps
+appear under it, indented, in a smaller and more hurried hand, and they are
+ticked one by one. A step the cat has not worked out yet is a smudge. Nothing
+tells the player the answer: the steps name what has to be true ("the
+fishmonger is looking the other way"), not what to press.
+
+**More than one way.** From the market onward most chains can be done two
+ways, usually a loud one and a quiet one. The page does not say so. It only
+writes down, afterwards, which way it went.
+
+### Choices
+
+The cat is never shown a menu. A choice is a line that can be ticked in two
+different ways, where the two ways are both a thing a cat would do, and the
+world remembers which one happened. The page remembers too: the line is
+crossed through and written again in the cat's own words ("Out-stare the
+tom" becomes "Had lunch with the tom. His idea.").
+
+There is no wrong answer and nothing is ever locked. One way is not the good
+one. Each choice changes who is pleased to see the cat and who is not, and
+that is all.
+
+Choices grow the same way the chains do:
+
+- **In the market** a choice changes the rest of that level.
+- **From the rooftops** it changes something in the next level.
+- **From the pound** it is still showing two levels later.
+- **In the high country** it comes home, and is in the finale.
+
+| Level | The choice | What it changes |
+| --- | --- | --- |
+| The market | Take the fish, or be given it | Whether the stallholders watch for the cat or feed it |
+| The rooftops | Out-stare the tom, or bring him lunch | Whether he turns up in the night shift as a help or a thief |
+| The night shift | Which of the warden's things goes missing: keys, torch or net | What the pound is short of |
+| The pound | Who the door is held for on the way out | Who is at the campsite in the morning |
+| The campsite | Beat the fox, or leave it a share | Whether the cat climbs the mountain alone |
+| The high country | What the cat is carrying when it is found | One piece of the finale, and the last picture in the game |
+
+The card at the end of the game lists them, in the cat's hand, as a short
+account of the trip: friends made, enemies made, things taken.
+
+## Room to play
+
+*Design only.*
+
+The list is the reason to be in a place. It should not be the only thing to
+do there. Half the pleasure of a game like this is the thing nobody asked
+for: finding out that the man with the newspaper will put up with exactly
+three interruptions and what he does on the fourth.
+
+So every level from the market on has things in it that are on no list.
+There are three kinds.
+
+- **People with a habit.** Each stranger is doing something, cares about one
+  thing, and can be annoyed in one way that is theirs alone. Annoying them
+  is a little game of three rounds: the first time they put it right, the
+  second time they put it right and look for who did it, the third time
+  they do something new. They move the thing out of reach, or give up and
+  let the cat have it, or start guarding it and leave something else
+  unguarded. Nobody is ever hurt and nobody stays angry.
+- **Toys.** Things that do something satisfying and are for nothing at all:
+  a bell, a set of scales, an awning that bounces, a piano.
+- **Secrets.** Quiet things for the player who looks behind the bins. Some
+  run through the whole game: there is a cardboard box of exactly the right
+  size somewhere in every level, a patch of sun to nap in, and the toy mouse
+  from the gym, which keeps turning up in places it has no business being.
+
+**The back of the page.** None of this is listed in advance. The first time
+the cat does one of these things, it is written on the back of the page
+(turn it over with the same button that shows the list) in a different ink
+and with a small drawing. The end card says "and four other things." It
+does not say out of how many until the level has been finished once.
+
+**How much, and where.** Room to play grows with the game. The house, the
+garden and the street have a little already (the piano of things to knock
+over, the lap, the red dot). The market has a handful of people to bother.
+By the night shift and the campsite there is as much to do off the page as
+on it. The high country has less to break than anywhere, and its play is
+quieter and stranger to match.
+
+**The rule for inventing more.** A thing belongs off the page if a cat would
+do it for no reason, if a person's reaction is the reward, and if it can be
+found by being curious and not by being told.
+
+## The other animals
+
+*Design only. The fly and the garden bird are the only creatures built.*
+
+Chapter 1 is a cat and a person. Once the cat leaves home it is one animal
+among many, and the places should feel lived in by things that are not
+people: things that have their own business, notice the cat, and remember
+it.
+
+**How an animal works.** Every animal wants one thing, is afraid of one
+thing, and reads the cat's body the way the garden bird already does: how
+fast it is coming, whether it is creeping, whether it is looking. None of
+them has a health bar and none is beaten by hitting it. The cat deals with
+them using what it already has (the creep, the sit, the stare, the meow, the
+swat, the pounce) and two things it learns for the purpose:
+
+- **Puffing up**: back arched, side on, tail like a brush. It makes the cat
+  bigger than it is, and it is how a cat says no.
+- **The slow blink**: sit, look, and close your eyes for a moment. It is
+  how a cat says it means no harm, and it only works on things that speak
+  cat.
+
+**Three kinds.**
+
+- **Adversaries** want the cat gone, or want what the cat has. They chase,
+  steal, block and ambush. The worst any of them does is drive the cat back
+  to the last safe place and take what it was carrying. They can be got
+  round, faced down, tricked, or sometimes won over, and which of those
+  works is different for each.
+- **Friends** have to be earned and are worth it: they show a way, keep
+  watch, cause a distraction, or just come along for a while.
+- **Everybody else** is the weather of the place: flocks that go up, things
+  that scatter, things to stalk for no reason. They make noise at the wrong
+  moment and give the cat away, or cover for it.
+
+**Other cats** are the heart of it, because they are the only ones who play
+the same game. A meeting with another cat is a standoff: the two of them
+stop, some way apart, and what the player does next decides it. Hold the
+stare and puff up, and it is a contest of nerve that somebody loses. Blink
+slowly and look away, and it may become something else. Turn and run, and
+the other cat has learned something about this one. Each cat has its own
+temper: some back down from a stare, some are only made worse by it, and
+one or two cannot be faced down at all.
+
+**Word gets round.** Cats talk. How the cat has treated the cats it has met
+(faced them down, or made friends) is how the next ones greet it: a cat with
+a hard name gets more room and fewer favours, a cat with a soft one gets the
+opposite. It is the same record the choices are kept in.
+
+| Level | Other cats | The rest |
+| --- | --- | --- |
+| The market | The old market cat, asleep on the cheese counter | Pigeons, gulls that steal, a terrier tied to a table, rats under the stalls |
+| The rooftops | The ginger tom; a shy grey mother and three kittens | Crows that trade and bear grudges, the pigeons in the loft |
+| The night shift | The bin cats and their one-eyed queen; a black cat who owns the tram stop | A yard dog on a chain, a heron, moths, rats that are not afraid |
+| The pound | An old hand in the next pen; a feral nobody goes near | The dog, the parrot, the rabbits, a tortoise |
+| The campsite | A camper's cat on a lead | The fox, a badger, ducks, a squirrel, a hedgehog, frogs |
+| The high country | The lynx | The big bird, marmots, goats, deer |
+| Everything | Whoever the cat made friends with, on the garden wall | The robin from the garden, who has not forgotten |
+
 ## Chapter 2: The big city
 
 *Outline only. Nothing here is built.*
@@ -251,6 +416,36 @@ pigeons.
   last one; be fed by a stranger; sleep in a crate of something that is not
   for sleeping in; knock a tower of oranges into the road; be photographed;
   bring the awning down on the café.
+- **The first chains (two steps):** the big fish is never left alone, so the
+  fishmonger has to be looking somewhere else first: send the pigeons
+  through his stall, or tip the ice bucket over his shoes. The awning only
+  comes down once its rope has been worked off the hook, and only counts if
+  somebody is sitting under it.
+- **The choice:** the fish can be stolen, or it can be given. Sit by the
+  fishmonger's best customer and stare, and in the end she buys the cat a
+  fish of its own. Steal it and every stallholder knows about the cat for
+  the rest of the morning: they watch their own stalls harder, and the chase
+  is on. Be given it and the market decides the cat is the market's cat:
+  people feed it, and it is much easier to get close to things.
+- **Off the page:** the flower seller keeps her buckets in order of colour;
+  move one and she puts it back, three times, and the fourth time she gives
+  the cat a flower to carry. A busker's open case can be sat in, which
+  doubles what people throw into it, and meowing along makes him change the
+  tune. The greengrocer's scales can be sat on, and he reads the weight out
+  loud (it is the chonkiness the player chose). The café's menu board lies
+  on the ground while the chalk dries: walk across it and customers start
+  ordering the paw print. A man is reading a newspaper. One stall is selling
+  the toy mouse from the gym.
+- **Who lives here:** an old tabby has lived in the market longer than most
+  of the stalls and sleeps on the cheese counter. She is the first other
+  cat in the game, and she is easy: blink at her and she gets up, stretches,
+  and walks the cat round to the back door where the fishmonger throws the
+  heads. Puff up at her and she goes back to sleep, and the back door stays
+  a secret. Gulls sit on the awnings and will take a fish straight out of a
+  cat's mouth if it crosses open ground with one, so the way back with the
+  fish goes under the stalls. A terrier is tied to a café table and would
+  like to kill the cat; the table comes with it. Rats under the stalls run
+  from the cat in a straight line, through whatever is in the way.
 - **The way out:** the hidden last line is **Get up high and look for home.**
   A fire escape at the end of the market goes up to the roofs.
 
@@ -271,6 +466,39 @@ are hills.
   down through a skylight at a dinner you are not invited to, and then be
   invited; out-stare the tom; take his place in the sun and keep it; find
   the highest place there is.
+- **Chains (three steps, and lines that lean on each other):** the washing
+  line cannot be walked while there is a sheet on it, so the pegs come off
+  first, and the sheet has to land somewhere. The pigeon loft's hatch is
+  tied shut with the far end of that same line, so the loft cannot be done
+  until the line has. Dinner under the skylight means being seen, then being
+  heard, then being patient until somebody fetches the pole that opens it.
+- **The choice:** the tom. He can be out-stared, which takes nerve and
+  leaves him sulking on a lower roof. Or the cat can bring him the lunch
+  from the roof garden and put it down in front of him, and he moves over.
+  He remembers either way. In the night shift a tom who was beaten steals
+  one of the cat's three dinners. A tom who was fed walks through the
+  warden's torch beam, once, exactly when it is needed.
+- **Off the page:** a man is practising the trumpet on his roof, not well;
+  a meow on the wrong note makes him lose his place, and three of them make
+  him start playing to the cat. A sunbather moves his towel to follow the
+  sun, and the cat can always be on it first. A television aerial can be
+  leaned on, and somebody downstairs groans as the football turns to snow.
+  A weathervane spins. A painter has left an easel and a wet canvas. One
+  chimney is still in use: go and look down it and the cat comes away a
+  different colour until it finds the leaking water tank.
+- **Who lives here:** the tom is the first real adversary. He patrols, and
+  any roof he can see is his. Caught in the open by him, the cat is chased
+  to the edge of the building and loses a little nerve for the next
+  standoff, so the early part of the level is spent learning his rounds and
+  keeping chimneys in between. A grey cat is raising three kittens in the
+  roof garden and wants nothing to do with anybody; leave her alone, or
+  bring one thing to eat and put it down a long way off, and the kittens
+  start to follow the cat about and copy it. Three kittens copying a swat
+  clear a windowsill very fast. The crows are the clever ones: go near the
+  nest and they dive at the cat for the rest of the level and shout
+  wherever it is hiding, but leave something shiny on their chimney and they
+  leave something in its place, and one of those things is the peg that
+  holds the loft's hatch.
 - **The way out:** from the highest place, the hidden last line: **Go
   towards the hills.** Nothing about the hills is home. The cat has simply
   decided.
@@ -291,6 +519,42 @@ the district with a torch, a van and a net.
   torch beam and not be there when it comes back; put something of the
   warden's somewhere the warden will not find it; pass a lamp post with a
   poster on it (the player sees the photograph; the cat does not look up).
+- **Chains (across the whole level, against a clock):** each kitchen opens
+  its back door at its own time and wants its own trick: one cook only
+  comes out if the bins go over, one only feeds a cat that is sitting
+  politely, one never comes out at all and the window has to do. The
+  warden's line is the longest chain so far: make a noise that takes the
+  warden away from the van, take the thing from the open door, carry it
+  through the gaps in the torch's beat, and have it on the tram before the
+  tram leaves. Miss the tram and it is twelve minutes of hiding with
+  something heavy in your mouth.
+- **The choice:** which of the warden's things goes for a ride. The keys,
+  and in the pound the office door will not lock. The torch, and the pound's
+  corridors are dark enough to walk down the middle of. The net, and nobody
+  in the pound's yard can do more than shout. The cat can only carry one.
+- **Off the page:** a couple are having a first date at a window table, and
+  a wet cat can sit on the sill outside and look at their food. The
+  station's doors open for anything that walks up to them, and the guard
+  gets up to look every time. A photo booth takes four pictures of whatever
+  is on the stool (the strip is on the end card). There is a piano in the
+  concourse for anyone to play. A taxi driver is asleep with his elbow near
+  the horn. A man with an umbrella is waiting for the tram and would like to
+  be left alone. And the lamp post with the poster on it is a perfectly good
+  place to sit, directly underneath, looking the other way.
+- **Who lives here:** the alleys belong to the bin cats, a dozen strays with
+  an order among them and a one-eyed queen at the top of it. The second
+  restaurant is theirs. A cat that walks in and eats is set on by all of
+  them. A cat that sits at the edge, waits, and blinks when she looks is
+  let in last, and eats last, and after that has a dozen pairs of eyes that
+  yowl when the warden's torch turns into the alley. She can be faced down
+  too, by a cat with nerve to spare, and then the colony scatters and the
+  warden has an easy night. The tram stop is one black cat's patch, and he
+  is the one who cannot be stared out: he comes from behind, without a
+  sound, and the only answers are to be above him or not to be there. A
+  yard dog on a chain guards the third kitchen, and the chain is a known
+  length. A heron stands in the station fountain as still as a lamp post
+  and takes any fish carried past it. Moths go round the lamps for the cat
+  to jump at. The rats here do not run.
 - **The way out:** the hidden last line is **Have a sit in that box.** It is
   an excellent cardboard box, in a dry doorway, exactly the right size. It is
   the warden's. The card afterwards: "It was exactly the right size. That
@@ -322,6 +586,38 @@ shift, a radio, a lot of doors.
 - **The page, roughly:** get out of the pen; let somebody else out; make the
   warden go and look at something; get into the office; find the card with
   your photograph on it and sit on it; let everybody out.
+- **Chains (made of other creatures):** nothing here can be done by the cat
+  alone. The dog barks at whatever it can see, so what the dog is shown
+  decides where the warden goes. The parrot repeats the last thing it
+  heard, so a parrot carried to the radio answers a call nobody made. The
+  rabbits go wherever there is a gap, so which doors are open decides which
+  room fills up with rabbits. Every line has a loud answer and a quiet one.
+  What went missing in the night shift is missing here too, and makes one
+  of the routes easier.
+- **The choice:** who gets out with the cat. The back door swings shut on
+  its own, and a cat sitting in a doorway holds it for exactly one more:
+  the dog, the parrot, or as many rabbits as fit. Whoever it is, is at the
+  campsite in the morning. The dog has been adopted by a family and guards
+  their breakfast with its life. The parrot is in a tree doing the warden's
+  voice at the campers. The rabbits are in everything.
+- **Off the page:** the warden's chair spins. The warden's radio has other
+  stations, and the warden dances a little when they think no one is
+  looking. There is an ink pad on the desk and a stack of forms, and a cat
+  that walks over one and then the other has signed its own release (the
+  end card says so). The photocopier copies whatever sits on it, and the
+  warden pins the copies up. The laundry has a basket of towels straight
+  from the dryer. The lost property box has a toy mouse in it.
+- **Who lives here:** the pen next door holds a thin old cat with half an
+  ear who has been in here three times and out of here twice. He does not
+  explain anything. He lifts his own latch, slowly, where the cat can see,
+  and then lets it drop again, because he gets fed here. Watching him is
+  how the latch is learned. At the far end is a feral who has never been
+  touched and goes for anything that moves, the warden included. Nobody
+  wants that pen open, and it is the single most useful thing in the
+  building if it is opened at the right moment and the cat is somewhere
+  high. There is also a tortoise. It starts walking towards the yard the
+  moment its pen is opened, and if every door on its way is left open it
+  gets there as the level ends.
 - **The way out:** the hidden last line is **Leave.** In the confusion of
   every pen being open at once, the back door of the yard is, briefly, not
   shut. Past the fence there are trees, and it is getting light.
@@ -342,6 +638,40 @@ repairs and stepping stones that are not.
 - **The page, roughly:** steal breakfast; get into a tent, and then get out
   of a sleeping bag; lose something to the fox; take it back; dry off in the
   sun; cross the river without getting wet.
+- **Chains (with somebody working against them):** the fox wants what the
+  cat wants and is quicker on the flat. Breakfast is the model: the cook
+  has to be drawn off (the fox is good for that, if it is shown the cool
+  box), the sausage has to be taken, and it has to get across the river
+  before the fox is back, by a way that does not end in the water, because
+  a wet cat cannot make the last jump. A plan that worked a moment ago
+  stops working when the fox moves, and that is the new thing.
+- **The choice:** the fox can be beaten for good, shut in the rubbish store
+  with a latch the cat learned in the pound. Or the cat can leave it a
+  share, once, on purpose, which no line asks for. A fox that has been fed
+  stops stealing, shows where the stepping stones are, and is somewhere on
+  the mountain in the next level, going up the same way. A fox that has
+  been shut in is let out by a camper, and is not seen again.
+- **Off the page:** somebody is asleep in a tent, and from inside a cat
+  walking over the roof is four small dents coming closer. A woman is
+  stretching on a mat at dawn; stretch beside her and she copies the cat. A
+  man is fishing with a bucket beside him, and the bucket is not being
+  watched. A birdwatcher has waited all morning for something rare, and
+  writes "cat" in his book. An air bed has a slow way of going down. There
+  is a map on a picnic table with a family leaning over it, and the right
+  place to sit is where they are trying to go. Whoever came out of the
+  pound with the cat is here as well, being a problem for someone.
+- **Who lives here:** the fox is an adversary who can become a friend, and
+  the badger is one who cannot. It comes to the rubbish store at dawn, it
+  is not impressed by a puffed-up cat, and the only thing to do is know
+  where it is. One family has brought their own cat, a large clean one in a
+  harness on a long lead, who watches everything the cat does with her
+  mouth slightly open. She is friendly, she knows which cool box the
+  chicken is in, and her lead unclips. Ducks on the river have ducklings
+  that will line up behind anything that walks slowly, which is a way to
+  cross the campsite without anyone looking at the cat. A squirrel buries
+  whatever is left lying about and digs it up somewhere worse. The hedgehog
+  is the one thing in the game that a swat is a mistake on. The frogs are
+  for pouncing.
 - **The way out:** the trail goes up on the far bank. The hidden last line:
   **Keep going up.**
 
@@ -360,6 +690,41 @@ knows exactly.
 - **The page:** short, and not like the others. Get above the trees. Drink
   from the stream. Sit in the snow, briefly. See how far you have come. And
   then, hidden, the plainest line in the game: **Be found.**
+- **Chains (each line is a journey):** there are four lines where the
+  market had eight, and each is longer than anything before it. "Get above
+  the trees" is a route from shelter to shelter, timed to the bird's
+  shadow, with a river to cross dry at the start because a wet cat is too
+  slow for the open ground after it. No steps are written under these
+  lines. By now the player does not need them, and the cat has stopped
+  writing things down.
+- **The choice:** what to carry. Anything small on the mountain can be
+  picked up, and a cat has one mouth: a pine cone, a feather the big bird
+  dropped, a hiker's glove, the red ribbon from a trail marker. Whatever
+  the cat has when it sits down on the ranger's desk goes home in the truck
+  with it. It is in the house in the finale, it can be made a link in the
+  chain, and it is the last thing in the last picture. Carrying nothing is
+  also an answer.
+- **Off the page:** the cliff has an echo, and a meow comes back. Paw
+  prints stay in the snow, and a thing rolled through snow gets bigger,
+  which is worth knowing before the finale. The deer have never seen a cat
+  and follow it in a line. Hikers have built a pile of stones at the
+  viewpoint and rebuild it, patiently, every time. Somebody is taking a
+  very wide photograph very slowly, and a cat that keeps up with the camera
+  is in it five times. There is a book at the top for people to sign. If
+  the fox was fed, it is here, and it goes first across the one bit of open
+  ground where the bird is.
+- **Who lives here:** the marmots are on the cat's side without meaning to
+  be: they whistle when the big bird is up, and a player who has learned to
+  listen never needs to look. Stalk a marmot and they stop whistling for a
+  while, which is a bad trade. Goats stand on ledges no cat could find and
+  so show where the ledges are, and they will not share one. And there is
+  the lynx. It is the last other cat in the game and it is three times the
+  size. It is seen first as a shape on a rock a long way off, and then
+  closer, and it never comes when it is looked for. It cannot be stared
+  down and does not need to be. If the cat holds still and blinks, it
+  blinks back, and for one stretch of the trail it walks alongside. Under
+  it the bird does not come. Then it turns off into the trees, because it
+  lives here, and the cat goes on up, because it does not.
 - **Being found:** the ranger station has a notice board, and on it, faded,
   is the poster. The cat gets up on the ranger's desk and sits on the
   paperwork, because that is what one does, and the ranger looks from the cat
@@ -428,6 +793,14 @@ chain growing through the house, and can see the gaps.
   edge, and only the edge; open the fridge; hang the toy mouse from the lamp
   cord; get the washing line across the gate; stand both bins on the slope;
   leave something on the removal van's tail lift.
+- **What came home with the cat.** The thing carried down the mountain is
+  on the hall floor where the ranger put it, and can be built into the
+  chain like anything else. The other choices show in small ways and change
+  no rules: a postcard on the fridge from the market if the market liked
+  the cat, a ginger shape on the garden wall that might be anybody. When
+  the chain goes, every cat the player made friends with is sitting along
+  that wall to watch, and the robin from the garden is on the shed, a good
+  deal further away than last time.
 
 ### What is in the way
 
@@ -513,8 +886,14 @@ In rough order of how much each one unlocks:
 1. **More than one kind of person.** Everything the person does now assumes
    one household. Strangers need a lighter version: a beat to walk, a thing
    they guard, and one or two reactions each.
-2. **Other animals.** Pigeons in a flock, the ginger tom, the fox, the dog,
-   the bird. The fly is the only creature besides the cat today.
+2. **Other animals.** The fly and the garden bird are the only creatures
+   besides the cat today, and the bird is the right start: it already reads
+   how the cat is moving. The rest are that idea with more in it: a want, a
+   fear, and a memory. **Other cats come first**, because the cat's own
+   body and movement can be reused for them with another coat and build,
+   and the standoff (with puffing up and the slow blink) is the one new
+   piece of play the later chapters most depend on. Flocks are the second
+   thing, and the cheapest way to make a place feel alive.
 3. **Being seen as a rule of the level.** The torch beam in the night shift
    and the bird's shadow in the high country are the same idea: a moving
    region where the cat must not be.
@@ -524,6 +903,23 @@ In rough order of how much each one unlocks:
    smaller places.
 5. **Water**, and a wet cat.
 6. **Things that open:** latches, tent zips, cage doors.
+7. **Lines with steps.** The list can already run in order with a hint for
+   each step (the gym does). What is missing is steps that belong to one
+   line, appear under it, and can be met in more than one way.
+8. **Remembering.** Today only "which level was reached" is kept between
+   levels. Choices need a small record that is carried forward and read by
+   the next place when it is built.
+9. **People with a habit:** a routine, one thing they mind, and a reaction
+   that changes the third time. This is the lighter stranger from item 1
+   with a counter in it, and it is most of what makes a level feel alive.
+10. **The back of the page**: things that are noticed and written down
+    without having been listed.
+
+Items 7 and 10 could be tried in chapter 1 as it stands. The house already
+has the person, who is the richest "person with a habit" the game will ever
+have, and a first handful of off-the-page things there (walking on the
+laptop, sitting on the newspaper, the box the cat tree came in) would prove
+the idea before any new place is made.
 
 The finale needs things of its own, and most of them could be tried in the
 house as it stands, long before chapters 2 and 3 exist:
@@ -543,5 +939,10 @@ house as it stands, long before chapters 2 and 3 exist:
 
 - Should the gym have its own light (a grey dawn)? It would sell "before
   breakfast", and it is cheap.
+- Should choices change more than who turns up? As written they never close
+  anything off, which is kind to the player and cheap to build. A braver
+  version would give the finale a different last link for each.
+- Should the back of the page count towards finishing a level, or stay
+  entirely for its own sake? As written it never counts.
 - How long should a chapter 2 level be? The house takes about twenty minutes
   the first time. The garden and the street are shorter, on purpose.
