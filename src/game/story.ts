@@ -1,0 +1,98 @@
+import { LEVEL_ORDER, type LevelId } from "../world/levels";
+
+/**
+ * The story, as far as the game tells it: what is said before each place
+ * and after it. The cat never says anything. All of it is in the second
+ * person and none of it is in a hurry. The whole of the plan, with the
+ * chapters that are not built yet, is in docs/STORY.md.
+ */
+
+export interface StoryCard {
+  /** Where in the story this is, for the small print over the title. */
+  readonly chapter: string;
+  readonly title: string;
+  /** What comes before it: a paragraph to a line. */
+  readonly intro: readonly string[];
+  /** What the button that starts it says. */
+  readonly start: string;
+  readonly outro: { readonly title: string; readonly text: readonly string[] };
+  /** What to say while it is being got ready: three things, in order. */
+  readonly loading: readonly [string, string, string];
+}
+
+export const STORY: Readonly<Record<LevelId, StoryCard>> = {
+  tutorial: {
+    chapter: "Before breakfast",
+    title: "Limbering up",
+    intro: [
+      "You are eleven, which is a respectable age, and you have spent most of it asleep on the same four cushions. It came to you in the night that there are a number of things you have never got round to.",
+      "Nobody else is up yet. Before the list, find out what still works.",
+    ],
+    start: "Get up",
+    outro: {
+      title: "Everything still works",
+      text: [
+        "A little stiff coming down off the tree, perhaps, but it is all there.",
+        "Down the hall an alarm clock is about to go off. Time to start on the list.",
+      ],
+    },
+    loading: ["Drawing the curtains", "Furnishing the flat", "Letting everybody else sleep"],
+  },
+  flat: {
+    chapter: "Chapter 1 · Close to home",
+    title: "The flat",
+    intro: [
+      "The list starts with what has been within reach all along: the top of the fridge, the alarm clock, the fish.",
+      "Your person works from home these days and would like a quiet one. They are not on the list. They are, however, in the way.",
+    ],
+    start: "Start the day",
+    outro: {
+      title: "A good day's work",
+      text: [
+        "Everything indoors that needed doing has been done, and there was a nap in the sun to finish. Your person will be finding things for weeks.",
+        "They have also decided that tomorrow they will work in the garden, where it is peaceful.",
+      ],
+    },
+    loading: ["Waking the human", "Furnishing the flat", "Opening the curtains"],
+  },
+  garden: {
+    chapter: "Chapter 1 · Close to home",
+    title: "The garden",
+    intro: [
+      "Your person has carried the laptop outside for some peace and quiet, and left the back door open behind them. You have looked at this garden through glass for eleven years.",
+      "There is a shed roof, an apple tree, a row of pots on a wall and a small bearded man in the flower bed who has had it coming. There is also a gate down the side of the house, and you have never been through it.",
+    ],
+    start: "Go outside",
+    outro: {
+      title: "Out",
+      text: [
+        "It was not even shut properly. Past it there is a drive, a wall, a street, and a great deal that is not yours yet.",
+        "Behind you somebody is asking the garden in general where the sausages went.",
+      ],
+    },
+    loading: ["Finding the human a sun hat", "Mowing the lawn", "Leaving the back door open"],
+  },
+  street: {
+    chapter: "Chapter 1 · Close to home",
+    title: "The street",
+    intro: [
+      "The front of the house, late in the afternoon. The garage is open, the bins are out, and there is a playground over the road with nobody in it. Your person thinks you are asleep on the sofa.",
+      "Next door a removal van has its doors open and a great many blankets inside. That is for afterwards. The street comes first.",
+    ],
+    start: "Go and look",
+    outro: {
+      title: "To be continued",
+      text: [
+        "They were very good blankets. You did not hear the doors shut, or the engine, or anything else for some hours.",
+        "When you wake the van has stopped, and nothing outside it smells of home.",
+        "Chapter 2, The big city, is not built yet.",
+      ],
+    },
+    loading: ["Putting the bins out", "Sweeping the pavement", "Parking the van"],
+  },
+};
+
+/** The place that comes after `level`, or null after the last that there is. */
+export function nextLevel(level: LevelId): LevelId | null {
+  return LEVEL_ORDER[LEVEL_ORDER.indexOf(level) + 1] ?? null;
+}

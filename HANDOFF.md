@@ -9,7 +9,40 @@ whoever picks it up next and has seen none of it. Read `AGENTS.md` first
 (the rules of the house) and use the `README.md` as the long description of
 everything that exists; this file only says where the work had got to.
 
-## Where it stands
+## The latest: a story, a lesson and two more places
+
+Added on 1 December 2026, on branch `claude/project-thread-abjdli`, after
+pull request 6 was merged. The owner asked for a storyline (boredom or old
+age as the cat's reason), a tutorial that brings the moves in one at a time,
+the flat as the first real level, two more levels in and around the house to
+make a chapter 1, and chapters 2 (the big city) and 3 (the big wild) in
+writing only. `docs/STORY.md` is that design. What was built:
+
+- `src/world/levels.ts`: the places and their order. `Level` lost what only
+  the person needs to a `home` of its own (`src/world/level.ts`), so a place
+  can have nobody in it. `Simulation.create({ level })` picks one.
+- `src/game/lists.ts`: a list for each place. `tasks.ts` is now only the
+  machinery, and can run a list in any order or one line at a time with the
+  button to press beside it (`Tasks.current`, shown by `Game.prompts`).
+- `src/world/outdoors.ts`, `garden.ts`, `street.ts`: the two new places.
+- `src/game/story.ts`, `progress.ts`, and the title and end cards in
+  `src/ui/hud.ts`: what is said, which place is next, and what is remembered.
+
+How it stands: `npm run typecheck`, `npm test` (315 tests in 34 files) and
+`npm run build` pass. `src/world/places.test.ts` holds every place to the flat's
+rules (nothing falls over on its own, the person's paths are clear),
+`src/game/chapter.test.ts` plays the lesson, the garden and the street
+through with a scripted cat, and `src/game/roam.test.ts` lets a random cat
+loose in both new places. The garden and the street have each been looked at
+in about a dozen headless pictures, from above and from behind the cat.
+**Nobody has walked round them.** Not tried at all: the lap on the garden
+sofa, a gamepad on the new cards, and whether the lists are any fun.
+
+What is known to be thin: the person in the garden says a few new things but
+otherwise has the flat's day; the street has nobody in it by design, and
+could do with a passer-by; the lesson is lit like the afternoon.
+
+## Where it stood before that
 
 - Branch `claude/project-thread-2sgweq`, pull request 6 into `main`, open and
   not merged. Pull request 7 (the cat's purr, meow and chatter, rebuilt) was
@@ -434,7 +467,9 @@ before building anything more, because it will say what to build.
 **What is known to be wrong** is listed at the end of each of the three
 sections above.
 
-**What was meant to come next.**
+**What was meant to come next.** For the story, `docs/STORY.md` ends with
+a list of what chapters 2 and 3 need that does not exist yet (strangers,
+other animals, being looked for, bigger places, water). For the rest:
 
 - Picking a cat up off the floor: one that is under their feet in the
   kitchen, or one that has the fish in its mouth. `mayLift` in

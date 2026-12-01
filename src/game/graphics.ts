@@ -250,8 +250,13 @@ export class Graphics {
     scene.add(this.overhead, this.overhead.target);
   }
 
-  /** Aims the sun and fits its shadow to the house. */
-  setSun(direction: THREE.Vector3, bounds: Zone): void {
+  /**
+   * Aims the sun and fits its shadow to the place. Out of doors there is no
+   * ceiling for the light from overhead to start under, so it starts above
+   * the tallest thing there.
+   */
+  setSun(direction: THREE.Vector3, bounds: Zone, openAir = false): void {
+    const from = openAir ? bounds.max.y + 0.5 : OVERHEAD_FROM;
     const centre = new THREE.Vector3().addVectors(bounds.min, bounds.max).multiplyScalar(0.5);
     const radius = bounds.min.distanceTo(bounds.max) / 2 + 1.5;
     this.sun.target.position.copy(centre);
@@ -266,7 +271,7 @@ export class Graphics {
     shadow.updateProjectionMatrix();
     this.sun.target.updateMatrixWorld();
 
-    this.overhead.position.set(centre.x, OVERHEAD_FROM, centre.z);
+    this.overhead.position.set(centre.x, from, centre.z);
     this.overhead.target.position.set(centre.x, bounds.min.y, centre.z);
     const down = this.overhead.shadow.camera;
     const margin = 0.4;
@@ -275,7 +280,7 @@ export class Graphics {
     down.top = (bounds.max.z - bounds.min.z) / 2 + margin;
     down.bottom = -down.top;
     down.near = 0.02;
-    down.far = OVERHEAD_FROM - bounds.min.y + 0.3;
+    down.far = from - bounds.min.y + 0.3;
     down.updateProjectionMatrix();
     this.overhead.target.updateMatrixWorld();
   }

@@ -5,7 +5,9 @@ import { CatController, createCommand } from "../cat/controller";
 import type { GroundSample } from "../cat/environment";
 import { BODY_RADIUS } from "../cat/locomotion";
 import { Physics } from "../physics/physics";
-import { buildLevel } from "../world/level";
+import { buildGarden } from "../world/garden";
+import { buildLevel, type Level } from "../world/level";
+import { buildStreet } from "../world/street";
 
 /**
  * A cat let loose in the flat with nobody sensible at the controls. Wherever
@@ -46,9 +48,11 @@ interface Roaming {
   readonly levels: Set<number>;
 }
 
-async function flat(): Promise<{ physics: Physics; cat: Cat; controller: CatController }> {
+type Build = (physics: Physics, visual?: boolean) => Level;
+
+async function flat(build: Build = buildLevel): Promise<{ physics: Physics; cat: Cat; controller: CatController }> {
   const physics = await Physics.create();
-  buildLevel(physics, false);
+  build(physics, false);
   physics.refresh();
   const cat = new Cat(physics.environment);
   const controller = new CatController(cat);
@@ -64,8 +68,8 @@ async function flat(): Promise<{ physics: Physics; cat: Cat; controller: CatCont
  * turn, on foot and then, if `leaping`, by jumping; a cat that then has
  * still not got anywhere is stuck, and where it was is written down.
  */
-async function roam(patch: Patch, episodes: number, seconds: number, seed: number, leaping: boolean): Promise<Roaming> {
-  const { physics, cat, controller } = await flat();
+async function roam(patch: Patch, episodes: number, seconds: number, seed: number, leaping: boolean, build: Build = buildLevel): Promise<Roaming> {
+  const { physics, cat, controller } = await flat(build);
   const environment = physics.environment;
   const random = chances(seed);
   const sample: GroundSample = { y: 0, normal: new THREE.Vector3() };
@@ -240,4 +244,32 @@ describe("a cat let loose in the flat", () => {
       expect(best, `walks away from (${x}, ${z})`).toBeGreaterThan(0.2);
     }
   });
+});
+
+describe("a cat let loose out of doors", () => {
+  it("can always walk or jump on from wherever it has got to in the garden", async () => {
+    const roaming = await roam({ minX: -7.0, maxX: 7.0, minZ: -6.0, maxZ: 6.0, floor: -0.1 }, 36, 15, 1717, true, buildGarden);
+    expect(roaming.stuck).toEqual([]);
+    expect(roaming.leaps).toBeGreaterThan(40);
+    expect(roaming.levels.size).toBeGreaterThan(4);
+  }, 30000);
+
+  it("can always walk or jump on from wherever it has got to in the street", async () => {
+    const roaming = await roam({ minX: -10.0, maxX: 7.2, minZ: -11.6, maxZ: 9.0, floor: -0.1 }, 36, 15, 2323, true, buildStreet);
+    expect(roaming.stuck).toEqual([]);
+    expect(roaming.leaps).toBeGreaterThan(40);
+    expect(roaming.levels.size).toBeGreaterThan(4);
+  }, 30000);
+
+  it("can always walk away from wherever it has got to on, in or under the things in the street that are most trouble", async () => {
+    // The van, inside and out; the car; and the slide.
+    for (const [patch, seed] of [
+      [{ minX: -8.0, maxX: -2.0, minZ: -2.0, maxZ: 0.6, floor: 0.4 }, 11],
+      [{ minX: 4.2, maxX: 6.2, minZ: -7.0, maxZ: -2.8, floor: 0.5 }, 12],
+      [{ minX: -7.0, maxX: -2.4, minZ: 5.9, maxZ: 7.3, floor: -0.1 }, 13],
+    ] as const) {
+      const roaming = await roam(patch, 14, 12, seed, true, buildStreet);
+      expect(roaming.stuck).toEqual([]);
+    }
+  }, 40000);
 });
