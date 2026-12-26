@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { clamp01, fbm3, smoothstep } from "../core/math";
 import type { CoatFunction } from "../creature/body-builder";
 import type { V3 } from "../creature/sdf";
-import { Region, type CatLandmarks, type MouthSkin } from "./anatomy";
+import { Region, TOE_SPREAD, type CatLandmarks, type MouthSkin } from "./anatomy";
 
 /**
  * Coat patterns, painted in rest space from the cat's own anatomy.
@@ -238,8 +238,11 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
     return clamp01(value);
   };
 
+  // Between the two toes of one side of a paw, metres from the middle of it.
+  const TOE_CLEFT = ((TOE_SPREAD[2] + TOE_SPREAD[3]) / 2) * 1.15;
+
   const paint: CoatFunction = (sample, out) => {
-    const { x, y, z, ny, regions } = sample;
+    const { x, y, z, ny, nz, regions } = sample;
     const hx = x * unit;
     const hy = (y - skull[1]) * unit;
     const hz = (z - skull[2]) * unit;
@@ -304,7 +307,11 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
     if (style.white > 0) {
       const amount = style.white;
       const socks = (paw + legs * smoothstep(0.035 + amount * 0.06, 0.015 + amount * 0.03, y + mottle * 0.012));
-      const bib = chest * smoothstep(0.3, 0.6, amount + 0.25) + belly * smoothstep(0.35, 0.7, amount + 0.1);
+      // Up the front of the neck to the chin, and ragged at the edges: white hair grows in among the rest.
+      const ahead = (1 - legs - paw - headWeight - muzzle - chin) * smoothstep(0.02, 0.05, z) * smoothstep(-0.1, 0.45, nz - ny * 0.6)
+        * smoothstep(0.046, 0.026, Math.abs(x));
+      const front = smoothstep(0.32, 0.8, ahead + mottle * 0.6);
+      const bib = front * smoothstep(0.3, 0.6, amount + 0.25) + belly * smoothstep(0.35, 0.7, amount + 0.1);
       const blaze = (muzzle + chin) * smoothstep(0.25, 0.55, amount)
         + headWeight * smoothstep(0.5, 0.9, amount) * smoothstep(1.1, 0.5, Math.abs(hx)) * smoothstep(1.5, 2.8, hz);
       let spotting = clamp01(socks + bib + blaze);
@@ -322,7 +329,7 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
         const distance = Math.hypot(x - eye[0], y - eye[1], z - eye[2]) - eyeRadius;
         // Pale "spectacles", then a dark liner hard against the eye.
         if (style.pattern === "mackerel") color.lerp(light, smoothstep(0.0085, 0.003, distance) * 0.55);
-        color.lerp(mouthLine, smoothstep(0.0034, 0.0012, distance) * 0.92);
+        color.lerp(mouthLine, smoothstep(0.0024, 0.0008, distance) * 0.92);
         if (distance < 0.0035) furScale = Math.min(furScale, smoothstep(0, 0.0035, distance) * 0.8 + 0.2);
       }
       color.lerp(mouthLine, smoothstep(0.0024, 0.0009, polylineDistance(x, y, z, philtrum)) * 0.85);
@@ -364,6 +371,13 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
         }
       }
     }
+    // The clefts between the toes, which are in shadow however white the paw is.
+    if (paw > 0.3 && y < 0.024) {
+      const foot = z > (landmarks.footRest.HL[2] + landmarks.footRest.FL[2]) / 2 ? landmarks.footRest.FL : landmarks.footRest.HL;
+      const across = Math.abs(Math.abs(x) - foot[0]);
+      const cleft = Math.min(across, Math.abs(across - TOE_CLEFT));
+      color.multiplyScalar(1 - 0.55 * smoothstep(0.0019, 0.0004, cleft) * smoothstep(0.016, 0.023, z - foot[2]));
+    }
     // Paw pads: bare leather under the foot.
     if (paw > 0.3 && ny < -0.55 && y < 0.012) {
       color.copy(pad);
@@ -378,11 +392,14 @@ export function createCoat(style: CoatStyle, landmarks: CatLandmarks, skull: V3,
 
   const earColor = (u: number, v: number, front: boolean, _side: number, out: THREE.Color): number => {
     if (front) {
-      // Bare pink bowl, with pale furnishings along the inner edge and base.
-      const rim = Math.min(u, 1 - u);
-      const hair = clamp01(smoothstep(0.22, 0.04, rim) + smoothstep(0.3, 0.05, v));
-      out.copy(earSkin).lerp(light, hair * 0.75);
-      out.multiplyScalar(0.85 + v * 0.2);
+      // A bowl of thin skin, pinkest where the light comes through it and dark
+      // down in the ear, with long pale hair from the inner edge and the base
+      // thinning out across it.
+      const inner = smoothstep(0.62, 0.06, u);
+      const outer = smoothstep(0.76, 0.97, u);
+      const hair = clamp01(0.1 + inner * (1 - 0.55 * v) + outer * 0.9 + smoothstep(0.5, 0.05, v) * 0.8);
+      out.copy(earSkin).multiplyScalar(0.62 + 0.42 * smoothstep(0, 0.55, v));
+      out.lerp(light, hair * 0.72);
       return hair;
     }
     out.copy(base);

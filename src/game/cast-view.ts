@@ -56,14 +56,21 @@ class DogView {
     this.rope.frustumCulled = false;
     this.rope.castShadow = true;
     this.long = rope;
+    // What the other end is tied to: an iron stake with an eye to it.
+    const iron = new THREE.MeshStandardMaterial({ color: 0x2c2d31, roughness: 0.5, metalness: 0.7 });
+    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.25, 10), iron);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.005, 8, 20), iron);
+    stake.position.copy(anchor).setY(anchor.y + 0.115);
+    ring.position.copy(anchor).setY(anchor.y + 0.25);
+    stake.castShadow = ring.castShadow = true;
+    this.extras.add(this.rope, stake, ring);
     this.from.copy(anchor).setY(anchor.y + 0.25);
   }
 
   private readonly long: number;
 
-  get extras(): THREE.Object3D {
-    return this.rope;
-  }
+  /** The rope and what it is tied to, which do not go where the dog goes. */
+  readonly extras = new THREE.Group();
 
   update(dt: number, fur: number): void {
     const dog = this.dog;
@@ -72,6 +79,8 @@ class DogView {
     this.last.copy(dog.position);
     this.speed = damp(this.speed, Math.min(gone, 6), 12, dt);
     this.group.position.copy(dog.position);
+    // Lying down it is on top of its cushion, if it has one, and not in it.
+    this.group.position.y += (dog.spec.cushion ?? 0) * (1 - dog.stood);
     this.group.rotation.y = dog.heading;
     this.model.setFur(fur);
     const barking = dog.state === "rush";
