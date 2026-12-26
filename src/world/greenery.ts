@@ -165,8 +165,8 @@ function leafMaterial(kind: LeafKind): THREE.MeshStandardMaterial {
         transformed += ( blown( leafRoot, 0.022 ) * mat3( instanceMatrix ) ) / dot( instanceMatrix[ 0 ].xyz, instanceMatrix[ 0 ].xyz ) * ( 0.4 + leafOut.w );`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying float vLeafLight;")
-      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mix( 0.34, 1.12, vLeafLight );")
+      .replace("#include <common>", `#include <common>\nvarying float vLeafLight;\n${PARTED}`)
+      .replace("#include <color_fragment>", "#include <color_fragment>\nif ( parted( length( vViewPosition ) ) ) discard;\ndiffuseColor.rgb *= mix( 0.34, 1.12, vLeafLight );")
       // Lit as the crown it is part of, whichever side of the card is seen.
       .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize( vNormal );")
       // And a leaf with the sun behind it glows a little.
@@ -176,6 +176,13 @@ function leafMaterial(kind: LeafKind): THREE.MeshStandardMaterial {
   leafMaterials.set(kind, material);
   return material;
 }
+
+/** Leaves right in front of the camera thin out and are gone: it follows a cat, and cats walk under bushes. `depth` is metres from the camera. */
+const PARTED = /* glsl */ `
+  bool parted( float depth ) {
+    float grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+    return smoothstep( 0.7, 1.9, depth ) <= grain;
+  }`;
 
 const leafFlats = new Map<LeafKind, THREE.ShaderMaterial>();
 
@@ -191,20 +198,25 @@ function leafFlat(kind: LeafKind): THREE.ShaderMaterial {
       attribute vec4 leafOut;
       varying vec2 vUv;
       varying vec3 vOut;
+      varying float vAway;
       ${WIND}
       void main() {
         vUv = uv;
         vOut = normalize( normalMatrix * leafOut.xyz );
         vec4 at = instanceMatrix * vec4( position, 1.0 );
         at.xyz += blown( instanceMatrix[ 3 ].xyz, 0.022 ) * ( 0.4 + leafOut.w );
-        gl_Position = projectionMatrix * modelViewMatrix * at;
+        vec4 seen = modelViewMatrix * at;
+        vAway = length( seen.xyz );
+        gl_Position = projectionMatrix * seen;
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
       varying vec2 vUv;
       varying vec3 vOut;
+      varying float vAway;
+      ${PARTED}
       void main() {
-        if ( texture2D( map, vUv ).a < 0.42 ) discard;
+        if ( texture2D( map, vUv ).a < 0.42 || parted( vAway ) ) discard;
         gl_FragColor = vec4( normalize( vOut ) * 0.5 + 0.5, 1.0 );
       }`,
   });

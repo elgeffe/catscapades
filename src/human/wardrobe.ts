@@ -121,7 +121,6 @@ export function overclothes(look: Look, anatomy: HumanAnatomy, skeleton: Creatur
     const mesh = new THREE.SkinnedMesh(drape(`${name}:${cut}`, plan, anatomy, skeleton), material(colour, roughness));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
     mesh.bind(skeleton.skeleton, new THREE.Matrix4());
     worn.push(mesh);
   };
@@ -172,7 +171,6 @@ function strap(look: Look, anatomy: HumanAnatomy, skeleton: CreatureSkeleton): T
   tube.setAttribute("skinWeight", new THREE.BufferAttribute(weight, 4));
   const mesh = new THREE.SkinnedMesh(tube, material(look.overColour));
   mesh.castShadow = true;
-  mesh.frustumCulled = false;
   mesh.bind(skeleton.skeleton, new THREE.Matrix4());
   return mesh;
 }

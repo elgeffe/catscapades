@@ -38,7 +38,11 @@ const smooth = (a: number, b: number, value: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-interface HandOptions {
+/** How finely somebody is grown, where it is not as finely as the person in the flat: cells in metres. */
+export interface Fineness {
+  readonly body?: number;
+  readonly head?: number;
+  /** The hands. */
   readonly cell?: number;
   readonly smoothing?: number;
   readonly settle?: number;
@@ -65,7 +69,7 @@ const unpainted: CoatFunction = (_sample, out) => {
   out.furScale = 0;
 };
 
-function grow(look: Look, options: HandOptions): Grown {
+function grow(look: Look, options: Fineness): Grown {
   // Colours and patterns are painted on: only what changes the shape makes somebody else of them.
   const { eyes: _eyes, lips: _lips, brow: _brow, glasses: _glasses, cloth: _cloth, pattern: _pattern, accent: _accent, overColour: _over, hatColour: _hat, ...shape } = look;
   const key = JSON.stringify([shape, options]);
@@ -73,10 +77,10 @@ function grow(look: Look, options: HandOptions): Grown {
   if (had) return had;
   const anatomy = buildHumanAnatomy(look);
   const common = { boneCount: anatomy.boneCount, regionCount: anatomy.regionCount, coat: unpainted };
-  const trunk = buildBody({ ...common, parts: anatomy.parts, cell: BODY_CELL, smoothing: 1 });
-  const head = buildBody({ ...common, parts: anatomy.headParts, cell: HEAD_CELL, smoothing: 1 });
+  const trunk = buildBody({ ...common, parts: anatomy.parts, cell: options.body ?? BODY_CELL, smoothing: 1 });
+  const head = buildBody({ ...common, parts: anatomy.headParts, cell: options.head ?? HEAD_CELL, smoothing: 1 });
   // The hands are grown by themselves, more finely still, and come out of the ends of the sleeves. Everybody's are the same.
-  const handKey = JSON.stringify(options);
+  const handKey = JSON.stringify([options.cell, options.smoothing, options.settle]);
   let hand = hands.get(handKey);
   const fresh = !hand;
   if (!hand) {
@@ -152,6 +156,8 @@ export class HumanModel {
   /** Set while they are saying something: the mouth goes. */
   speaking = false;
   private talk = 0;
+  /** Everything of them is inside this, whatever they are doing. */
+  private readonly reach = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), REACH);
   private expression: Expression = "neutral";
   private blink = 0;
   private blinkTimer = 2.4;
@@ -159,8 +165,8 @@ export class HumanModel {
   private glance = 0;
   private glanceTimer = 1;
 
-  /** `options` says how finely the hands are drawn, if not as finely as usual: for trying it out in the lab. */
-  constructor(colours: HumanColours = DEFAULT_COLOURS, options: HandOptions = {}) {
+  /** `options` says how finely they are drawn, if not as finely as usual: strangers are not seen from as near as the person in the flat, and there are more of them. */
+  constructor(colours: HumanColours = DEFAULT_COLOURS, options: Fineness = {}) {
     const look = lookOf(colours.glasses === false ? { glasses: "none", ...colours.look } : colours.look);
     this.look = look;
     const made = grow(look, options);
@@ -190,9 +196,12 @@ export class HumanModel {
     this.mesh.name = "human-body";
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
-    this.mesh.frustumCulled = false;
     this.mesh.bind(this.skeleton.skeleton, new THREE.Matrix4());
     this.group.add(this.mesh, ...overclothes(look, this.anatomy, this.skeleton, colours.top, colours.trousers));
+    // Somebody out of sight is not drawn: them, or anything they have on.
+    this.group.traverse((thing) => {
+      if (thing instanceof THREE.SkinnedMesh) thing.boundingSphere = this.reach;
+    });
     this.book = buildBook();
     this.book.visible = false;
     this.book.userData.noAO = true;
@@ -279,6 +288,7 @@ export class HumanModel {
 
   /** Moves the face towards its expression and blinks. */
   update(dt: number): void {
+    this.reach.center.copy(this.skeleton.bone("pelvis").position);
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
       this.blinkTimer = 2 + Math.random() * 3.5;
@@ -361,6 +371,8 @@ const FACES: Record<Expression, Face> = {
   pleased: { browTilt: 0.05, browRaise: 0.005, lids: 0.22, smile: 1, lipsWide: 1.15, mouthWide: 1, mouthOpen: 0 },
   sleepy: { browTilt: 0.1, browRaise: -0.002, lids: 0.7, smile: 0.05, lipsWide: 0.75, mouthWide: 1, mouthOpen: 0 },
 };
+/** From their hips to the furthest they can get a hand or a foot, metres. */
+const REACH = 1.45;
 /** How far above the middle of the eye the brow is, metres. */
 const BROW_HEIGHT = 0.0265;
 

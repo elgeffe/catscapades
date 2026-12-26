@@ -7,6 +7,7 @@ import type { BeastPlan } from "../beasts/plan";
 import type { Critter, CritterKind } from "../cast/critter";
 import type { BirdLike } from "../cast/flock";
 import type { Raptor } from "../cast/raptor";
+import { lerp, smoothstep } from "../core/math";
 import { BirdView } from "./bird-view";
 
 /**
@@ -19,17 +20,30 @@ import { BirdView } from "./bird-view";
 
 const BIRD_KINDS: Partial<Record<CritterKind, BirdName>> = { parrot: "parrot", duck: "duck", duckling: "duckling" };
 
+/** How much of an animal's fur is worth drawing from a distance, metres: from across a field nobody can see the hairs. */
+export function thinned(distance: number): number {
+  return lerp(1, 0.3, smoothstep(4, 14, distance));
+}
+
 /** One of the animals on four legs: its body, and what moves it. */
 class BeastView {
   readonly model: BeastModel;
+  /** Which coat it has on. */
+  readonly coat: string;
   private readonly rig: BeastRig;
 
   constructor(private readonly critter: Critter, seed: number) {
     const { kind } = critter;
     const { tint } = critter.spec;
-    this.model = new BeastModel(`${kind}:${tint ?? ""}`, () => beastPlan(kind, tint) as BeastPlan);
+    this.coat = `${kind}:${tint ?? ""}`;
+    this.model = new BeastModel(this.coat, () => beastPlan(kind, tint) as BeastPlan);
     this.rig = new BeastRig(this.model, seed);
     this.model.group.scale.setScalar(critter.size);
+  }
+
+  /** How far it is from somewhere, metres; no distance at all if it is not to be seen. */
+  from(eye: THREE.Vector3): number {
+    return this.critter.gone ? Infinity : this.critter.position.distanceTo(eye);
   }
 
   update(dt: number, fur: number): void {
@@ -71,6 +85,7 @@ class Perched implements BirdLike {
 export class CritterViews {
   readonly group = new THREE.Group();
   private readonly beasts: BeastView[] = [];
+  private readonly nearest = new Map<string, number>();
   private readonly birds: { bird: Perched; view: BirdView }[] = [];
   private readonly raptors: { raptor: Raptor; view: BirdView; shadow: THREE.Mesh }[] = [];
 
@@ -102,9 +117,13 @@ export class CritterViews {
     }
   }
 
-  /** `fur` is how much of their fur is drawn, 0..1. */
-  update(dt: number, fur: number): void {
-    for (const beast of this.beasts) beast.update(dt, fur);
+  /** `fur` is how much of their fur is drawn, 0..1, on one that is near `eye`. */
+  update(dt: number, fur: number, eye?: THREE.Vector3): void {
+    // Those of a kind wear the same coat, so it is as thick on all of them as the nearest of them needs.
+    const { nearest } = this;
+    nearest.clear();
+    if (eye) for (const beast of this.beasts) nearest.set(beast.coat, Math.min(nearest.get(beast.coat) ?? Infinity, beast.from(eye)));
+    for (const beast of this.beasts) beast.update(dt, fur * thinned(nearest.get(beast.coat) ?? 0));
     for (const { bird, view } of this.birds) {
       bird.update(dt);
       view.update(bird, dt, fur);

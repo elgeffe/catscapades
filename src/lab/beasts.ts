@@ -21,6 +21,7 @@ import { HumanModel, type Expression } from "../human/human-model";
  *   beasts.html?kind=marmot&alert=1&t=2
  *   beasts.html?kind=dog,fox,goat&views=quarter               several, one to a row
  *   beasts.html?kind=person:florist,person:busker&views=front,quarter,rear,face,profile&expr=pleased
+ *       `body=0.0125&head=0.0052&hand=0.004` for how finely they are grown, which for strangers in the game is less than usual
  */
 
 declare global {
@@ -128,7 +129,7 @@ function shoot(name: string, column: number, row: number, target: THREE.Vector3,
 /** Stood or, with `speed`, walking on the spot. `expr` is the face they have on, and `gesture` what their hands are doing. */
 function personRow(name: PersonName, row: number): void {
   const started = performance.now();
-  const model = new HumanModel(PEOPLE[name]);
+  const model = new HumanModel(PEOPLE[name], params.has("body") ? { body: number("body", 0.0125), head: number("head", 0.0052), cell: number("hand", 0.004) } : {});
   info.push(`${name}: ${model.mesh.geometry.getAttribute("position").count} points, ${(model.mesh.geometry.getIndex()?.count ?? 0) / 3} triangles, ${Math.round(performance.now() - started)} ms`);
   const body = new HumanBody(model);
   body.gesture = (params.get("gesture") ?? "swing") as Gesture;
