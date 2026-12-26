@@ -68,7 +68,10 @@ class SceneAmbientOcclusion extends GTAOPass {
       renderer.autoClear = false;
       renderer.setRenderTarget(pass.normalRenderTarget);
       for (const entry of special) {
-        if (!entry.mesh.visible) continue;
+        let seen: THREE.Object3D | null = entry.mesh;
+        while (seen?.visible) seen = seen.parent;
+        // Put away with whatever it belongs to.
+        if (seen) continue;
         const original = entry.mesh.material;
         entry.mesh.material = entry.material;
         renderer.render(entry.mesh, camera);

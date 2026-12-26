@@ -146,8 +146,8 @@ export function buildOutside(b: Builder, min: readonly [number, number], max: re
   b.at(0, 0, 0, 0);
   b.box("turf", 0x7a9f4e, [cx, -0.14, cz], [max[0] - min[0] + margin * 2, 0.04, max[1] - min[1] + margin * 2], { collide: false, shadow: false });
   const hedge = 0x5f8a48;
-  clipped(b, [min[0] - 5, -0.12, min[1] - 4.65], [max[0] + 5, 1.25, min[1] - 3.75], hedge, 0.3, 40);
-  clipped(b, [min[0] - 5.05, -0.12, min[1] - 5], [min[0] - 4.15, 1.25, max[1] + 5], hedge, 0.3, 40);
+  clipped(b, [min[0] - 5, -0.12, min[1] - 4.65], [max[0] + 5, 1.25, min[1] - 3.75], hedge, 0.26, 70);
+  clipped(b, [min[0] - 5.05, -0.12, min[1] - 5], [min[0] - 4.15, 1.25, max[1] + 5], hedge, 0.26, 70);
   b.at(0, 0, 0, 0);
   b.box("boards", 0xb8a283, [cx, 0.85, max[1] + 5], [max[0] - min[0] + 12, 1.7, 0.08], { collide: false, grain: "y" });
   b.box("boards", 0xb8a283, [max[0] + 5, 0.85, cz], [0.08, 1.7, max[1] - min[1] + 12], { collide: false, grain: "y" });
