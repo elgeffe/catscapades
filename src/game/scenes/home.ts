@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GroundSample } from "../../cat/environment";
 import { Stranger } from "../../cast/stranger";
-import type { HumanColours } from "../../human/human-model";
+import { PEOPLE } from "../../cast/people";
 import { inZone, type Post, type Zone } from "../../world/level";
 import type { Mover } from "../../world/mover";
 import type { Prop } from "../../world/props";
@@ -63,7 +63,6 @@ interface Link {
   readonly off: THREE.Vector3;
 }
 
-const PERSON: HumanColours = { skin: 0xe8b996, hair: 0x5a3a2a, top: 0x8fa58a, trousers: 0x3a3d42, slippers: 0xd8a23f };
 /** Seconds between the person's trips for a glass of water. */
 const THIRST = 50;
 /** How loud a noise has to be to wake the person properly. */
@@ -225,7 +224,7 @@ export const home: Stage = (sim: Simulation): Scene => {
 
   // ---- the person, asleep on the sofa --------------------------------------------------------------
   const seat: Post = { position: spots.sofa.clone(), yaw: Math.PI / 2, seat: 0.45 };
-  const person = new Stranger(sim, { id: "person", colours: PERSON, post: seat, sight: 3 });
+  const person = new Stranger(sim, { id: "person", colours: PEOPLE.owner, post: seat, sight: 3 });
   sim.cast.strangers.push(person);
   let thirst = THIRST * 0.6;
   let awake = 0;

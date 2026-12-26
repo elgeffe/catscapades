@@ -5,7 +5,7 @@ import { Gull } from "../../cast/gull";
 import { OtherCat } from "../../cast/other-cat";
 import { Paths } from "../../cast/paths";
 import { Stranger, type StrangerSpec } from "../../cast/stranger";
-import type { HumanColours } from "../../human/human-model";
+import { PEOPLE, type PersonName } from "../../cast/people";
 import { inZone, type Post, type Zone } from "../../world/level";
 import { AWNING_DROP } from "../../world/market";
 import type { Prop } from "../../world/props";
@@ -31,16 +31,6 @@ type Spots = Record<
   THREE.Vector3
 >;
 type Zones = Record<"fishStall" | "fruitStall" | "flowerStall" | "overFish" | "alley" | "underAwning" | "frame", Zone>;
-
-const COLOURS: Record<string, HumanColours> = {
-  fishmonger: { skin: 0xc98f6f, hair: 0x8c8c8c, top: 0xe9eef2, trousers: 0x2f4f6a, slippers: 0x2c2d31 },
-  customer: { skin: 0xe2b79d, hair: 0xd9d4cc, top: 0x8a5a83, trousers: 0x4a4a52, slippers: 0x6a4f3b },
-  greengrocer: { skin: 0x9a6a4f, hair: 0x1f1a18, top: 0x4f7f5a, trousers: 0x5b4a3a, slippers: 0x33363b },
-  florist: { skin: 0xd9a385, hair: 0xb5563f, top: 0xe9c13f, trousers: 0x4f6f7c, slippers: 0x7a4a4a },
-  regular: { skin: 0xe6c1a8, hair: 0x5a4636, top: 0xb5483a, trousers: 0x3c4b63, slippers: 0x2c2d31 },
-  tourist: { skin: 0xd6a98c, hair: 0xe3c66a, top: 0x3f9aa8, trousers: 0xc9b48a, slippers: 0xf3efe7 },
-  busker: { skin: 0x7a5540, hair: 0x15110f, top: 0x2f3a36, trousers: 0x6a4f3b, slippers: 0x9c3d2e },
-};
 
 /** How near somebody a cat has to sit to be sitting at them, metres. */
 const AT_THEIR_FEET = 1.5;
@@ -73,7 +63,7 @@ export const market: Stage = (sim: Simulation): Scene => {
 
   const person = (id: string, extra: Partial<StrangerSpec> = {}): Stranger => {
     const round = posts[id] as readonly Post[];
-    const stranger = new Stranger(sim, { id, colours: COLOURS[id] as HumanColours, post: round.length === 1 ? (round[0] as Post) : round, ...extra });
+    const stranger = new Stranger(sim, { id, colours: PEOPLE[id as PersonName], post: round.length === 1 ? (round[0] as Post) : round, ...extra });
     cast.strangers.push(stranger);
     return stranger;
   };

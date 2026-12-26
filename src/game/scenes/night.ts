@@ -4,7 +4,7 @@ import { OtherCat } from "../../cast/other-cat";
 import { Paths } from "../../cast/paths";
 import { Stranger, type StrangerSpec } from "../../cast/stranger";
 import { Warden } from "../../cast/warden";
-import type { HumanColours } from "../../human/human-model";
+import { PEOPLE, type PersonName } from "../../cast/people";
 import { inZone, type Post, type Zone } from "../../world/level";
 import { STOPS, TRACK, TRAM_FLOOR } from "../../world/night";
 import type { Prop } from "../../world/props";
@@ -29,12 +29,6 @@ type Spots = Record<
   THREE.Vector3
 >;
 type Zones = Record<"date" | "taxi" | "supper" | "van" | "alley", Zone>;
-
-const COLOURS: Record<string, HumanColours> = {
-  warden: { skin: 0xd9a385, hair: 0x33302c, top: 0x3a4f3f, trousers: 0x2c2d31, slippers: 0x15130f },
-  cook: { skin: 0xb98a6a, hair: 0x15110f, top: 0xf3efe7, trousers: 0x4a4a52, slippers: 0x2c2d31 },
-  umbrella: { skin: 0xe2b79d, hair: 0x8c8c8c, top: 0x2f3a4a, trousers: 0x33363b, slippers: 0x3a2d22 },
-};
 
 /** How long the tram stands at a stop, seconds, how fast it goes between them, and how long before it goes that its bell rings. */
 const DWELL = 14;
@@ -64,7 +58,7 @@ export const night: Stage = (sim: Simulation): Scene => {
 
   const person = (id: string, extra: Partial<StrangerSpec> = {}): Stranger => {
     const round = posts[id] as readonly Post[];
-    const stranger = new Stranger(sim, { id, colours: COLOURS[id] as HumanColours, post: round.length === 1 ? (round[0] as Post) : round, ...extra });
+    const stranger = new Stranger(sim, { id, colours: PEOPLE[id as PersonName], post: round.length === 1 ? (round[0] as Post) : round, ...extra });
     cast.strangers.push(stranger);
     return stranger;
   };

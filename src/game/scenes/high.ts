@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Critter } from "../../cast/critter";
 import { Raptor } from "../../cast/raptor";
 import { Stranger } from "../../cast/stranger";
-import type { HumanColours } from "../../human/human-model";
+import { PEOPLE } from "../../cast/people";
 import { inZone, type Post, type Zone } from "../../world/level";
 import { BUSHES } from "../../world/high";
 import type { Choices } from "../record";
@@ -39,8 +39,6 @@ type Spots = Record<
 >;
 type Zones = Record<"stream" | "drink" | "trees" | "meadow" | "open" | "snow" | "above" | "view" | "cairn" | "echo" | "desk" | "book" | "station", Zone>;
 
-const RANGER: HumanColours = { skin: 0xc98f6a, hair: 0x4a3a2c, top: 0x5a6a4a, trousers: 0x4a4a3a, slippers: 0x2c2620 };
-const HIKER: HumanColours = { skin: 0xf0c8a8, hair: 0xc9a46a, top: 0xc9453a, trousers: 0x3a4a5a, slippers: 0x4a3a2c };
 /** Which of the things on the mountain goes home as which keepsake. */
 const KEEPSAKE: Record<string, NonNullable<Choices["keepsake"]>> = { pineCone: "cone", feather: "feather", glove: "glove", ribbon: "ribbon" };
 /** How near a bush's middle a cat has to be to be under it, metres. */
@@ -62,8 +60,8 @@ export const high: Stage = (sim: Simulation): Scene => {
   const feet = (): THREE.Vector3 => va.copy(player.centre).setY(player.ground + 0.1);
 
   // ---- people ------------------------------------------------------------------------------------
-  const ranger = new Stranger(sim, { id: "ranger", colours: RANGER, post: posts.ranger as readonly Post[], sight: 5 });
-  const hiker = new Stranger(sim, { id: "hiker", colours: HIKER, post: posts.hiker as readonly Post[], sight: 4 });
+  const ranger = new Stranger(sim, { id: "ranger", colours: PEOPLE.ranger, post: posts.ranger as readonly Post[], sight: 5 });
+  const hiker = new Stranger(sim, { id: "hiker", colours: PEOPLE.hiker, post: posts.hiker as readonly Post[], sight: 4 });
   cast.strangers.push(ranger, hiker);
 
   // ---- the stream --------------------------------------------------------------------------------

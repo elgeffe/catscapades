@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Dog } from "../../cast/dog";
 import { Paths } from "../../cast/paths";
 import { Stranger } from "../../cast/stranger";
-import type { HumanColours } from "../../human/human-model";
+import { PEOPLE } from "../../cast/people";
 import type { Post, Zone } from "../../world/level";
 import type { Mover } from "../../world/mover";
 import type { Prop } from "../../world/props";
@@ -27,11 +27,6 @@ import { Timers, type Scene, type Stage } from "./scene";
 type Spots = Record<"lift" | "gapPavement" | "gapGarden" | "bins" | "dogAnchor" | "dogBed", THREE.Vector3>;
 type Zones = Record<"van" | "lunch", Zone>;
 
-const COLOURS: Record<"eater" | "loader", HumanColours> = {
-  eater: { skin: 0xd9a47c, hair: 0x3b2a20, top: 0x2f4f6a, trousers: 0x2c2d31, slippers: 0x3a2a20 },
-  loader: { skin: 0xb98563, hair: 0x1f1b18, top: 0xd9573f, trousers: 0x3a3f45, slippers: 0x2c2d31 },
-};
-
 /** The lift: how long it stays down, how long it takes to go up or down, and how long it stays up, seconds. */
 const LIFT = { down: 7, travel: 2.4, up: 5 } as const;
 const LIFT_DOWN = 0.06;
@@ -55,7 +50,7 @@ export const street: Stage = (sim: Simulation): Scene => {
 
   const person = (id: "eater" | "loader", extra: { guard?: Zone; shoo?: readonly string[]; sight?: number } = {}): Stranger => {
     const round = posts[id];
-    const stranger = new Stranger(sim, { id, colours: COLOURS[id], post: round.length === 1 ? (round[0] as Post) : round, ...extra });
+    const stranger = new Stranger(sim, { id, colours: PEOPLE[id], post: round.length === 1 ? (round[0] as Post) : round, ...extra });
     cast.strangers.push(stranger);
     return stranger;
   };

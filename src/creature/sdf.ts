@@ -657,6 +657,33 @@ export class Feather implements SdfShape {
 }
 
 /** One step of the body's construction: add or carve a shape with a blend radius. */
+/**
+ * A shape with its surface let in and out a little by a rule: folds in cloth,
+ * locks of hair. `ripple` says how far out the surface is moved at a point,
+ * metres, and never by more than `most`.
+ */
+export class Rippled implements SdfShape {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly radius: number;
+
+  constructor(private readonly inner: SdfShape, most: number, private readonly ripple: (x: number, y: number, z: number) => number) {
+    this.cx = inner.cx;
+    this.cy = inner.cy;
+    this.cz = inner.cz;
+    this.radius = inner.radius + most;
+  }
+
+  distance(x: number, y: number, z: number): number {
+    return this.inner.distance(x, y, z) - this.ripple(x, y, z);
+  }
+
+  flow(x: number, y: number, z: number, out: [number, number, number]): void {
+    this.inner.flow(x, y, z, out);
+  }
+}
+
 export interface SdfOp {
   readonly shape: SdfShape;
   readonly subtract: boolean;
