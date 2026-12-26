@@ -70,7 +70,7 @@ const GIRTH: Record<CritterKind, number> = {
 };
 
 /** Where its mouth is, ahead of its middle and up off the ground, metres: where whatever it carries is carried. */
-const MOUTH: Partial<Record<CritterKind, readonly [number, number]>> = { fox: [0.3, 0.22], dog: [0.42, 0.32], badger: [0.3, 0.12], lynx: [0.45, 0.45] };
+const MOUTH: Partial<Record<CritterKind, readonly [number, number]>> = { fox: [0.38, 0.375], dog: [0.45, 0.49], badger: [0.39, 0.14], lynx: [0.45, 0.55] };
 
 const sample: GroundSample = { y: 0, normal: new THREE.Vector3() };
 const va = new THREE.Vector3();

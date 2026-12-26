@@ -60,7 +60,8 @@ const LOST_AFTER = 0.4;
 
 const centre = new THREE.Vector3();
 const projected = new THREE.Vector3();
-/** How much of the grass and the leaves is drawn. */
+/** How much of the fur of the animals that are not cats is drawn, and of the grass and the leaves. */
+const FUR: Record<Quality, number> = { low: 0.4, medium: 0.7, high: 1 };
 const GROWTH: Record<Quality, number> = { low: 0.35, medium: 0.7, high: 1 };
 
 /** Everybody else is the same two bodies in other clothes: a stranger is the person's, dressed again, and costs nothing to grow. */
@@ -377,7 +378,7 @@ export class Game {
     }
     if (fly instanceof Bird) this.birdView?.update(fly, dt);
     this.dotView.update(simulation.dot, dt);
-    this.castView.update(dt);
+    this.castView.update(dt, FUR[this.graphics.quality]);
 
     const kibble = simulation.kibble;
     this.kibble.visible = kibble > 0.02;
