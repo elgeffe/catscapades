@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Critter } from "../../cast/critter";
 import { Stranger } from "../../cast/stranger";
-import type { HumanColours } from "../../human/human-model";
+import { PEOPLE } from "../../cast/people";
 import { inZone, type Post, type Zone } from "../../world/level";
 import type { Mover } from "../../world/mover";
 import type { Prop } from "../../world/props";
@@ -39,10 +39,6 @@ type Spots = Record<
 >;
 type Zones = Record<"river" | "southBank" | "farBank" | "table" | "pitch" | "tent" | "bag" | "dome" | "map" | "hut" | "sightline" | "trail", Zone>;
 
-const COOK: HumanColours = { skin: 0xe8b996, hair: 0x7a4a2a, top: 0xc9453a, trousers: 0x3a4a5a, slippers: 0x2c2d31 };
-const FISHER: HumanColours = { skin: 0xc98f6a, hair: 0x9a9a9a, top: 0x4f5a3a, trousers: 0x3a3a32, slippers: 0x2c2620 };
-const WATCHER: HumanColours = { skin: 0xf0c8a8, hair: 0xd9c9a8, top: 0x8a7a4a, trousers: 0x5a5040, slippers: 0x3a3028 };
-const DAD: HumanColours = { skin: 0x8a5a3c, hair: 0x1d1a18, top: 0x3f78a8, trousers: 0x2c2d31, slippers: 0xe9e2d2 };
 /** How long the cook is at the table between trips to the cool box, and how long a trip is, seconds. */
 const COOKING = 24;
 const LOOKING = 7;
@@ -72,15 +68,15 @@ export const campsite: Stage = (sim: Simulation): Scene => {
   // ---- people ------------------------------------------------------------------------------------
   const cook = new Stranger(sim, {
     id: "cook",
-    colours: COOK,
+    colours: PEOPLE.camper,
     post: posts.cook as readonly Post[],
     guard: zones.pitch,
     sight: 5,
     shoo: ["Hey! Off!", "Not the sausages!", "Go on, shoo!"],
   });
-  const fisher = new Stranger(sim, { id: "fisher", colours: FISHER, post: posts.fisher as readonly Post[], sight: 3 });
-  const watcher = new Stranger(sim, { id: "watcher", colours: WATCHER, post: posts.watcher as readonly Post[], sight: 8, field: 0.6 });
-  const dad = new Stranger(sim, { id: "dad", colours: DAD, post: posts.dad as readonly Post[], sight: 4 });
+  const fisher = new Stranger(sim, { id: "fisher", colours: PEOPLE.fisher, post: posts.fisher as readonly Post[], sight: 3 });
+  const watcher = new Stranger(sim, { id: "watcher", colours: PEOPLE.watcher, post: posts.watcher as readonly Post[], sight: 8, field: 0.6 });
+  const dad = new Stranger(sim, { id: "dad", colours: PEOPLE.dad, post: posts.dad as readonly Post[], sight: 4 });
   cast.strangers.push(cook, fisher, watcher, dad);
 
   // ---- animals -----------------------------------------------------------------------------------

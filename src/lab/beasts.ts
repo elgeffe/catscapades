@@ -4,19 +4,23 @@ import { BeastModel } from "../beasts/beast-model";
 import { BeastRig, type BeastMood } from "../beasts/beast-rig";
 import { beastPlan, terrierPlan } from "../beasts/kinds";
 import { BIRDS, type BirdName } from "../beasts/birds";
+import { PEOPLE, type PersonName } from "../cast/people";
 import type { CritterKind } from "../cast/critter";
 import type { BirdLike } from "../cast/flock";
 import { BirdView } from "../game/bird-view";
+import { HumanBody, type Gesture } from "../human/human-body";
+import { HumanModel, type Expression } from "../human/human-model";
 
 /**
  * Animal lab: one of the other animals on a contact sheet, without a place
- * round it.
+ * round it; and the people, who are all in it too.
  *
  *   beasts.html?kind=fox&views=side,quarter,face,front,top,rear
  *   beasts.html?kind=deer&speed=0.8&strip=8&interval=0.1      eight moments of it walking
  *   beasts.html?kind=lynx&t=6                                 six seconds after it was left alone
  *   beasts.html?kind=marmot&alert=1&t=2
  *   beasts.html?kind=dog,fox,goat&views=quarter               several, one to a row
+ *   beasts.html?kind=person:florist,person:busker&views=front,quarter,rear,face,profile&expr=pleased
  */
 
 declare global {
@@ -59,6 +63,10 @@ const WAYS: Record<string, readonly [number, number, number]> = {
 
 const info: string[] = [];
 kinds.forEach((kind, row) => {
+  if (kind.startsWith("person:")) {
+    personRow(kind.slice(7) as PersonName, row);
+    return;
+  }
   if (kind in BIRDS) {
     birdRow(kind as BirdName, row);
     return;
@@ -115,6 +123,35 @@ function shoot(name: string, column: number, row: number, target: THREE.Vector3,
   renderer.setViewport(column * w, (kinds.length - 1 - row) * h, w, h);
   renderer.setScissor(column * w, (kinds.length - 1 - row) * h, w, h);
   renderer.render(scene, camera);
+}
+
+/** Stood or, with `speed`, walking on the spot. `expr` is the face they have on, and `gesture` what their hands are doing. */
+function personRow(name: PersonName, row: number): void {
+  const started = performance.now();
+  const model = new HumanModel(PEOPLE[name]);
+  info.push(`${name}: ${model.mesh.geometry.getAttribute("position").count} points, ${(model.mesh.geometry.getIndex()?.count ?? 0) / 3} triangles, ${Math.round(performance.now() - started)} ms`);
+  const body = new HumanBody(model);
+  body.gesture = (params.get("gesture") ?? "swing") as Gesture;
+  body.speed = number("speed", 0);
+  if (params.has("sit")) body.seat = { position: new THREE.Vector3(0, 0.46, 0), yaw: 0 };
+  model.setExpression((params.get("expr") ?? "neutral") as Expression);
+  model.speaking = params.has("talk");
+  scene.add(model.group);
+  const run = (seconds: number): void => {
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      body.update(1 / 60);
+      model.update(1 / 60);
+    }
+  };
+  run(number("t", 1.5));
+  views.forEach((view, column) => {
+    if (strip > 0 && column > 0) run(number("interval", 0.1));
+    scene.updateMatrixWorld(true);
+    const close = view === "face" || view === "profile";
+    const head = model.skeleton.bone("head").getWorldPosition(new THREE.Vector3());
+    shoot(view, column, row, close ? head.add(new THREE.Vector3(0, 0.055, 0.04)) : new THREE.Vector3(0, 0.88, 0), close ? 0.17 : 0.92, 1);
+  });
+  scene.remove(model.group);
 }
 
 /** `fly=1` puts it in the air, `peck=1` has its head down. */

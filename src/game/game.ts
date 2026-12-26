@@ -64,10 +64,10 @@ const projected = new THREE.Vector3();
 const FUR: Record<Quality, number> = { low: 0.4, medium: 0.7, high: 1 };
 const GROWTH: Record<Quality, number> = { low: 0.35, medium: 0.7, high: 1 };
 
-/** Everybody else is the same two bodies in other clothes: a stranger is the person's, dressed again, and costs nothing to grow. */
-function castModels(humanModel: HumanModel, quality: Quality): CastModels {
+/** Everybody else: people are grown one shape at a time and kept (human-model.ts), and other cats are the cat again, more coarsely. */
+function castModels(quality: Quality): CastModels {
   return {
-    human: (colours) => new HumanModel(colours, {}, humanModel),
+    human: (colours) => new HumanModel(colours),
     cat: (coat, build) => new CatModel({ build: { ...DEFAULT_BUILD, ...build }, coat, shells: OTHER_CAT_SHELLS[quality], cell: OTHER_CAT_CELL }),
   };
 }
@@ -86,7 +86,7 @@ export class Game {
     await options.onProgress?.(loading[0]);
     const humanModel = new HumanModel();
     await options.onProgress?.(loading[1]);
-    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level, models: castModels(humanModel, options.quality), record: options.record });
+    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level, models: castModels(options.quality), record: options.record });
     await options.onProgress?.(loading[2]);
     return new Game({ graphics: new Graphics(canvas, options.quality), model, humanModel, grower: null, build: null }, simulation, options.shells);
   }
@@ -110,7 +110,7 @@ export class Game {
       model: this.model,
       humanModel: this.humanModel,
       level: options.level,
-      models: castModels(this.humanModel, this.graphics.quality),
+      models: castModels(this.graphics.quality),
       record: options.record,
     });
     await options.onProgress?.(loading[2]);
