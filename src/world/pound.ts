@@ -5,6 +5,7 @@ import * as city from "./city";
 import * as furniture from "./furniture";
 import { zone, type LampSpec, type Level, type Post, type PropPlacement } from "./level";
 import { Mover } from "./mover";
+import { sign } from "./signs";
 import * as outdoors from "./outdoors";
 import { OUTDOORS } from "./outdoors";
 import type { PropKind } from "./prop-catalogue";
@@ -55,6 +56,48 @@ const SILL = 0.95;
 /** The yard gate, in the east fence, and how wide it is. */
 const GATE_Z = 1.0;
 const GATE = 1.2;
+
+/** What a building like this has on its walls and round its floor: a painted dado, pipes, drains, numbers over the pens. */
+function details(b: Builder): void {
+  b.at(0, 0, 0, 0);
+  const dado = 0xa3c0b2;
+  const run = (along: "x" | "z", fixed: number, from: number, to: number): void => {
+    const mid = (from + to) / 2;
+    const long = to - from;
+    const put = (kind: "ceramic" | "matte", tint: number, y: number, tall: number): void => {
+      b.box(kind, tint, along === "x" ? [mid, y, fixed] : [fixed, y, mid], along === "x" ? [long, tall, 0.006] : [0.006, tall, long], { collide: false, shadow: false });
+    };
+    put("ceramic", dado, 0.52, 1.04);
+    put("matte", 0x5a7a70, 1.06, 0.035);
+  };
+  const face = THICK / 2 + 0.003;
+  run("x", NORTH - face, WEST + face, OFFICE_WEST - face);
+  run("x", SOUTH + face, WEST + face, OFFICE_EAST - face);
+  run("z", WEST + face, CORRIDOR[1], NORTH - face);
+  run("z", WEST + face, SOUTH + face, CORRIDOR[0]);
+  for (const x of PEN_DIVIDERS) for (const side of [-1, 1]) run("z", x + side * face, CORRIDOR[1], NORTH - face);
+  // A drain down the middle of the corridor, and a number and a clipboard on every pen.
+  b.box("metal", 0x5a5f63, [(WEST + OFFICE_WEST) / 2, 0.001, 0], [OFFICE_WEST - WEST - 0.2, 0.004, 0.14], { collide: false, shadow: false });
+  for (let x = WEST + 0.2; x < OFFICE_WEST - 0.2; x += 0.09) b.box("matte", 0x15171a, [x, 0.0036, 0], [0.04, 0.002, 0.11], { collide: false, shadow: false });
+  [...NORTH_PENS.map((x) => [x, CORRIDOR[1], Math.PI] as const), ...SOUTH_PENS.map((x) => [x, CORRIDOR[0], 0] as const)].forEach(([x, z, turn], index) => {
+    const out = turn === 0 ? 1 : -1;
+    b.box("metal", 0x3f4448, [x + 0.72, 1.62, z + out * 0.04], [0.24, 0.24, 0.012], { collide: false });
+    sign(b, String(index + 1), [x + 0.72, 1.62, z + out * 0.048], 0.22, 0.22, { paper: 0xe9e2c8 }, turn);
+    b.box("wood", 0x8a6a4a, [x + 0.72, 1.24, z + out * 0.04], [0.2, 0.28, 0.01], { collide: false });
+    b.box("matte", 0xf6f3ea, [x + 0.72, 1.23, z + out * 0.047], [0.17, 0.23, 0.003], { collide: false, shadow: false });
+    for (let line = 0; line < 5; line += 1) b.box("matte", 0x7a7f86, [x + 0.72, 1.3 - line * 0.034, z + out * 0.05], [0.12 - (line % 3) * 0.02, 0.006, 0.002], { collide: false, shadow: false });
+  });
+  // Pipes along the top of the corridor, with a wheel on one.
+  for (const [y, z, tint] of [[2.78, CORRIDOR[0] + 0.12, 0x9aa09a], [2.66, CORRIDOR[0] + 0.1, 0xb07a4a]] as const) {
+    b.shape("metal", tint, new THREE.CylinderGeometry(0.032, 0.032, 8.4, 10), new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(-2.2, y, z));
+    for (let x = -6; x < 2; x += 1.6) b.box("metal", 0x5a5f63, [x, y, z], [0.03, 0.09, 0.09], { collide: false });
+  }
+  b.shape("ceramic", 0xb5332a, new THREE.TorusGeometry(0.08, 0.014, 8, 20), new THREE.Matrix4().makeTranslation(-3.0, 2.66, CORRIDOR[0] + 0.2));
+  // What can be seen of a yard at night from the gate: somewhere to hose things down.
+  b.cylinder("metal", 0x9aa09a, [OFFICE_EAST + 0.12, 0.45, 0.6], 0.018, 0.9, { collide: false, segments: 8 });
+  b.shape("plastic", 0x3f7a4a, new THREE.TorusGeometry(0.17, 0.02, 8, 26), new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(OFFICE_EAST + 0.12, 0.72, 0.95));
+  b.shape("plastic", 0x3f7a4a, new THREE.TorusGeometry(0.13, 0.02, 8, 26), new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(OFFICE_EAST + 0.14, 0.72, 0.95));
+}
 
 export function buildPound(physics: Physics, visual = true): Level {
   const b = new Builder(physics, visual);
@@ -114,9 +157,9 @@ export function buildPound(physics: Physics, visual = true): Level {
   // ---- the floor --------------------------------------------------------------------------------
   outdoors.ground(b, "tile", 0x8a8f86, [WEST, SOUTH], [OFFICE_EAST, NORTH]);
   outdoors.ground(b, "planks", 0x8a6f52, [OFFICE_WEST, OFFICE_SOUTH], [OFFICE_EAST, NORTH], 0.004);
-  outdoors.ground(b, "matte", OUTDOORS.tarmac, [OFFICE_EAST, SOUTH], [EAST, NORTH]);
+  outdoors.ground(b, "asphalt", 0x6d6e72, [OFFICE_EAST, SOUTH], [EAST, NORTH]);
   // Past the gate: grass, and the dark shapes of trees, and nothing else for a long way.
-  outdoors.ground(b, "pile", OUTDOORS.grass, [EAST, GATE_Z - 3], [EAST + 4, GATE_Z + 3]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [EAST, GATE_Z - 3], [EAST + 4, GATE_Z + 3]);
   outdoors.beyond(b, [WEST, SOUTH], [EAST + 4, NORTH]);
   for (const [x, z, h] of [[EAST + 2.2, GATE_Z - 2.2, 3.4], [EAST + 3.1, GATE_Z + 1.6, 3.8], [EAST + 1.4, GATE_Z + 2.4, 2.9]] as const) outdoors.tree(b, x, z, h, 0.2);
 
@@ -191,7 +234,8 @@ export function buildPound(physics: Physics, visual = true): Level {
   tube(0.6, 0, 0xeaf2ff, 2.6, 6);
   b.at(0, 0, 0, 0);
   // A notice on the wall at the end: the rules, which nobody reads.
-  b.box("matte", 0xf3efe7, [OFFICE_WEST - 0.08, 1.5, 0.75], [0.004, 0.4, 0.3], { collide: false, shadow: false });
+  sign(b, "RULES\nno barking\nno digging\nno opening\nof doors", [OFFICE_WEST - 0.076, 1.5, 0.75], 0.34, 0.44, { border: true }, -Math.PI / 2);
+  if (visual) details(b);
 
   // ---- the laundry and the back passage -----------------------------------------------------
   b.at(0, 0, 0, 0);
@@ -202,7 +246,7 @@ export function buildPound(physics: Physics, visual = true): Level {
   city.openBox(b, lostAt.x, lostAt.z, 0, 0.55, 0.42, 0.26);
   put("toyMouse", lostAt.x + 0.08, 0.04, lostAt.z, 0.6, { tag: "lostMouse" });
   b.at(0, 0, 0, 0);
-  b.box("matte", 0x2c2d31, [lostAt.x, 0.34, SOUTH + 0.08], [0.5, 0.12, 0.004], { collide: false, shadow: false });
+  sign(b, "LOST & FOUND", [lostAt.x, 0.44, SOUTH + 0.078], 0.6, 0.14, { paper: 0x2c2d31, ink: 0xf3efe7 });
   tube(-4.2, -2.8, 0xfff1d6, 2.6, 6, "laundry");
   tube(4.6, -3.5, 0xfff1d6, 2.0, 5, "passage");
 
@@ -241,12 +285,12 @@ export function buildPound(physics: Physics, visual = true): Level {
   lamps.push({ position: at(deskAt.x, deskAt.z, 1.6), colour: 0xffd9a0, intensity: 2.2, distance: 5, shaded: true });
   tube(4.6, 0.6, 0xeaf2ff, 2.2, 6);
   // Outside the window: a sill to jump up onto from the yard.
-  b.box("plaster", OUTDOORS.paving, [OFFICE_EAST + 0.14, SILL - 0.03, 2.2], [0.28, 0.06, 1.3], {});
+  b.box("stucco", OUTDOORS.paving, [OFFICE_EAST + 0.14, SILL - 0.03, 2.2], [0.28, 0.06, 1.3], {});
 
   // ---- the yard ---------------------------------------------------------------------------------
   // The van, along the south fence with its back to the gate, and room to walk between its cab and the building.
   const vanAt = at(12.6, -2.2);
-  outdoors.van(b, vanAt.x, vanAt.z, { lift: false });
+  outdoors.van(b, vanAt.x, vanAt.z, { lift: false, name: "CITY ANIMAL WARDEN\nstrays collected", livery: 0x2f4a68, paint: 0xd9dde0 });
   put("bin", 9.4, 0.212, NORTH - 0.5, 0, { tint: 0x5f7f6a });
   put("bin", 10.1, 0.212, NORTH - 0.5, 0, { tint: 0x8e959c });
   city.packingCrate(b, OFFICE_EAST + 0.5, 3.9, 0.2, 0.6, 0.55);

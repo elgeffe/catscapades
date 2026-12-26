@@ -19,6 +19,7 @@ export default defineConfig({
       input: {
         game: resolve(root, "index.html"),
         lab: resolve(root, "lab.html"),
+        beasts: resolve(root, "beasts.html"),
       },
     },
   },

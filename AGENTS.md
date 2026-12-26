@@ -39,6 +39,9 @@ be added. The README has the map of the source tree.
   scene says what happened with `sim.tell(beat)`; lists, the record and the
   picture listen for beats and are never called by a scene directly.
   `src/game/cast-view.ts` draws the cast and decides nothing.
+- What a stranger looks like is a line in `src/cast/people.ts`, and what an
+  animal looks like is a plan in `src/beasts/kinds.ts`. Look at either in
+  `beasts.html` (parameters at the top of `src/lab/beasts.ts`).
 - What the cat chose, whom it met and what it found is the record
   (`src/game/record.ts`). It is kept in the basket with everything else: do
   not give it storage of its own.

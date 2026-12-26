@@ -1,4 +1,5 @@
-import * as THREE from "three";
+import { farHouse } from "./buildings";
+import { broadTree, clipped } from "./plants";
 import type { Builder } from "./builder";
 
 /**
@@ -138,25 +139,33 @@ export function buildCeiling(b: Builder, min: readonly [number, number], max: re
 
 /** The world outside the windows: lawn, a hedge and a fence, far enough away to give some parallax. */
 export function buildOutside(b: Builder, min: readonly [number, number], max: readonly [number, number]): void {
-  const margin = 14;
+  if (!b.visual) return;
   const cx = (min[0] + max[0]) / 2;
   const cz = (min[1] + max[1]) / 2;
-  b.box("matte", 0x7f9b62, [cx, -0.14, cz], [max[0] - min[0] + margin * 2, 0.04, max[1] - min[1] + margin * 2], { collide: false, shadow: false });
-  const hedge = 0x4f7046;
-  const fence = 0xb9a78c;
-  b.box("matte", hedge, [cx, 0.6, min[1] - 4.2], [max[0] - min[0] + 10, 1.3, 0.9], { collide: false, round: 0.2 });
-  b.box("matte", hedge, [min[0] - 4.6, 0.6, cz], [0.9, 1.3, max[1] - min[1] + 10], { collide: false, round: 0.2 });
-  b.box("matte", fence, [cx, 0.85, max[1] + 5], [max[0] - min[0] + 12, 1.7, 0.08], { collide: false });
-  b.box("matte", fence, [max[0] + 5, 0.85, cz], [0.08, 1.7, max[1] - min[1] + 12], { collide: false });
-  // A couple of trees: trunks and blobby crowns.
-  const tree = (x: number, z: number, height: number): void => {
-    b.cylinder("matte", 0x6b5140, [x, height / 2, z], 0.14, height, { collide: false, segments: 8 });
-    const crown = new THREE.IcosahedronGeometry(1.25, 1);
-    b.shape("matte", 0x5d8450, crown, new THREE.Matrix4().makeTranslation(x, height + 0.7, z));
-    b.shape("matte", 0x6a935a, new THREE.IcosahedronGeometry(0.85, 1), new THREE.Matrix4().makeTranslation(x + 0.7, height + 0.2, z + 0.4));
-  };
-  tree(min[0] - 2.6, min[1] - 2.8, 2.2);
-  tree(cx + 1.4, min[1] - 3.3, 2.6);
-  tree(max[0] + 2.8, cz + 1.2, 2.4);
-  tree(cx - 2.2, max[1] + 3.4, 2.5);
+  const margin = 40;
+  b.at(0, 0, 0, 0);
+  b.box("turf", 0x7a9f4e, [cx, -0.14, cz], [max[0] - min[0] + margin * 2, 0.04, max[1] - min[1] + margin * 2], { collide: false, shadow: false });
+  const hedge = 0x5f8a48;
+  clipped(b, [min[0] - 5, -0.12, min[1] - 4.65], [max[0] + 5, 1.25, min[1] - 3.75], hedge, 0.26, 70);
+  clipped(b, [min[0] - 5.05, -0.12, min[1] - 5], [min[0] - 4.15, 1.25, max[1] + 5], hedge, 0.26, 70);
+  b.at(0, 0, 0, 0);
+  b.box("boards", 0xb8a283, [cx, 0.85, max[1] + 5], [max[0] - min[0] + 12, 1.7, 0.08], { collide: false, grain: "y" });
+  b.box("boards", 0xb8a283, [max[0] + 5, 0.85, cz], [0.08, 1.7, max[1] - min[1] + 12], { collide: false, grain: "y" });
+  for (const [x, z, height, girth] of [
+    [min[0] - 2.6, min[1] - 2.8, 2.2, 0.15],
+    [cx + 1.4, min[1] - 3.3, 2.6, 0.16],
+    [max[0] + 2.8, cz + 1.2, 2.4, 0.15],
+    [cx - 2.2, max[1] + 3.4, 2.5, 0.15],
+    [cx - 7, min[1] - 9, 3, 0.18],
+    [max[0] + 10, cz - 4, 3, 0.18],
+  ] as const) broadTree(b, x, z, height, girth, false);
+  // The street, over the hedge.
+  for (const [x, z, w, tint, kind] of [
+    [cx - 9, min[1] - 16, 8, 0xb27a64, "brick"],
+    [cx + 3, min[1] - 17, 9, 0xe9e1d0, "stucco"],
+    [min[0] - 16, cz - 4, 8, 0x966352, "brick"],
+    [min[0] - 17, cz + 7, 7, 0xe9e1d0, "stucco"],
+    [max[0] + 17, cz + 3, 8, 0xb27a64, "brick"],
+    [cx + 2, max[1] + 17, 9, 0x966352, "brick"],
+  ] as const) farHouse(b, x, z, w, 5.2, 7, tint, { kind });
 }

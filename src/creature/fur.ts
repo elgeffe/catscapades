@@ -133,10 +133,13 @@ export function createFurLagTexture(boneCount: number): THREE.DataTexture {
   return texture;
 }
 
+/** The strands are the same strands on everything that has fur, and working them out takes a moment: once is enough. */
+let strands: THREE.Data3DTexture | null = null;
+
 export function createFurUniforms(boneCount: number, shells: number): FurUniforms {
   return {
     furShells: { value: shells },
-    furNoise: { value: createFurNoise() },
+    furNoise: { value: (strands ??= createFurNoise()) },
     // Eight strand cells per tile, ~1.5 mm between strands.
     furDensity: { value: 1 / 0.0125 },
     furLagTexture: { value: createFurLagTexture(boneCount) },

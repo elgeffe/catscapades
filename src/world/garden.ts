@@ -44,13 +44,13 @@ export function buildGarden(physics: Physics, visual = true): Level {
   // ---- the ground, and what is round it -----------------------------------------------------
   b.at(0, 0, 0, 0);
   outdoors.beyond(b, [WEST, SOUTH], [EAST, NORTH]);
-  outdoors.ground(b, "pile", OUTDOORS.grass, [WEST, SOUTH], [EAST, PATIO]);
-  outdoors.ground(b, "pile", OUTDOORS.grass, [WEST, PATIO], [-4.5, NORTH]);
-  outdoors.ground(b, "pile", OUTDOORS.grass, [4.5, PATIO], [EAST, NORTH]);
-  outdoors.ground(b, "tile", OUTDOORS.paving, [-4.5, PATIO], [4.5, NORTH]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [WEST, SOUTH], [EAST, PATIO]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [WEST, PATIO], [-4.5, NORTH]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [4.5, PATIO], [EAST, NORTH]);
+  outdoors.ground(b, "flags", OUTDOORS.paving, [-4.5, PATIO], [4.5, NORTH]);
 
   // The back of the house, with the door the cat came out of.
-  outdoors.facade(b, "x", NORTH, WEST - 0.4, EAST + 0.4, { face: -1, windows: [[-3.3, -1.9], [1.7, 3.1]], doors: [0] });
+  outdoors.facade(b, "x", NORTH, WEST - 0.4, EAST + 0.4, { face: -1, windows: [[-3.3, -1.9], [1.7, 3.1]], doors: [0], boxes: true });
 
   // Fences on the other three sides. The side gate, by the house, is shut and bolted on the far side.
   const GATE = [4.25, 5.05] as const;
@@ -63,7 +63,7 @@ export function buildGarden(physics: Physics, visual = true): Level {
   outdoors.edge(b, "z", EAST + 0.15, SOUTH, NORTH);
   outdoors.edge(b, "x", SOUTH - 0.15, WEST, EAST);
   // The gate itself, shut, as tall as the fence, and the first yard of the path down the side of the house.
-  b.box("wood", OUTDOORS.fenceDark, [WEST, 0.9, (GATE[0] + GATE[1]) / 2], [0.05, 1.8, GATE[1] - GATE[0]], { collide: "obstacle", grain: "y" });
+  b.box("boards", OUTDOORS.fenceDark, [WEST, 0.9, (GATE[0] + GATE[1]) / 2], [0.05, 1.8, GATE[1] - GATE[0]], { collide: "obstacle", grain: "y" });
   b.box("metal", COLOURS.charcoal, [WEST + 0.035, 1.05, GATE[1] - 0.12], [0.02, 0.05, 0.12], { collide: false });
   // A flat cap along the top of the gate, wider than the board: room for a cat to turn round on and face the drop.
   b.box("wood", OUTDOORS.fenceDark, [WEST - 0.02, RAIL - 0.02, (GATE[0] + GATE[1]) / 2], [0.56, 0.04, GATE[1] - GATE[0] + 0.1], { grain: "x" });
@@ -71,7 +71,7 @@ export function buildGarden(physics: Physics, visual = true): Level {
   // somebody nailed along the top of it, as far as the gate. The board is just wide enough for a cat, and stands a
   // little proud of the fence on the garden side: behind the fence is the edge of the world (`outdoors.edge`).
   b.box("wood", OUTDOORS.fenceDark, [RAIL_X, RAIL - 0.02, (RAIL_FROM + NORTH) / 2], [0.16, 0.04, NORTH - RAIL_FROM], { grain: "z" });
-  outdoors.ground(b, "tile", OUTDOORS.pavement, [WEST - 1.5, GATE[0]], [WEST, GATE[1]]);
+  outdoors.ground(b, "flags", OUTDOORS.pavement, [WEST - 1.5, GATE[0]], [WEST, GATE[1]]);
   // The wheelie bin that lives in the passage: the step back up onto the gate, for a cat that got down there too soon.
   b.at(PASSAGE_BIN, 0, (GATE[0] + GATE[1]) / 2, 0);
   b.box("plastic", 0x3d4a40, [0, 0.5, 0], [0.56, 1.0, 0.58], { round: 0.03 });

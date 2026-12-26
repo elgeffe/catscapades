@@ -137,6 +137,8 @@ export interface Level {
   readonly rugThickness: number;
   /** True after dark: no sun, a little moon, and whatever lamps there are. */
   readonly night?: boolean;
+  /** What is seen along the horizon. Rooftops, if left out. */
+  readonly outlook?: "town" | "hills" | "mountains";
   /** Places the scene played here goes by, by whatever names it knows them: where somebody stands, where the pigeons come down. */
   readonly spots?: Readonly<Record<string, THREE.Vector3>>;
   /** Where the people of a place stand, sit and walk to, by who they are: one post, or the stops of a round. */

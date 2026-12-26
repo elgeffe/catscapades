@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, clamp01, lerp } from "../core/math";
+import { clamp, clamp01, lerp, smoothstep } from "../core/math";
 import type { CreatureSkeleton } from "../creature/creature-skeleton";
 import type { CatAnatomy } from "./anatomy";
 import type { CoatStyle } from "./coat";
@@ -46,7 +46,11 @@ const IRIS_COLOR = /* glsl */`
 
 const UPPER_CAP = 1.3;
 const LOWER_CAP = 1.1;
-const LID_SLANT = 0.2;
+const LID_SLANT = 0.3;
+/** How far round the ball a lid comes at the corners of the eye, where the two of them meet: further than in the middle, which is what makes an almond of the opening. */
+const CORNER_CAP = Math.PI / 2 + 0.14;
+/** How far round it comes in a direction: `across` is 1 towards either corner and 0 straight ahead. */
+const lidReach = (cap: number, across: number): number => lerp(cap, Math.max(cap, CORNER_CAP), smoothstep(0.12, 0.95, Math.abs(across)));
 
 interface Eye {
   readonly socket: THREE.Object3D;
@@ -94,6 +98,17 @@ export class CatEyes {
 
     const makeLid = (capAngle: number): THREE.Mesh => {
       const geometry = new THREE.SphereGeometry(this.lidRadius, 32, 12, 0, Math.PI * 2, 0, capAngle);
+      const point = geometry.getAttribute("position");
+      for (let index = 0; index < point.count; index += 1) {
+        const x = point.getX(index);
+        const z = point.getZ(index);
+        const flat = Math.hypot(x, z);
+        if (flat < 1e-6) continue;
+        const polar = Math.acos(clamp(point.getY(index) / this.lidRadius, -1, 1)) * (lidReach(capAngle, x / flat) / capAngle);
+        const out = (Math.sin(polar) * this.lidRadius) / flat;
+        point.setXYZ(index, x * out, Math.cos(polar) * this.lidRadius, z * out);
+      }
+      geometry.computeVertexNormals();
       geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 3), 3));
       this.lids.push({ geometry, cap: capAngle });
       const mesh = new THREE.Mesh(geometry, lidMaterial);
@@ -148,7 +163,8 @@ export class CatEyes {
       for (let index = 0; index < position.count; index += 1) {
         // Dark along the edge of the lid, where the lashes would be.
         const polar = Math.acos(clamp(position.getY(index) / this.lidRadius, -1, 1));
-        const edge = clamp01((polar / cap - 0.84) / 0.16);
+        const across = position.getX(index) / (Math.hypot(position.getX(index), position.getZ(index)) || 1);
+        const edge = clamp01((polar / lidReach(cap, across) - 0.84) / 0.12);
         color.copy(lidColor).lerp(rimColor, edge);
         colors.setXYZ(index, color.r, color.g, color.b);
       }
@@ -171,8 +187,8 @@ export class CatEyes {
   /** Lid closure: 0 open, 1 shut. `squint` raises the lower lid as well. */
   setLids(closed: number, squint: number): void {
     // Lid edges as elevations above the eye's equator, in radians.
-    const upperEdge = lerp(0.58, -0.2, clamp01(closed));
-    const lowerEdge = lerp(-0.52, -0.16, clamp01(Math.max(squint, closed)));
+    const upperEdge = lerp(0.62, -0.2, clamp01(closed));
+    const lowerEdge = lerp(-0.58, -0.16, clamp01(Math.max(squint, closed)));
     const upper = Math.PI / 2 - upperEdge - UPPER_CAP;
     const lower = LOWER_CAP - (Math.PI / 2 + lowerEdge);
     for (const eye of this.eyes) {
