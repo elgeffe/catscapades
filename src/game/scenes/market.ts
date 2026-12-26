@@ -118,7 +118,7 @@ export const market: Stage = (sim: Simulation): Scene => {
   });
   cast.flocks.push(flock);
   cast.gulls.push(new Gull(sim, { id: "gull", perch: spots.gull, wants: (prop) => prop.kind === "bigFish" }));
-  const terrier = new Dog(sim, { id: "terrier", anchor: spots.dogAnchor, rope: 1.25, bed: spots.dogBed, tint: 0xe9e2d2 });
+  const terrier = new Dog(sim, { id: "terrier", anchor: spots.dogAnchor, rope: 1.25, bed: spots.dogBed, cushion: 0.04, tint: 0xe9e2d2 });
   cast.dogs.push(terrier);
   const tabby = new OtherCat(sim, { id: "tabby", coat: "silver", build: {}, home: { position: spots.tabby, yaw: 0.4 }, rest: "lie", asleep: true, temper: "easy" });
   cast.cats.push(tabby);

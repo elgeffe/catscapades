@@ -14,8 +14,8 @@ import type { CatCoat } from "./coat";
  * are skinned by the same skeleton and grow fur from the same shells.
  */
 
-const ROWS = 16;
-const RING = 20;
+const ROWS = 22;
+const RING = 40;
 
 export function buildEar(anatomy: CatAnatomy, coat: CatCoat, side: 1 | -1): BodyAttributes {
   const s = side > 0 ? "L" : "R";
@@ -140,7 +140,7 @@ export function buildEar(anatomy: CatAnatomy, coat: CatCoat, side: 1 | -1): Body
     fur[index * 4 + 1] = dy;
     fur[index * 4 + 2] = dz;
     const rooted = 1 - smoothstep(-0.02, 0.2, v);
-    const shell = frontFlags[index] ? (hairAmount[index] as number) * 0.0065 : 0.0034;
+    const shell = frontFlags[index] ? (hairAmount[index] as number) * 0.009 : 0.0034;
     fur[index * 4 + 3] = (shell * (1 - rooted) + 0.0075 * rooted) * fluff;
   }
 
