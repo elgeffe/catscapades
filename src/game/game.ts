@@ -7,6 +7,8 @@ import { clamp, damp } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
 import { HumanModel } from "../human/human-model";
 import type { DayStats, Prompt } from "../ui/hud";
+import { breeze, treaders } from "../world/breeze";
+import { growth } from "../world/greenery";
 import { propName } from "../world/names";
 import type { Prop } from "../world/props";
 import { FollowCamera } from "./camera";
@@ -58,6 +60,8 @@ const LOST_AFTER = 0.4;
 
 const centre = new THREE.Vector3();
 const projected = new THREE.Vector3();
+/** How much of the grass and the leaves is drawn. */
+const GROWTH: Record<Quality, number> = { low: 0.35, medium: 0.7, high: 1 };
 
 /** Everybody else is the same two bodies in other clothes: a stranger is the person's, dressed again, and costs nothing to grow. */
 function castModels(humanModel: HumanModel, quality: Quality): CastModels {
@@ -69,6 +73,7 @@ function castModels(humanModel: HumanModel, quality: Quality): CastModels {
 
 export class Game {
   static async create(canvas: HTMLCanvasElement, options: GameOptions): Promise<Game> {
+    growth.value = GROWTH[options.quality];
     await options.onProgress?.("Growing a cat");
     const model = new CatModel({
       build: { ...DEFAULT_BUILD, chonk: options.chonk },
@@ -93,6 +98,7 @@ export class Game {
    * the one this returns.
    */
   async goTo(options: { readonly level: LevelId; readonly record: StoryRecord; readonly onProgress?: (label: string) => Promise<void> | void }): Promise<Game> {
+    growth.value = GROWTH[this.graphics.quality];
     const loading = STORY[options.level].loading;
     await options.onProgress?.(loading[0]);
     this.graphics.clearPlace([this.model.group, this.humanModel.group]);
@@ -166,9 +172,7 @@ export class Game {
     const scene = graphics.scene;
     scene.add(simulation.level.group, simulation.props.group, model.group);
     if (simulation.human) scene.add(humanModel.group);
-    graphics.setSun(simulation.level.sun, simulation.level.bounds, simulation.level.openAir);
-    if (simulation.level.dawn) graphics.setDawn();
-    if (simulation.level.night) graphics.setNight();
+    graphics.setPlace(simulation.level);
     graphics.addLamps(simulation.level.lamps.filter((lamp) => !lamp.tag || !simulation.unlit.has(lamp.tag)));
 
     // Fur, eyes and whiskers take no part in ambient occlusion; the cat does, as one solid shape the size
@@ -249,8 +253,8 @@ export class Game {
     this.camera = new FollowCamera(graphics.camera, simulation.physics);
     simulation.cat.centre(centre);
     this.camera.snap(centre, simulation.cat.locomotion.yaw);
-    graphics.placeSet();
     this.present(0);
+    graphics.placeSet();
   }
 
   resize(width: number, height: number, pixelRatio: number): void {
@@ -276,6 +280,7 @@ export class Game {
   /** Changes how much trouble is taken over the picture. */
   setQuality(quality: Quality): void {
     this.graphics.setQuality(quality);
+    growth.value = GROWTH[quality];
     this.model.setShellCount(this.shells ?? SHELLS[quality]);
     this.grower.want(this.build, CELL[quality]);
   }
@@ -326,6 +331,7 @@ export class Game {
       }
     }
     this.time += dt;
+    breeze.value += dt;
     this.present(dt);
   }
 
@@ -341,6 +347,7 @@ export class Game {
     if (watching) this.camera.update(dt, watching, this.camera.yaw, 0);
     else this.camera.update(dt, centre, cat.heading, Math.hypot(velocity.x, velocity.z));
     this.guideView.update(simulation.guides);
+    this.tread();
 
     // Where the cat will land.
     const aiming = controller.aiming && controller.aimValid;
@@ -384,6 +391,23 @@ export class Game {
       const shaken = alive && prop.velocity.lengthSq() > 0.6 ? 0.35 + 0.65 * Math.abs(Math.sin(this.time * 47)) : 1;
       lamp.level = alive ? damp(lamp.level, shaken, 25, dt) : 0;
       lamp.light.intensity = 1.1 * lamp.level;
+    }
+  }
+
+  /** Lays the grass over where the cat is, and where the person's feet are. */
+  private tread(): void {
+    const { cat, human } = this.simulation;
+    const [front, rear, left, right] = treaders.value as [THREE.Vector4, THREE.Vector4, THREE.Vector4, THREE.Vector4];
+    const { frontPoint, rearPoint } = cat.locomotion;
+    front.set(frontPoint.x, frontPoint.z, frontPoint.y, 0.17);
+    rear.set(rearPoint.x, rearPoint.z, rearPoint.y, 0.17);
+    left.w = 0;
+    right.w = 0;
+    if (!human) return;
+    for (const [side, foot] of [[1, left], [-1, right]] as const) {
+      const x = human.position.x + Math.cos(human.body.yaw) * 0.1 * side;
+      const z = human.position.z - Math.sin(human.body.yaw) * 0.1 * side;
+      foot.set(x, z, human.position.y, 0.2);
     }
   }
 

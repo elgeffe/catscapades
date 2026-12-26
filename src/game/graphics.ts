@@ -1,11 +1,11 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import type { LampSpec, Zone } from "../world/level";
+import type { LampSpec, Level, Zone } from "../world/level";
+import { haze, paintSky, type Hour } from "./sky";
 
 /**
  * The renderer, the lights and the post-processing chain.
@@ -101,7 +101,7 @@ class GradePass extends Pass {
       uniforms: {
         tDiffuse: { value: null },
         exposure: { value: 1 },
-        saturation: { value: 1.14 },
+        saturation: { value: 1.06 },
         contrast: { value: 1.07 },
         vignette: { value: 0.3 },
       },
@@ -170,9 +170,10 @@ class GradePass extends Pass {
 
 /**
  * How the fill light is shared out, away from the sun and the lamps.
- * `everywhere` is the picture of a room that every surface reflects: it
- * gives things their shine, and it is kept low, because it falls the same
- * on the floor under a chair as on the floor beside it. `around` is sky
+ * `everywhere` is the picture of the place itself that every surface in it
+ * reflects (see `reflect`): it gives things their shine, and it is kept
+ * low, because it falls the same on the floor under a chair as on the floor
+ * beside it. `around` is sky
  * above and floor below, for the sides of things. `overhead` comes from
  * straight above and is the one that casts: the sun only reaches a strip of
  * each room, so without it a chair out of the sun, or the cat, throws no
@@ -182,7 +183,9 @@ class GradePass extends Pass {
  * contact shading in the creases to do all the seating of things, and it
  * did it as dark smudges round everything.
  */
-const FILL = { everywhere: 0.2, around: 1.3, overhead: 1.5 } as const;
+const FILL = { everywhere: 0.45, around: 1.3, overhead: 1.5 } as const;
+/** How thick the air is outside, by the metre: enough to set the far trees back from the near ones. */
+const HAZE: Record<Hour, number> = { afternoon: 0.0048, dawn: 0.0085, night: 0.011 };
 /** The afternoon: what every place is lit by unless it says it is dawn or night. */
 const SUN = { colour: 0xffe0b8, intensity: 5.2 } as const;
 const AROUND = { sky: 0x8e97a6, ground: 0xf3dcc0 } as const;
@@ -204,7 +207,7 @@ const SHADE_ANGLE = 1.2;
 export class Graphics {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(48, 1, 0.04, 80);
+  readonly camera = new THREE.PerspectiveCamera(48, 1, 0.04, 240);
   readonly sun: THREE.DirectionalLight;
   /** The fill from straight overhead, which is there for the soft shadows it leaves under things. */
   readonly overhead: THREE.DirectionalLight;
@@ -217,6 +220,9 @@ export class Graphics {
   private composer: EffectComposer | null = null;
   private ao: SceneAmbientOcclusion | null = null;
   private bloom: UnrealBloomPass | null = null;
+  private surroundings: THREE.WebGLRenderTarget | null = null;
+  /** Where the picture that everything reflects is taken from. */
+  private readonly vantage = new THREE.Vector3();
   private width = 1;
   private height = 1;
   private pixelRatio = 1;
@@ -231,12 +237,6 @@ export class Graphics {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = this.scene;
-    scene.background = skyTexture();
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = FILL.everywhere;
-    pmrem.dispose();
-
     this.around = new THREE.HemisphereLight(AROUND.sky, AROUND.ground, FILL.around);
     scene.add(this.around);
     this.sun = new THREE.DirectionalLight(SUN.colour, SUN.intensity);
@@ -257,12 +257,47 @@ export class Graphics {
     scene.add(this.overhead, this.overhead.target);
   }
 
+  /** Lights a place as it asks to be lit: where the sun is, what hour it is, and what sky is over it. */
+  setPlace(level: Level): void {
+    this.setSun(level.sun, level.bounds, level.openAir);
+    const hour: Hour = level.night ? "night" : level.dawn ? "dawn" : "afternoon";
+    if (hour === "dawn") this.setDawn();
+    if (hour === "night") this.setNight();
+    this.scene.background = paintSky(hour, level.outlook ?? "town", level.sun);
+    this.scene.fog = level.openAir ? new THREE.FogExp2(haze(hour, new THREE.Color()).getHex(), HAZE[hour]) : null;
+    this.vantage.copy(level.catStart.position);
+    this.vantage.y += level.openAir ? 1.6 : 1.1;
+  }
+
+  /**
+   * Takes the picture of the place that everything in it reflects, from
+   * about where the cat starts. It used to be a photographer's studio, the
+   * same one everywhere, with lamps in it brighter than any window: and a
+   * polished floor in the darkest corner of the hall shone with them.
+   */
+  private reflect(): void {
+    const scene = this.scene;
+    scene.environment = null;
+    this.surroundings?.dispose();
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    // Whoever is standing about is not part of the place, and would be printed on every window.
+    const hidden: THREE.Object3D[] = [];
+    scene.traverse((object) => {
+      if (object.visible && (object as THREE.SkinnedMesh).isSkinnedMesh) hidden.push(object);
+    });
+    for (const object of hidden) object.visible = false;
+    this.surroundings = pmrem.fromScene(scene, 0.02, 0.05, 120, { position: this.vantage });
+    for (const object of hidden) object.visible = true;
+    scene.environment = this.surroundings.texture;
+    pmrem.dispose();
+  }
+
   /**
    * Aims the sun and fits its shadow to the place. Out of doors there is no
    * ceiling for the light from overhead to start under, so it starts above
    * the tallest thing there.
    */
-  setSun(direction: THREE.Vector3, bounds: Zone, openAir = false): void {
+  private setSun(direction: THREE.Vector3, bounds: Zone, openAir = false): void {
     const from = openAir ? bounds.max.y + 0.5 : OVERHEAD_FROM;
     const centre = new THREE.Vector3().addVectors(bounds.min, bounds.max).multiplyScalar(0.5);
     const radius = bounds.min.distanceTo(bounds.max) / 2 + 1.5;
@@ -298,14 +333,12 @@ export class Graphics {
    * sky that is still pink low down: so the whole room is warm, and not only
    * the strip of floor the sun lies on.
    */
-  setDawn(): void {
-    this.sun.color.set(0xffa25e);
+  private setDawn(): void {
+    this.sun.color.set(0xffac6c);
     this.sun.intensity = 4.4;
-    this.around.color.set(0xdcb7a2);
-    this.around.groundColor.set(0xf8c890);
-    this.overhead.color.set(0xffd6ac);
-    (this.scene.background as THREE.Texture | null)?.dispose();
-    this.scene.background = skyTexture(DAWN_SKY);
+    this.around.color.set(0xd2bcb6);
+    this.around.groundColor.set(0xecd0aa);
+    this.overhead.color.set(0xf8dfc6);
   }
 
   /**
@@ -313,7 +346,7 @@ export class Graphics {
    * thin and blue. Everything else is turned well down, so that what lights
    * the place is the lamps that are in it.
    */
-  setNight(): void {
+  private setNight(): void {
     this.sun.color.set(0x9db4e6);
     this.sun.intensity = 1.1;
     this.around.color.set(0x55648c);
@@ -321,9 +354,7 @@ export class Graphics {
     this.around.intensity = 1.25;
     this.overhead.color.set(0x8fa3cc);
     this.overhead.intensity = 0.7;
-    this.scene.environmentIntensity = 0.08;
-    (this.scene.background as THREE.Texture | null)?.dispose();
-    this.scene.background = skyTexture(NIGHT_SKY);
+    this.scene.environmentIntensity = 1.2;
   }
 
   addLamps(lamps: readonly LampSpec[]): void {
@@ -399,11 +430,18 @@ export class Graphics {
     this.overhead.intensity = FILL.overhead;
     scene.environmentIntensity = FILL.everywhere;
     (scene.background as THREE.Texture | null)?.dispose();
-    scene.background = skyTexture();
+    scene.background = null;
+    scene.fog = null;
   }
 
   /** The new place is set out: what is drawn differently from everything else is known again, so the passes are built again. */
   placeSet(): void {
+    this.scene.traverse((object) => {
+      const material = object.userData.aoMaterial as THREE.Material | undefined;
+      if (material) this.special.push({ mesh: object as THREE.Mesh, material });
+    });
+    this.scene.updateMatrixWorld(true);
+    this.reflect();
     if (this.composer) this.buildComposer();
   }
 
@@ -469,29 +507,4 @@ export class Graphics {
   get hasBloom(): boolean {
     return this.bloom !== null;
   }
-}
-
-/** The colours of a sky from straight up to straight down, and how far down each one is. */
-type Sky = readonly (readonly [number, string])[];
-const AFTERNOON_SKY: Sky = [[0, "#7fb2e0"], [0.45, "#bcd9ef"], [0.52, "#f3e6cf"], [1, "#d9c9a8"]];
-/** Still blue overhead, and peach and gold where the sun has just come up. */
-const DAWN_SKY: Sky = [[0, "#6f8fc4"], [0.3, "#c3a9c4"], [0.42, "#f8a988"], [0.52, "#ffc27a"], [1, "#d8b88e"]];
-
-/** Dark overhead, and the glow of the town low down. */
-const NIGHT_SKY: Sky = [[0, "#0b1020"], [0.4, "#141a30"], [0.52, "#3a3040"], [1, "#1a1a22"]];
-
-/** A soft sky to see through the windows: an afternoon one unless told otherwise. */
-function skyTexture(sky: Sky = AFTERNOON_SKY): THREE.Texture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 8;
-  canvas.height = 256;
-  const context = canvas.getContext("2d")!;
-  const gradient = context.createLinearGradient(0, 0, 0, 256);
-  for (const [at, colour] of sky) gradient.addColorStop(at, colour);
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, 8, 256);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.mapping = THREE.EquirectangularReflectionMapping;
-  return texture;
 }
