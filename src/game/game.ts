@@ -5,7 +5,7 @@ import { createCommand, type CatCommand } from "../cat/controller";
 import { CatGrower, threadWorker } from "../cat/grower";
 import { clamp, damp } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
-import { HumanModel } from "../human/human-model";
+import { HumanModel, type Fineness } from "../human/human-model";
 import type { DayStats, Prompt } from "../ui/hud";
 import { breeze, treaders } from "../world/breeze";
 import { growth } from "../world/greenery";
@@ -53,6 +53,12 @@ const CELL: Record<Quality, number> = { low: 0.0036, medium: 0.003, high: 0.003 
 /** Other cats are seen from further off, and there may be several: they are made more coarsely. */
 const OTHER_CAT_SHELLS: Record<Quality, number> = { low: 5, medium: 8, high: 12 };
 const OTHER_CAT_CELL = 0.0055;
+/** Strangers are met from a cat's height and a few steps off, and there can be seven of them at once. */
+const STRANGER: Record<Quality, Fineness> = {
+  low: { body: 0.0175, head: 0.0075, cell: 0.0056 },
+  medium: { body: 0.0145, head: 0.0062, cell: 0.0046 },
+  high: { body: 0.0125, head: 0.0052, cell: 0.004 },
+};
 /** The longest step the simulation is asked to take in one go. */
 const MAX_STEP = 1 / 50;
 /** How long what was being stalked has to have been gone before the player is told it got away, seconds. */
@@ -67,7 +73,7 @@ const GROWTH: Record<Quality, number> = { low: 0.35, medium: 0.7, high: 1 };
 /** Everybody else: people are grown one shape at a time and kept (human-model.ts), and other cats are the cat again, more coarsely. */
 function castModels(quality: Quality): CastModels {
   return {
-    human: (colours) => new HumanModel(colours),
+    human: (colours) => new HumanModel(colours, STRANGER[quality]),
     cat: (coat, build) => new CatModel({ build: { ...DEFAULT_BUILD, ...build }, coat, shells: OTHER_CAT_SHELLS[quality], cell: OTHER_CAT_CELL }),
   };
 }
@@ -378,7 +384,7 @@ export class Game {
     }
     if (fly instanceof Bird) this.birdView?.update(fly, dt);
     this.dotView.update(simulation.dot, dt);
-    this.castView.update(dt, FUR[this.graphics.quality]);
+    this.castView.update(dt, FUR[this.graphics.quality], this.graphics.camera.position);
 
     const kibble = simulation.kibble;
     this.kibble.visible = kibble > 0.02;

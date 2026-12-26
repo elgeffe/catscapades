@@ -8,7 +8,7 @@ import type { BirdLike } from "../cast/flock";
 import type { Warden } from "../cast/warden";
 import { damp } from "../core/math";
 import { BirdView } from "./bird-view";
-import { CritterViews } from "./critter-view";
+import { CritterViews, thinned } from "./critter-view";
 
 /**
  * Everybody else as they are seen. The strangers and the other cats bring
@@ -151,13 +151,13 @@ export class CastView {
     this.group.add(view.group);
   }
 
-  /** `fur` is how much of the animals' fur is drawn, 0..1: less on a slow machine. */
-  update(dt: number, fur = 1): void {
+  /** `fur` is how much of the animals' fur is drawn, 0..1: less on a slow machine, and less again far from `eye`. */
+  update(dt: number, fur = 1, eye?: THREE.Vector3): void {
     // Birds come into being over a moment: at the very start they are simply there.
     this.shown = damp(this.shown, 1, 8, dt);
     for (const { bird, view } of this.birds) view.update(bird, this.shown < 0.5 ? 1 : dt, fur);
-    for (const dog of this.dogs) dog.update(dt, fur);
-    this.critters.update(dt, fur);
+    for (const dog of this.dogs) dog.update(dt, fur * (eye ? thinned(dog.group.position.distanceTo(eye)) : 1));
+    this.critters.update(dt, fur, eye);
     for (const { warden, light } of this.torches) {
       light.visible = warden.hasTorch;
       warden.beamFrom(light.position);
