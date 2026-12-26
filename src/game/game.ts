@@ -5,8 +5,10 @@ import { createCommand, type CatCommand } from "../cat/controller";
 import { CatGrower, threadWorker } from "../cat/grower";
 import { clamp, damp } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
-import { HumanModel } from "../human/human-model";
+import { HumanModel, type Fineness } from "../human/human-model";
 import type { DayStats, Prompt } from "../ui/hud";
+import { breeze, treaders } from "../world/breeze";
+import { growth } from "../world/greenery";
 import { propName } from "../world/names";
 import type { Prop } from "../world/props";
 import { FollowCamera } from "./camera";
@@ -51,6 +53,12 @@ const CELL: Record<Quality, number> = { low: 0.0036, medium: 0.003, high: 0.003 
 /** Other cats are seen from further off, and there may be several: they are made more coarsely. */
 const OTHER_CAT_SHELLS: Record<Quality, number> = { low: 5, medium: 8, high: 12 };
 const OTHER_CAT_CELL = 0.0055;
+/** Strangers are met from a cat's height and a few steps off, and there can be seven of them at once. */
+const STRANGER: Record<Quality, Fineness> = {
+  low: { body: 0.0175, head: 0.0075, cell: 0.0056 },
+  medium: { body: 0.0145, head: 0.0062, cell: 0.0046 },
+  high: { body: 0.0125, head: 0.0052, cell: 0.004 },
+};
 /** The longest step the simulation is asked to take in one go. */
 const MAX_STEP = 1 / 50;
 /** How long what was being stalked has to have been gone before the player is told it got away, seconds. */
@@ -58,17 +66,21 @@ const LOST_AFTER = 0.4;
 
 const centre = new THREE.Vector3();
 const projected = new THREE.Vector3();
+/** How much of the fur of the animals that are not cats is drawn, and of the grass and the leaves. */
+const FUR: Record<Quality, number> = { low: 0.4, medium: 0.7, high: 1 };
+const GROWTH: Record<Quality, number> = { low: 0.35, medium: 0.7, high: 1 };
 
-/** Everybody else is the same two bodies in other clothes: a stranger is the person's, dressed again, and costs nothing to grow. */
-function castModels(humanModel: HumanModel, quality: Quality): CastModels {
+/** Everybody else: people are grown one shape at a time and kept (human-model.ts), and other cats are the cat again, more coarsely. */
+function castModels(quality: Quality): CastModels {
   return {
-    human: (colours) => new HumanModel(colours, {}, humanModel),
+    human: (colours) => new HumanModel(colours, STRANGER[quality]),
     cat: (coat, build) => new CatModel({ build: { ...DEFAULT_BUILD, ...build }, coat, shells: OTHER_CAT_SHELLS[quality], cell: OTHER_CAT_CELL }),
   };
 }
 
 export class Game {
   static async create(canvas: HTMLCanvasElement, options: GameOptions): Promise<Game> {
+    growth.value = GROWTH[options.quality];
     await options.onProgress?.("Growing a cat");
     const model = new CatModel({
       build: { ...DEFAULT_BUILD, chonk: options.chonk },
@@ -80,7 +92,7 @@ export class Game {
     await options.onProgress?.(loading[0]);
     const humanModel = new HumanModel();
     await options.onProgress?.(loading[1]);
-    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level, models: castModels(humanModel, options.quality), record: options.record });
+    const simulation = await Simulation.create({ visual: true, model, humanModel, level: options.level, models: castModels(options.quality), record: options.record });
     await options.onProgress?.(loading[2]);
     return new Game({ graphics: new Graphics(canvas, options.quality), model, humanModel, grower: null, build: null }, simulation, options.shells);
   }
@@ -93,6 +105,7 @@ export class Game {
    * the one this returns.
    */
   async goTo(options: { readonly level: LevelId; readonly record: StoryRecord; readonly onProgress?: (label: string) => Promise<void> | void }): Promise<Game> {
+    growth.value = GROWTH[this.graphics.quality];
     const loading = STORY[options.level].loading;
     await options.onProgress?.(loading[0]);
     this.graphics.clearPlace([this.model.group, this.humanModel.group]);
@@ -103,7 +116,7 @@ export class Game {
       model: this.model,
       humanModel: this.humanModel,
       level: options.level,
-      models: castModels(this.humanModel, this.graphics.quality),
+      models: castModels(this.graphics.quality),
       record: options.record,
     });
     await options.onProgress?.(loading[2]);
@@ -166,9 +179,7 @@ export class Game {
     const scene = graphics.scene;
     scene.add(simulation.level.group, simulation.props.group, model.group);
     if (simulation.human) scene.add(humanModel.group);
-    graphics.setSun(simulation.level.sun, simulation.level.bounds, simulation.level.openAir);
-    if (simulation.level.dawn) graphics.setDawn();
-    if (simulation.level.night) graphics.setNight();
+    graphics.setPlace(simulation.level);
     graphics.addLamps(simulation.level.lamps.filter((lamp) => !lamp.tag || !simulation.unlit.has(lamp.tag)));
 
     // Fur, eyes and whiskers take no part in ambient occlusion; the cat does, as one solid shape the size
@@ -249,8 +260,8 @@ export class Game {
     this.camera = new FollowCamera(graphics.camera, simulation.physics);
     simulation.cat.centre(centre);
     this.camera.snap(centre, simulation.cat.locomotion.yaw);
-    graphics.placeSet();
     this.present(0);
+    graphics.placeSet();
   }
 
   resize(width: number, height: number, pixelRatio: number): void {
@@ -276,6 +287,7 @@ export class Game {
   /** Changes how much trouble is taken over the picture. */
   setQuality(quality: Quality): void {
     this.graphics.setQuality(quality);
+    growth.value = GROWTH[quality];
     this.model.setShellCount(this.shells ?? SHELLS[quality]);
     this.grower.want(this.build, CELL[quality]);
   }
@@ -326,6 +338,7 @@ export class Game {
       }
     }
     this.time += dt;
+    breeze.value += dt;
     this.present(dt);
   }
 
@@ -341,6 +354,7 @@ export class Game {
     if (watching) this.camera.update(dt, watching, this.camera.yaw, 0);
     else this.camera.update(dt, centre, cat.heading, Math.hypot(velocity.x, velocity.z));
     this.guideView.update(simulation.guides);
+    this.tread();
 
     // Where the cat will land.
     const aiming = controller.aiming && controller.aimValid;
@@ -370,7 +384,7 @@ export class Game {
     }
     if (fly instanceof Bird) this.birdView?.update(fly, dt);
     this.dotView.update(simulation.dot, dt);
-    this.castView.update(dt);
+    this.castView.update(dt, FUR[this.graphics.quality], this.graphics.camera.position);
 
     const kibble = simulation.kibble;
     this.kibble.visible = kibble > 0.02;
@@ -384,6 +398,23 @@ export class Game {
       const shaken = alive && prop.velocity.lengthSq() > 0.6 ? 0.35 + 0.65 * Math.abs(Math.sin(this.time * 47)) : 1;
       lamp.level = alive ? damp(lamp.level, shaken, 25, dt) : 0;
       lamp.light.intensity = 1.1 * lamp.level;
+    }
+  }
+
+  /** Lays the grass over where the cat is, and where the person's feet are. */
+  private tread(): void {
+    const { cat, human } = this.simulation;
+    const [front, rear, left, right] = treaders.value as [THREE.Vector4, THREE.Vector4, THREE.Vector4, THREE.Vector4];
+    const { frontPoint, rearPoint } = cat.locomotion;
+    front.set(frontPoint.x, frontPoint.z, frontPoint.y, 0.17);
+    rear.set(rearPoint.x, rearPoint.z, rearPoint.y, 0.17);
+    left.w = 0;
+    right.w = 0;
+    if (!human) return;
+    for (const [side, foot] of [[1, left], [-1, right]] as const) {
+      const x = human.position.x + Math.cos(human.body.yaw) * 0.1 * side;
+      const z = human.position.z - Math.sin(human.body.yaw) * 0.1 * side;
+      foot.set(x, z, human.position.y, 0.2);
     }
   }
 

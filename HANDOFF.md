@@ -9,7 +9,33 @@ whoever picks it up next and has seen none of it. Read `AGENTS.md` first
 (the rules of the house) and use the `README.md` as the long description of
 everything that exists; this file only says where the work had got to.
 
-## The latest: the finale
+## The latest: how everything looks
+
+Added on 26 December 2026. The owner asked for a review of the models and
+the visual style, and then for all of what it found to be done. Nothing
+about how the game plays was meant to change, and no collider was moved.
+
+- Outdoors: real ground, grass, leaves, brick, roofs, rock, water and sky in
+  every place (`src/world/greenery.ts`, `surfaces.ts`, `buildings.ts` and
+  their neighbours; `src/game/sky.ts`). Light and exposure are set for each
+  place.
+- Animals: `src/beasts/`, in place of rounded lumps.
+- People: `src/human/look.ts`, `cloth.ts`, `face.ts`, `wardrobe.ts` and
+  `src/cast/people.ts`, in place of one person in different colours.
+- The cat: almond eyes under brows that no longer droop, toes, furred ears,
+  a chin set back under the nose, and a white bib that goes up to the chin.
+- Triangles in one frame at the start, best quality: the market 7.4 million
+  (7.2 before), the high country 6.9 (3.6 before). On the lowest: 1.7 to 3
+  million in the places measured.
+
+**Not known, or worth doing next.** The frame rate has not been measured on
+a real phone or graphics card, only what is drawn. A place with a crowd takes
+a few seconds longer to load, because everybody in it is grown; it could be
+moved onto the second thread as the cat's was. Changing the picture quality
+during a game does not grow the strangers again: that waits for the next
+place. Coats and skirts are carried by the hips and thighs and do not swing.
+
+## Before that: the finale
 
 Added on 1 December 2026, on the same branch, after chapter 3. **The
 finale, "Everything", is built, in the house alone** (`?level=home`, with
@@ -55,8 +81,8 @@ what was built and what was left out.
   near, and errands a scene sends it on (`goTo`, `follow`, `stay`, `take`).
   It goes round things only by sliding along them and, when stuck with
   nowhere else to try, stepping out to one side; give it a `Paths` for
-  anything with walls. `src/game/critter-view.ts` draws them all from
-  rounded lumps, and the birds among them as the pigeons are drawn.
+  anything with walls. `src/game/critter-view.ts` draws them all
+  (from `src/beasts/`, since December).
 - The big bird is `Raptor` (`src/cast/raptor.ts`), drawn by `BirdView` with
   a shadow on the ground. It knows nothing of cover: the scene gives it a
   `cover` test, sets `kept` while something keeps it off, and puts the cat

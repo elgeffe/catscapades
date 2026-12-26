@@ -1,10 +1,12 @@
 import * as THREE from "three";
+import { Random } from "../core/math";
 import type { Physics } from "../physics/physics";
 import { Builder } from "./builder";
 import * as city from "./city";
 import { CITY } from "./city";
 import { zone, type LampSpec, type Level, type Post, type PropPlacement } from "./level";
 import { Mover } from "./mover";
+import { flower } from "./plants";
 import * as outdoors from "./outdoors";
 import { OUTDOORS } from "./outdoors";
 import type { PropKind } from "./prop-catalogue";
@@ -60,22 +62,44 @@ export function buildRooftops(physics: Physics, visual = true): Level {
   // ---- a long way down ------------------------------------------------------------------------
   b.at(0, 0, 0, 0);
   // The street: somewhere for what is knocked off to stop.
-  outdoors.ground(b, "tile", CITY.cobbleDark, [-60, -50], [60, 60], DOWN);
+  outdoors.ground(b, "asphalt", 0x6d6e72, [-150, -140], [150, 150], DOWN);
+
+  /** A window in the side of one of them, seen from across the street or from the edge of the roof over it. */
+  const window = (along: "x" | "z", u: number, y: number, face: number, side: number): void => {
+    if (!visual) return;
+    const put = (kind: "wood" | "ceramic" | "stucco" | "fabric", tint: number, du: number, dy: number, out: number, wide: number, tall: number, deep: number): void => {
+      const w = face + side * out;
+      b.box(kind, tint, along === "x" ? [u + du, y + dy, w] : [w, y + dy, u + du], along === "x" ? [wide, tall, deep] : [deep, tall, wide], { collide: false, shadow: false });
+    };
+    put("ceramic", 0x222b33, 0, 0, 0.004, 0.9, 1.3, 0.006);
+    const blind = Math.abs(Math.sin(u * 7.1 + y * 3.3 + face));
+    if (blind > 0.45) put("fabric", blind > 0.75 ? 0xd9cdb6 : 0xa9b3b0, 0, 0.65 - blind * 0.35, 0.008, 0.86, blind * 0.7, 0.006);
+    for (const edge of [-1, 1]) put("wood", 0xf1ede3, edge * 0.45, 0, 0.02, 0.06, 1.36, 0.05);
+    for (const [dy, tall] of [[0.65, 0.06], [0, 0.045], [-0.65, 0.06]] as const) put("wood", 0xf1ede3, 0, dy, 0.02, 0.92, tall, 0.045);
+    put("wood", 0xf1ede3, 0, 0, 0.018, 0.026, 1.3, 0.03);
+    put("stucco", 0xcfc5b2, 0, -0.74, 0.06, 1.14, 0.08, 0.16);
+    put("stucco", 0xcfc5b2, 0, 0.78, 0.02, 1.2, 0.16, 0.05);
+  };
 
   /** A building with a flat roof at nought, and a low wall round the edge of it wherever nothing is to be crossed. */
   const building = (x: readonly [number, number], z: readonly [number, number], tint: number, roof: number): void => {
     b.at(0, 0, 0, 0);
     const cx = (x[0] + x[1]) / 2;
     const cz = (z[0] + z[1]) / 2;
-    b.box("plaster", tint, [cx, DOWN / 2 - 0.02, cz], [x[1] - x[0], -DOWN, z[1] - z[0]], { grain: "x" });
-    outdoors.ground(b, "tile", roof, [x[0], z[0]], [x[1], z[1]]);
+    const walls = tint === CITY.stucco || tint === OUTDOORS.render ? "stucco" : "brick";
+    b.box(walls, tint, [cx, DOWN / 2 - 0.02, cz], [x[1] - x[0], -DOWN, z[1] - z[0]], { grain: "x" });
+    outdoors.ground(b, "felt", roof, [x[0], z[0]], [x[1], z[1]]);
+    // A cornice just under the roof, and a course of stone at every floor below it.
+    if (visual) for (const [y, out, tall] of [[-0.28, 0.12, 0.2], [-0.5, 0.05, 0.1], [-3.4, 0.03, 0.12], [-6.4, 0.03, 0.12], [-9.4, 0.03, 0.12]] as const) {
+      b.box("stucco", 0xcfc5b2, [cx, y, cz], [x[1] - x[0] + out * 2, tall, z[1] - z[0] + out * 2], { collide: false });
+    }
     // Windows down the sides, for the look of the thing from the next roof.
     for (let floor = 0; floor < 3; floor += 1) {
       for (let across = x[0] + 1.2; across < x[1] - 0.8; across += 2.1) {
-        for (const face of [z[0] - 0.004, z[1] + 0.004]) b.box("glass", 0x2c3944, [across, -1.9 - floor * 3, face], [0.9, 1.3, 0.004], { collide: false, shadow: false });
+        for (const side of [-1, 1]) window("x", across, -1.9 - floor * 3, side < 0 ? z[0] : z[1], side);
       }
       for (let across = z[0] + 1.2; across < z[1] - 0.8; across += 2.1) {
-        for (const face of [x[0] - 0.004, x[1] + 0.004]) b.box("glass", 0x2c3944, [face, -1.9 - floor * 3, across], [0.004, 1.3, 0.9], { collide: false, shadow: false });
+        for (const side of [-1, 1]) window("z", across, -1.9 - floor * 3, side < 0 ? x[0] : x[1], side);
       }
     }
   };
@@ -84,15 +108,34 @@ export function buildRooftops(physics: Physics, visual = true): Level {
     b.at(0, 0, 0, 0);
     const mid = (from + to) / 2;
     const length = Math.abs(to - from);
-    if (along === "x") b.box("plaster", OUTDOORS.paving, [mid, height / 2, fixed], [length, height, 0.22], { round: 0.008, grain: "x" });
-    else b.box("plaster", OUTDOORS.paving, [fixed, height / 2, mid], [0.22, height, length], { round: 0.008, grain: "z" });
+    if (along === "x") b.solid([mid, height / 2, fixed], [length, height, 0.22]);
+    else b.solid([fixed, height / 2, mid], [0.22, height, length]);
+    if (!visual) return;
+    if (along === "x") b.box("brick", OUTDOORS.brickDark, [mid, height / 2 - 0.02, fixed], [length, height - 0.05, 0.18], { collide: false });
+    else b.box("brick", OUTDOORS.brickDark, [fixed, height / 2 - 0.02, mid], [0.18, height - 0.05, length], { collide: false });
+    // Coping stones along the top, and a skirt of lead where the roof meets the foot of it.
+    const many = Math.max(1, Math.round(length / 0.7));
+    const each = length / many;
+    const start = Math.min(from, to);
+    for (let index = 0; index < many; index += 1) {
+      const u = start + each * (index + 0.5);
+      const shade = new THREE.Color(OUTDOORS.paving).multiplyScalar(0.86 + 0.18 * Math.abs(Math.sin(index * 5.3 + fixed))).getHex();
+      b.box("stucco", shade, along === "x" ? [u, height - 0.03, fixed] : [fixed, height - 0.03, u], along === "x" ? [each - 0.01, 0.06, 0.24] : [0.24, 0.06, each - 0.01], { collide: false, round: 0.01 });
+    }
+    b.box("felt", 0x6a6c70, along === "x" ? [mid, 0.045, fixed] : [fixed, 0.045, mid], along === "x" ? [length, 0.09, 0.21] : [0.21, 0.09, length], { collide: false, shadow: false });
   };
   /** A chimney stack with pots on it. Returns the height of the top of the stack. */
   const chimney = (x: number, z: number, height: number, wide = 0.8, deep = 0.6): number => {
     b.at(x, 0, z, 0);
-    b.box("plaster", OUTDOORS.brickDark, [0, height / 2, 0], [wide, height, deep], { grain: "x" });
-    b.box("plaster", OUTDOORS.paving, [0, height + 0.02, 0], [wide + 0.08, 0.04, deep + 0.08], { collide: false });
-    for (const side of [-1, 1]) b.cylinder("ceramic", 0xb5654a, [side * wide * 0.25, height + 0.2, 0], 0.09, 0.32, { collide: "obstacle", segments: 12 });
+    b.box("brick", OUTDOORS.brickDark, [0, height / 2, 0], [wide, height, deep], { grain: "x" });
+    b.box("brick", OUTDOORS.brick, [0, height - 0.14, 0], [wide + 0.05, 0.075, deep + 0.05], { collide: false });
+    b.box("felt", 0x6a6c70, [0, 0.07, 0], [wide + 0.03, 0.14, deep + 0.03], { collide: false });
+    b.box("stucco", OUTDOORS.paving, [0, height + 0.02, 0], [wide + 0.08, 0.04, deep + 0.08], { collide: false, round: 0.01 });
+    for (const side of [-1, 1]) {
+      b.cylinder("matte", 0xb5654a, [side * wide * 0.25, height + 0.2, 0], 0.09, 0.32, { collide: "obstacle", segments: 18 });
+      b.cylinder("matte", 0xc27558, [side * wide * 0.25, height + 0.35, 0], 0.104, 0.045, { collide: false, segments: 18 });
+      b.cylinder("matte", 0x17120f, [side * wide * 0.25, height + 0.3735, 0], 0.078, 0.004, { collide: false, segments: 18, shadow: false });
+    }
     return height + 0.04;
   };
 
@@ -121,7 +164,7 @@ export function buildRooftops(physics: Physics, visual = true): Level {
   // The aerial: a pole in a block, with the rods at the top of it. Whoever watches the football lives underneath.
   const aerial = at(-8.2, -2.9);
   b.at(aerial.x, 0, aerial.z, 0.3);
-  b.box("plaster", OUTDOORS.paving, [0, 0.08, 0], [0.4, 0.16, 0.4], {});
+  b.box("stucco", OUTDOORS.paving, [0, 0.08, 0], [0.4, 0.16, 0.4], {});
   b.cylinder("metal", 0xb9bec3, [0, 1.2, 0], 0.02, 2.4, { collide: "obstacle", segments: 8 });
   for (const [y, wide] of [[2.3, 0.9], [2.1, 0.7], [1.9, 0.5]] as const) b.box("metal", 0xb9bec3, [0, y, 0], [wide, 0.015, 0.015], { collide: false });
 
@@ -196,8 +239,13 @@ export function buildRooftops(physics: Physics, visual = true): Level {
   // Somebody's garden: tubs of green along the east wall, a chair, and a table with their lunch on it.
   for (const z of [0.6, 1.9, 3.2]) {
     b.at(THIRD[1] - 0.55, 0, z, 0);
-    b.box("wood", CITY.crateDark, [0, 0.2, 0], [0.5, 0.4, 1.0], { grain: "z" });
-    b.box("pile", OUTDOORS.leaf, [0, 0.5, 0], [0.44, 0.3, 0.94], { collide: false, round: 0.1 });
+    b.box("boards", CITY.crateDark, [0, 0.2, 0], [0.5, 0.4, 1.0], { grain: "z" });
+    if (visual) {
+      b.box("soil", OUTDOORS.soil, [0, 0.4, 0], [0.44, 0.02, 0.94], { collide: false });
+      const sprouting = new Random(Math.round(z * 10));
+      for (const along of [-0.3, 0, 0.3]) outdoors.bush(b, THIRD[1] - 0.55 + sprouting.signed() * 0.05, 0.4, z + along, 0.2, 0.24 + sprouting.next() * 0.2, sprouting.pick([0x6a9a4a, 0x86a052, 0x5a8a56]), "small", 0.13);
+      for (let bloom = 0; bloom < 9; bloom += 1) flower(b, sprouting, THIRD[1] - 0.55 + sprouting.signed() * 0.17, 0.4, z + sprouting.signed() * 0.42, Math.round(z), 1.1);
+    }
   }
   const tableAt = at(9.0, 2.2);
   const tableTop = city.packingCrate(b, tableAt.x, tableAt.z, 0.1, 1.0, 0.42, CITY.crateDark);
@@ -219,7 +267,7 @@ export function buildRooftops(physics: Physics, visual = true): Level {
   // The best of the sun: a square of old roofing felt that has been warm since noon.
   const sunAt = at(6.6, 7.3);
   b.at(sunAt.x, 0, sunAt.z, 0.1);
-  b.box("fabric", 0x5d5a55, [0, 0.008, 0], [1.6, 0.016, 1.3], { round: 0.008 });
+  b.box("felt", 0x4d4a46, [0, 0.008, 0], [1.6, 0.016, 1.3], { round: 0.008 });
   chimney(5.2, 9.9, 1.3);
   // The water tank, on a staging: a crate to the staging, the staging to the top of the tank.
   const tankAt = at(9.6, 9.6);
@@ -247,10 +295,26 @@ export function buildRooftops(physics: Physics, visual = true): Level {
     [-8, 20, 14, 10, -4, CITY.stucco],
     [24, 18, 12, 12, -2.5, OUTDOORS.render],
   ] as const) {
-    b.box("plaster", tint, [x, (top + DOWN) / 2, z], [w, top - DOWN, d], { collide: false });
+    outdoors.farHouse(b, x, z, w, top - DOWN, d, tint, { ground: DOWN, kind: tint === CITY.stucco || tint === OUTDOORS.render ? "stucco" : "brick" });
   }
-  for (const [x, wide, high, tint] of [[-38, 40, 2.5, 0x8fa596], [30, 46, 4, 0x7f988a], [-4, 30, 5.5, 0x9db0a2]] as const) {
-    b.shape("matte", tint, new THREE.SphereGeometry(1, 32, 16), new THREE.Matrix4().makeScale(wide, high - DOWN, 5).setPosition(x, DOWN, 72), false);
+  if (visual) {
+    // More of the town beyond those: roofs all the way to the hills.
+    const random = new Random(19);
+    for (let index = 0; index < 34; index += 1) {
+      const angle = random.next() * Math.PI * 2;
+      const out = random.range(34, 74);
+      const x = Math.cos(angle) * out;
+      const z = 4 + Math.sin(angle) * out;
+      const wall = random.pick([OUTDOORS.brick, OUTDOORS.brickDark, OUTDOORS.render, CITY.stucco]);
+      outdoors.farHouse(b, x, z, random.range(8, 14), random.range(7, 12.5), random.range(7, 12), wall, { ground: DOWN, kind: wall === OUTDOORS.render || wall === CITY.stucco ? "stucco" : "brick" });
+    }
+    // Vents, a duct and a cable or two: what a flat roof collects.
+    for (const [x, z, high] of [[-11.9, 2.9, 0.5], [-4.6, -3.2, 0.4], [0.2, 3.1, 0.45], [5.2, 3.3, 0.4], [10.1, 5.0, 0.5]] as const) {
+      b.at(x, 0, z, 0);
+      b.cylinder("metal", 0x9aa0a4, [0, high / 2, 0], 0.07, high, { collide: false, segments: 14 });
+      b.cylinder("metal", 0x8a9094, [0, high + 0.03, 0], 0.13, 0.05, { collide: false, segments: 16, radiusTop: 0.05 });
+      b.cylinder("felt", 0x55575a, [0, 0.02, 0], 0.15, 0.04, { collide: false, segments: 16, radiusTop: 0.1 });
+    }
   }
 
   const group = b.finish();
@@ -343,6 +407,7 @@ export function buildRooftops(physics: Physics, visual = true): Level {
     sun: new THREE.Vector3(0.52, -0.62, 0.58).normalize(),
     sunWindows: [],
     openAir: true,
+    outlook: "hills",
     bounds: zone(FIRST[0], 0, SOUTH, THIRD[1], 5, FAR + 3),
     scratchPosts: [new THREE.Vector3(aerial.x, 0.3, aerial.z)],
     bowl: null,

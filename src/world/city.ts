@@ -1,5 +1,7 @@
+import * as THREE from "three";
 import type { Builder } from "./builder";
 import { COLOURS } from "./furniture";
+import { sign } from "./signs";
 
 /**
  * What stands in a town: market stalls, crates, café tables, the iron
@@ -46,11 +48,19 @@ export function stall(b: Builder, x: number, z: number, yaw: number, width: numb
   const reach = depth + 1.7;
   const over = 0.1;
   const stripes = Math.max(3, Math.round((width + 0.3) / 0.3));
-  const each = (width + 0.3) / stripes;
-  for (let index = 0; index < stripes; index += 1) {
-    b.box("fabric", index % 2 === 0 ? tint : CITY.cloth, [-(width + 0.3) / 2 + each * (index + 0.5), CANOPY, over], [each, 0.03, reach], { collide: false, grain: "z" });
+  if (b.visual) {
+    canopy(b, width + 0.3, over - reach / 2, over + reach / 2, CANOPY + 0.012, stripes, tint);
+    // The front of the table: the cloth hangs in folds, with a stripe along the bottom of it.
+    for (let fold = 0; fold < width / 0.16; fold += 1) b.cylinder("fabric", CITY.cloth, [-width / 2 + 0.08 + fold * 0.16, (STALL_TOP - 0.05) / 2, depth / 2 - 0.012], 0.03, STALL_TOP - 0.05, { collide: false, segments: 8, radiusTop: 0.014 });
+    b.box("fabric", tint, [0, 0.1, depth / 2 + 0.018], [width - 0.02, 0.07, 0.008], { collide: false, shadow: false });
+    // Boxes and a crate of empties under the back of it.
+    b.box("boards", CITY.crateDark, [-width * 0.28, 0.16, -depth / 2 - 0.2], [0.5, 0.32, 0.34], { collide: false, grain: "x" });
+    // Bulbs on a wire along the front.
+    for (let bulb = 0; bulb < 6; bulb += 1) {
+      const u = -width / 2 + (width * (bulb + 0.5)) / 6;
+      b.shape("glow", 0xffe2a0, new THREE.SphereGeometry(0.024, 8, 6), new THREE.Matrix4().makeTranslation(u, CANOPY - 0.24 + 0.03 * Math.abs(bulb - 2.5), over + reach / 2 - 0.1), false);
+    }
   }
-  b.box("fabric", tint, [0, CANOPY - 0.09, over + reach / 2], [width + 0.3, 0.18, 0.02], { collide: false });
   b.solid([0, CANOPY, over], [width + 0.3, 0.05, reach], "obstacle");
   for (const fx of [-1, 1]) {
     for (const fz of [-1, 1]) {
@@ -60,11 +70,59 @@ export function stall(b: Builder, x: number, z: number, yaw: number, width: numb
   return STALL_TOP;
 }
 
+/**
+ * A sheet of striped cloth stretched between four poles, `wide` along local x
+ * and from `back` to `front` along z: it sags between them, and hangs down
+ * along the front in scallops.
+ */
+export function canopy(b: Builder, wide: number, back: number, front: number, y: number, stripes: number, tint: number, other: number = CITY.cloth): void {
+  if (!b.visual) return;
+  const across = stripes * 4;
+  const deep = 8;
+  const sag = (u: number, v: number): number => -0.055 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v) + 0.03 * Math.sin(Math.PI * v);
+  const strips: number[][] = [[], []];
+  const uvs: number[][] = [[], []];
+  const quad = (into: 0 | 1, corners: readonly (readonly [number, number, number])[]): void => {
+    for (const index of [0, 1, 2, 0, 2, 3]) {
+      const corner = corners[index] as readonly [number, number, number];
+      (strips[into] as number[]).push(...corner);
+      (uvs[into] as number[]).push(corner[0] / 0.3, (corner[2] + corner[1]) / 0.3);
+    }
+  };
+  const point = (i: number, j: number, drop = 0): readonly [number, number, number] => {
+    const u = i / across;
+    const v = j / deep;
+    return [(u - 0.5) * wide, y + sag(u, v) - drop, back + (front - back) * v];
+  };
+  for (let i = 0; i < across; i += 1) {
+    const into = (Math.floor(i / 4) % 2) as 0 | 1;
+    for (let j = 0; j < deep; j += 1) {
+      quad(into, [point(i, j), point(i, j + 1), point(i + 1, j + 1), point(i + 1, j)]);
+      quad(into, [point(i, j, 0.004), point(i + 1, j, 0.004), point(i + 1, j + 1, 0.004), point(i, j + 1, 0.004)]);
+    }
+    // The front edge, longest in the middle of each stripe.
+    const hang = (k: number): number => 0.1 + 0.075 * Math.sin((Math.PI * (k % 4 === 0 && k > i ? 4 : k % 4)) / 4);
+    const a = point(i, deep);
+    const c = point(i + 1, deep);
+    const low = [a[0], a[1] - hang(i), a[2] + 0.012] as const;
+    const lowEnd = [c[0], c[1] - hang(i + 1), c[2] + 0.012] as const;
+    quad(into, [a, low, lowEnd, c]);
+    quad(into, [[a[0], a[1], a[2] - 0.004], [c[0], c[1], c[2] - 0.004], [lowEnd[0], lowEnd[1], lowEnd[2] - 0.004], [low[0], low[1], low[2] - 0.004]]);
+  }
+  for (const into of [0, 1] as const) {
+    const cloth = new THREE.BufferGeometry();
+    cloth.setAttribute("position", new THREE.Float32BufferAttribute(strips[into] as number[], 3));
+    cloth.setAttribute("uv", new THREE.Float32BufferAttribute(uvs[into] as number[], 2));
+    cloth.computeVertexNormals();
+    b.shape("fabric", into === 0 ? tint : other, cloth, new THREE.Matrix4());
+  }
+}
+
 /** A wooden crate, full to a little below the brim with something soft to lie on. Returns how high that is. */
 export function crate(b: Builder, x: number, z: number, yaw: number, width: number, depth: number, height: number, fill: number, tint: number = CITY.crate): number {
   b.at(x, 0, z, yaw);
   const top = height - 0.07;
-  b.box("wood", tint, [0, top / 2, 0], [width, top, depth], { grain: "x" });
+  b.box("boards", tint, [0, top / 2, 0], [width, top, depth], { grain: "x" });
   b.box("pile", fill, [0, top - 0.005, 0], [width - 0.06, 0.03, depth - 0.06], { collide: false, round: 0.012 });
   // The slats that stand above what is in it are only there to be seen: nothing snags on them.
   for (const side of [-1, 1]) {
@@ -77,8 +135,25 @@ export function crate(b: Builder, x: number, z: number, yaw: number, width: numb
 /** A shut packing crate: something to get up on. */
 export function packingCrate(b: Builder, x: number, z: number, yaw: number, size: number, height: number, tint: number = CITY.crate): number {
   b.at(x, 0, z, yaw);
-  b.box("wood", tint, [0, height / 2, 0], [size, height, size], { round: 0.008, grain: "x" });
-  for (const side of [-1, 1]) b.box("wood", CITY.crateDark, [0, height / 2, side * (size / 2 + 0.004)], [size, 0.08, 0.01], { collide: false, grain: "x" });
+  b.solid([0, height / 2, 0], [size, height, size]);
+  if (!b.visual) return height;
+  // Slats with gaps to see the dark through, corner posts, and a lid of boards.
+  b.box("matte", 0x3a2f24, [0, height / 2, 0], [size - 0.05, height - 0.02, size - 0.05], { collide: false });
+  const rows = Math.max(2, Math.round(height / 0.13));
+  const each = height / rows;
+  for (let row = 0; row < rows; row += 1) {
+    const shade = new THREE.Color(tint).multiplyScalar(0.86 + 0.24 * Math.abs(Math.sin(row * 4.1 + x * 3 + z))).getHex();
+    for (const side of [-1, 1]) {
+      b.box("wood", shade, [0, each * (row + 0.5), side * (size / 2 - 0.008)], [size - 0.01, each - 0.016, 0.016], { collide: false, grain: "x", round: 0.003 });
+      b.box("wood", shade, [side * (size / 2 - 0.008), each * (row + 0.5), 0], [0.016, each - 0.016, size - 0.01], { collide: false, grain: "z", round: 0.003 });
+    }
+  }
+  const planks = Math.max(3, Math.round(size / 0.13));
+  for (let plank = 0; plank < planks; plank += 1) b.box("wood", new THREE.Color(tint).multiplyScalar(0.9 + 0.2 * Math.abs(Math.sin(plank * 3.3 + z))).getHex(), [-size / 2 + (size * (plank + 0.5)) / planks, height - 0.009, 0], [size / planks - 0.01, 0.018, size], { collide: false, grain: "z", round: 0.003 });
+  for (const fx of [-1, 1]) for (const fz of [-1, 1]) {
+    b.box("wood", CITY.crateDark, [fx * (size / 2 - 0.03), height / 2 - 0.01, fz * (size / 2 + 0.006)], [0.06, height - 0.02, 0.012], { collide: false, grain: "y" });
+    b.box("wood", CITY.crateDark, [fx * (size / 2 + 0.006), height / 2 - 0.01, fz * (size / 2 - 0.03)], [0.012, height - 0.02, 0.06], { collide: false, grain: "y" });
+  }
   return height;
 }
 
@@ -122,7 +197,18 @@ export function landing(b: Builder, min: readonly [number, number], max: readonl
   const cz = (min[1] + max[1]) / 2;
   const width = max[0] - min[0];
   const depth = max[1] - min[1];
-  b.box("metal", CITY.iron, [cx, height - 0.025, cz], [width, 0.05, depth], {});
+  if (!b.visual) b.box("metal", CITY.iron, [cx, height - 0.025, cz], [width, 0.05, depth], {});
+  else {
+    b.solid([cx, height - 0.025, cz], [width, 0.05, depth]);
+    // A grating: a frame, and bars across it with the ground showing through.
+    for (const side of [-1, 1]) {
+      b.box("metal", CITY.iron, [cx + side * (width / 2 - 0.02), height - 0.03, cz], [0.04, 0.06, depth], { collide: false });
+      b.box("metal", CITY.iron, [cx, height - 0.03, cz + side * (depth / 2 - 0.02)], [width, 0.06, 0.04], { collide: false });
+    }
+    const bars = Math.round(depth / 0.05);
+    for (let bar = 1; bar < bars; bar += 1) b.box("metal", 0x44484d, [cx, height - 0.014, cz - depth / 2 + (depth * bar) / bars], [width, 0.028, 0.012], { collide: false });
+    for (const side of [-0.25, 0.25]) b.box("metal", CITY.iron, [cx + side * width, height - 0.03, cz], [0.02, 0.03, depth], { collide: false });
+  }
   if (!rail) return;
   const alongZ = rail.startsWith("x");
   const at = rail === "x-" ? min[0] : rail === "x+" ? max[0] : rail === "z-" ? min[1] : max[1];
@@ -130,12 +216,19 @@ export function landing(b: Builder, min: readonly [number, number], max: readonl
     if (alongZ) b.box("metal", CITY.iron, [at, y, cz], [0.03, 0.03, depth], { collide: false });
     else b.box("metal", CITY.iron, [cx, y, at], [width, 0.03, 0.03], { collide: false });
   }
+  const long = alongZ ? depth : width;
+  const uprights = Math.round(long / 0.16);
+  for (let post = 0; post <= uprights; post += 1) {
+    const u = (alongZ ? min[1] : min[0]) + (long * post) / uprights;
+    b.box("metal", CITY.iron, alongZ ? [at, height + 0.45, u] : [u, height + 0.45, at], [0.012, 0.9, 0.012], { collide: false });
+  }
 }
 
 /** A sack of something, flat on the ground: somewhere soft that is not in anybody's way. */
 export function sack(b: Builder, x: number, z: number, yaw: number): void {
   b.at(x, 0, z, yaw);
   b.box("fabric", 0xc9b48a, [0, 0.02, 0], [0.7, 0.04, 0.5], { round: 0.018 });
+  b.box("fabric", 0xb8a276, [-0.31, 0.03, 0], [0.09, 0.05, 0.5], { collide: false, round: 0.02 });
 }
 
 /** A board on two legs with the day's dishes chalked on it. */
@@ -143,7 +236,5 @@ export function menuBoard(b: Builder, x: number, z: number, yaw: number): void {
   b.at(x, 0, z, yaw);
   b.box("wood", COLOURS.walnut, [0, 0.5, 0], [0.5, 1.0, 0.06], { collide: "obstacle", round: 0.008 });
   b.box("matte", 0x2a2f2c, [0, 0.55, 0.032], [0.42, 0.78, 0.004], { collide: false, shadow: false });
-  for (const [y, wide] of [[0.82, 0.3], [0.68, 0.22], [0.58, 0.26], [0.48, 0.18], [0.38, 0.24]] as const) {
-    b.box("matte", 0xe9e4d6, [-0.19 + wide / 2 + 0.02, y, 0.035], [wide, 0.018, 0.002], { collide: false, shadow: false });
-  }
+  sign(b, "Today\nonion soup\nbread & butter\nsardines\n(not for cats)", [0, 0.55, 0.036], 0.4, 0.7, { paper: 0x2a2f2c, ink: 0xe9e4d6, font: "hand", bold: false });
 }

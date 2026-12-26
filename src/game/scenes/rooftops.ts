@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Flock } from "../../cast/flock";
 import { OtherCat } from "../../cast/other-cat";
 import { Stranger } from "../../cast/stranger";
-import type { HumanColours } from "../../human/human-model";
+import { PEOPLE, type PersonName } from "../../cast/people";
 import { inZone, type Post, type Zone } from "../../world/level";
 import type { Prop } from "../../world/props";
 import type { Simulation } from "../simulation";
@@ -21,11 +21,6 @@ import { Timers, type Scene, type Stage } from "./scene";
 
 type Spots = Record<"aerial" | "below" | "towel" | "loftFront" | "loftRoost" | "wallRoost" | "skylight" | "kerb" | "table" | "sun" | "sulk" | "landed", THREE.Vector3>;
 type Zones = Record<"onLine" | "east" | "loft" | "skylight" | "tomRoof" | "towel", Zone>;
-
-const COLOURS: Record<string, HumanColours> = {
-  trumpeter: { skin: 0xb98a6a, hair: 0x2a2320, top: 0xf3efe7, trousers: 0x2f3a36, slippers: 0x5b4a3a },
-  sunbather: { skin: 0xe0a184, hair: 0x8c8c8c, top: 0xe6a48c, trousers: 0x3f6f8f, slippers: 0xe9c13f },
-};
 
 /** How far from its place on the line a peg has to be to have been moved, metres. */
 const OFF = 0.15;
@@ -51,7 +46,7 @@ export const rooftops: Stage = (sim: Simulation): Scene => {
   const timers = new Timers();
 
   const person = (id: string): Stranger => {
-    const stranger = new Stranger(sim, { id, colours: COLOURS[id] as HumanColours, post: (posts[id] as readonly Post[])[0] as Post });
+    const stranger = new Stranger(sim, { id, colours: PEOPLE[id as PersonName], post: (posts[id] as readonly Post[])[0] as Post });
     cast.strangers.push(stranger);
     return stranger;
   };

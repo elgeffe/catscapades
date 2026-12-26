@@ -16,6 +16,8 @@ export interface DogSpec {
   readonly rope: number;
   /** Where it lies when there is nothing doing. */
   readonly bed: THREE.Vector3;
+  /** How thick a cushion it has there, metres. */
+  readonly cushion?: number;
   readonly tint?: number;
   /** How big it is, as a multiple of a terrier. */
   readonly size?: number;

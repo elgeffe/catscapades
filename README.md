@@ -75,6 +75,17 @@ npm run dev        # then open the address Vite prints
   water. Then one swat at the mug, and
   the camera follows the chain through the house, down to the food in the
   bowl and the blanket in the sun.
+- **Everybody is somebody.** Nineteen people, each with a build, an age, a
+  face and a way of doing their hair, dressed for what they do: a fishmonger
+  in a striped shirt and an apron, a chef in a tall hat, a hiker in a down
+  waistcoat. Their eyes move, they blink, and their lips go with what they
+  are thinking.
+- **Animals with bodies.** The fox, the goats, the deer, the lynx, the dogs
+  and the rest are grown the way the cat is, bones first, with fur, and walk
+  on the gait of their own kind. The birds have feathers and fold them.
+- **Weather, near enough.** Grass that bends under a paw, trees made of
+  leaves with a breeze in them, cobbles, brick, moving water and a sky with
+  clouds in it. All of it thins out with the picture quality.
 - **Other cats.** Meeting one is a standoff: puff up, or sit down and blink
   slowly. Which works depends on the cat.
 - **A cat with a name, if you give it one.** It goes at the top of its list,
@@ -489,6 +500,24 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
    and that by it, and after long enough of that they have not got it any
    more.
 
+## How everybody else is made
+
+The other animals (`src/beasts/`) are a shorter version of the same recipe. A
+`BeastPlan` gives the joints, the masses on them and the coat; `body.ts`
+grows it, `pelt.ts` puts fur on it and `beast-rig.ts` walks it. An animal is
+grown once for its kind and coat, however many of them there are, and wears
+less fur the further off it is.
+
+People (`src/human/`) are all the same skeleton, so whatever moves one of them
+moves all of them. A `Look` (`look.ts`) says what is different: build, age,
+nose, jaw, hair, beard and clothes. `human-anatomy.ts` grows that as one skin,
+clothes and all; `cloth.ts` says what each part of the skin is made of and
+draws the stitches; `face.ts` is what moves in a face, and `wardrobe.ts` cuts
+aprons, coats, skirts and hats to fit whoever has them on. Who they all are
+is one table, `src/cast/people.ts`. Strangers are grown more coarsely than
+the person in the flat (`STRANGER` in `src/game/game.ts`), and more coarsely
+again on the lower picture qualities.
+
 ## Where things are
 
 | Path | What it is |
@@ -501,7 +530,8 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/game/lists-city.ts`, `lists-wild.ts`, `lists-home.ts`, `record.ts` | Chapters 2 and 3's lists, and the finale's; and what the cat chose, whom it met and what it found, which is kept in the basket |
 | `src/cast/` | Everybody who is not the cat or its person: `stranger.ts`, `other-cat.ts` (and the standoff), `flock.ts`, `dog.ts`, `gull.ts`, `warden.ts`, `critter.ts` (every other animal), `raptor.ts` (the big bird), `paths.ts` for how they walk, `cast.ts` to hold them |
 | `src/game/scenes/` | What happens between the cast and the cat in one place: `market.ts`, `rooftops.ts`, `night.ts`, `pound.ts`, `campsite.ts`, `high.ts`, `home.ts` (the finale); and `water.ts`, cold water wherever there is some |
-| `src/game/cast-view.ts`, `critter-view.ts` | How the cast is drawn; the other animals, from rounded lumps |
+| `src/game/cast-view.ts`, `critter-view.ts` | How the cast is drawn |
+| `src/game/sky.ts` | The sky: its colours, clouds and what is on the horizon |
 | `src/game/story.ts`, `progress.ts` | What is said before and after each place, and how far the player has got |
 | `src/game/fly.ts`, `fly-view.ts` | The fly: where it goes and what frightens it, and separately how it is drawn |
 | `src/game/dot.ts`, `dot-view.ts` | The red dot: where it is put down and when it is whisked away, and separately the light, the glare and the pointer |
@@ -509,15 +539,18 @@ simply: no muscles and no fur. Their hands are where the trouble was taken.
 | `src/game/script.ts` | Scripted input for tests and screenshots |
 | `src/cat/` | Anatomy, coat, rig, locomotion, jumping, behaviour, leisure, tail, eyes, ears, whiskers, teeth. `hide.ts` is the slow part of making a cat, `hide.worker.ts` does it on a second thread and `grower.ts` decides what is grown when; `chatter.ts` is when the teeth meet, for the jaw and the sound alike; `hang.ts` is what the cat does in a pair of hands |
 | `src/creature/` | Shared machinery for generated bodies: SDF shapes, Surface Nets, skin binding, fur, soft tissue, reading a colour back off the skin |
-| `src/human/` | The person: generated body, rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat, `lift.ts` the two that pick it up |
+| `src/beasts/` | The other animals: `kinds.ts` is what each is like, `body.ts`, `pelt.ts` and `ear.ts` grow it, `beast-rig.ts` moves it; `birds.ts` and `bird-model.ts` are the birds, `shell.ts` the tortoise's |
+| `src/cast/people.ts` | Who everybody is: colours, build, hair and clothes |
+| `src/human/` | People, and the one in the flat in particular: generated body, looks and clothes (see above), rig, way-finding and the brain; `hand.ts` is a hand and the shapes it folds into, `book.ts` what they read, `fuss.ts` the hand that strokes the cat, `lift.ts` the two that pick it up |
 | `src/game/bird.ts`, `bird-view.ts` | The bird in the garden, which stands where the fly stands in the simulation and behaves nothing like it |
-| `src/world/` | The places: `levels.ts` lists them, and `gym.ts`, `level.ts` (the house), `garden.ts`, `street.ts`, `market.ts`, `rooftops.ts`, `night.ts`, `pound.ts`, `campsite.ts`, `high.ts` and `home.ts` are each the only file that knows where things are in one of them. `city.ts` is stalls, crates and café furniture. `outdoors.ts` is fences, trees, sheds, cars and the rest of what stands outside; then furniture, the prop catalogue, procedural textures |
+| `src/world/` | The places: `levels.ts` lists them, and `gym.ts`, `level.ts` (the house), `garden.ts`, `street.ts`, `market.ts`, `rooftops.ts`, `night.ts`, `pound.ts`, `campsite.ts`, `high.ts` and `home.ts` are each the only file that knows where things are in one of them. `city.ts` is stalls, crates and café furniture. `outdoors.ts` is fences, trees, sheds and the rest of what stands outside, `greenery.ts` and `plants.ts` what grows, `buildings.ts`, `vehicles.ts`, `rocks.ts` and `signs.ts` what they say, `surfaces.ts` what the ground and walls are made of, `breeze.ts` the wind and what treads on the grass; then furniture, the prop catalogue, procedural textures |
 | `docs/STORY.md` | The story: the cat, the three chapters, what is built and what is only planned |
 | `docs/TOUCH.md` | Research and design for touch controls, and what the `?touch=1` prototype does |
 | `src/physics/physics.ts` | Rapier, wrapped. Props are dynamic; the cat and the human are kinematic; a lap is a perch, which holds up paws and hides nothing. A ball or an upright post can be swept through the house to ask whether something would fit |
 | `src/audio/` | Every sound, synthesised. `audio.ts` is the room and plays the cat's voice, `voice.ts` works the purr, meow and chatter out sample by sample, `tune.ts` the music as it is written down and the conductor that hands it out, `music.ts` the band |
 | `src/ui/` | The heads-up display, in plain DOM and CSS, and the touch overlay |
 | `src/lab/lab.ts`, `lab.html` | The creature lab: the cat or the human alone on a contact sheet |
+| `src/lab/beasts.ts`, `beasts.html` | The same for the other animals, the birds and everybody else |
 | `scripts/shot.mjs` | Headless screenshots of either page |
 | `scripts/listen.mjs` | A level meter for any one of the sounds, played headless |
 
@@ -531,6 +564,9 @@ The game and the lab both take their set-up from the address, and both set
 # The cat from four sides, then in clay, then yawning, then a trot as six successive moments
 npm run shot -- "lab.html?views=side,quarter,front,face" cat.png
 npm run shot -- "lab.html?views=side,quarter&mat=clay" clay.png
+npm run shot -- "beasts.html?kind=fox,goat&views=side,quarter,face" beasts.png
+npm run shot -- "beasts.html?kind=deer&speed=0.8&strip=8&interval=0.1" deer-walking.png
+npm run shot -- "beasts.html?kind=person:florist,person:busker&views=front,rear,face" people.png
 npm run shot -- "lab.html?views=face&jaw=1" yawn.png
 npm run shot -- "lab.html?scene=walk&speed=1.9&t=2&strip=6&interval=0.06" trot.png
 

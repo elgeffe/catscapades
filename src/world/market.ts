@@ -1,10 +1,12 @@
 import * as THREE from "three";
+import { Random } from "../core/math";
 import type { Physics } from "../physics/physics";
 import { Builder } from "./builder";
 import * as city from "./city";
 import { CANOPY, CITY, STALL_TOP } from "./city";
 import { zone, type LampSpec, type Level, type Post, type PropPlacement } from "./level";
 import { Mover } from "./mover";
+import { sign } from "./signs";
 import * as outdoors from "./outdoors";
 import { OUTDOORS } from "./outdoors";
 import type { PropKind } from "./prop-catalogue";
@@ -44,6 +46,25 @@ const AWNING = 2.25;
 export const AWNING_DROP = 0.8;
 const COLOUR_POST = 0x6a4f3b;
 
+/** What a morning's trade leaves on the ground: nothing anybody could trip over. */
+function litter(b: Builder): void {
+  const random = new Random(41);
+  b.at(0, 0, 0, 0);
+  const lay = new THREE.Matrix4();
+  for (let index = 0; index < 150; index += 1) {
+    const near = random.pick([FISH, FRUIT, CHEESE, FLOWERS, -3.6]);
+    const straw = random.chance(0.62);
+    const x = near + random.signed() * 1.9;
+    const z = near === -3.6 ? 3.4 + random.signed() * 0.8 : STALLS + 0.8 + random.next() * 1.4;
+    lay.makeRotationY(random.next() * 6.3).setPosition(x, 0.004, z);
+    if (straw) b.shape("matte", 0xd9bf7a, new THREE.BoxGeometry(random.range(0.05, 0.13), 0.002, 0.003), lay.clone(), false);
+    else b.shape("matte", random.pick([0x7fa85a, 0x9ab86a, 0x5f8a4a]), new THREE.CircleGeometry(random.range(0.02, 0.045), 7).rotateX(-Math.PI / 2 + random.signed() * 0.3), lay.clone().setPosition(x, 0.012, z), false);
+  }
+  for (const [x, z, w] of [[FISH + 0.4, STALLS + 1.0, 0.9], [FISH - 0.7, STALLS + 1.3, 0.5], [FLOWERS + 0.5, STALLS + 1.5, 0.6]] as const) {
+    b.shape("glass", 0x20262a, new THREE.CircleGeometry(w, 26).rotateX(-Math.PI / 2), new THREE.Matrix4().makeScale(1, 1, 0.5).setPosition(x, 0.003, z), false);
+  }
+}
+
 export function buildMarket(physics: Physics, visual = true): Level {
   const b = new Builder(physics, visual);
   const props: PropPlacement[] = [];
@@ -56,29 +77,35 @@ export function buildMarket(physics: Physics, visual = true): Level {
 
   // ---- the ground ---------------------------------------------------------------------------
   b.at(0, 0, 0, 0);
-  b.box("matte", CITY.cobbleDark, [(WEST + EAST) / 2, -0.16, 0], [EAST - WEST + 40, 0.04, 50], { collide: false, shadow: false });
-  outdoors.ground(b, "tile", CITY.cobble, [WEST, SOUTH], [EAST, NORTH]);
-  outdoors.ground(b, "tile", CITY.cobbleDark, [ALLEY[0], ALLEY_END], [ALLEY[1], SOUTH]);
+  b.box("cobble", CITY.cobbleDark, [(WEST + EAST) / 2, -0.16, 0], [EAST - WEST + 40, 0.04, 50], { collide: false, shadow: false });
+  outdoors.ground(b, "cobble", CITY.cobble, [WEST, SOUTH], [EAST, NORTH]);
+  outdoors.ground(b, "cobble", CITY.cobbleDark, [ALLEY[0], ALLEY_END], [ALLEY[1], SOUTH]);
   // The gutter down the middle, where the water goes.
-  b.box("tile", CITY.cobbleDark, [(WEST + EAST) / 2, 0.001, 0], [EAST - WEST, 0.002, 0.3], { collide: false, shadow: false });
+  b.box("stucco", 0x9a948a, [(WEST + EAST) / 2, 0.001, 0], [EAST - WEST, 0.002, 0.3], { collide: false, shadow: false });
+  b.box("ceramic", 0x5c5a56, [(WEST + EAST) / 2, 0.0025, 0], [EAST - WEST, 0.001, 0.1], { collide: false, shadow: false });
+  // What the morning has left lying about: straw, cabbage leaves, a wet patch in front of the fish.
+  if (visual) litter(b);
 
   // ---- the houses ---------------------------------------------------------------------------
-  outdoors.facade(b, "x", SOUTH, WEST, ALLEY[0], { face: 1, tint: CITY.stucco, windows: [[-12.4, -11.0], [-9.6, -8.4]] });
-  outdoors.facade(b, "x", SOUTH, ALLEY[1], EAST, { face: 1, tint: OUTDOORS.brick, windows: [[9.2, 10.4]] });
-  outdoors.facade(b, "x", NORTH, WEST, EAST, { face: -1, tint: OUTDOORS.render, windows: [[-7.2, -5.9], [-2.4, -1.1], [7.5, 8.8]], doors: [6.3] });
+  outdoors.facade(b, "x", SOUTH, WEST, ALLEY[0], { face: 1, tint: CITY.stucco, kind: "stucco", boxes: true, windows: [[-12.4, -11.0], [-9.6, -8.4]],
+    shops: [{ from: -7.6, to: -4.2, name: "THE NET LOFT · FISH", tint: CITY.blue }, { from: -4.0, to: -1.0, name: "PLUM & PEAR", tint: CITY.green }] });
+  outdoors.facade(b, "x", SOUTH, ALLEY[1], EAST, { face: 1, tint: OUTDOORS.brick, windows: [[9.2, 10.4]],
+    shops: [{ from: 2.2, to: 5.4, name: "RIND · CHEESE", tint: 0x4a4038 }, { from: 5.7, to: 8.9, name: "BLOOM", tint: 0x8a3f4a }] });
+  outdoors.facade(b, "x", NORTH, WEST, EAST, { face: -1, tint: OUTDOORS.render, kind: "stucco", boxes: true, windows: [[-7.2, -5.9], [-2.4, -1.1], [7.5, 8.8]], doors: [6.3],
+    shops: [{ from: -14.0, to: -10.6, name: "CROOKS THE BAKER", tint: 0x7a4a2e }, { from: 0.2, to: 3.9, name: "WICK & SON · CLOCKS", tint: 0x2f3a4a }] });
   outdoors.facade(b, "z", EAST, SOUTH, NORTH, { face: -1, tint: OUTDOORS.brickDark, windows: [[-3.4, -2.2]] });
-  outdoors.facade(b, "z", WEST, SOUTH, NORTH, { face: 1, tint: OUTDOORS.brickDark });
+  outdoors.facade(b, "z", WEST, SOUTH, NORTH, { face: 1, tint: OUTDOORS.brickDark, shops: [{ from: -3.6, to: 0.4, name: "NIGHTINGALE BOOKS", tint: 0x2f5a4a }] });
   // The alley: a way through under the upper floors, with a wall either side and a yard door at the end of it.
   b.at(0, 0, 0, 0);
   const alleyMid = (ALLEY[0] + ALLEY[1]) / 2;
   const alleyDeep = SOUTH - ALLEY_END;
-  for (const x of [ALLEY[0] - 0.15, ALLEY[1] + 0.15]) b.box("plaster", OUTDOORS.brickDark, [x, 2.6, (SOUTH + ALLEY_END) / 2], [0.3, 5.2, alleyDeep], { grain: "z" });
-  b.box("plaster", OUTDOORS.brickDark, [alleyMid, 2.6, ALLEY_END - 0.15], [ALLEY[1] - ALLEY[0] + 0.6, 5.2, 0.3], { grain: "x" });
-  b.box("plaster", CITY.stucco, [alleyMid, 3.95, (SOUTH + ALLEY_END) / 2 - 0.15], [ALLEY[1] - ALLEY[0], 2.5, alleyDeep + 0.3], { collide: "obstacle", grain: "x" });
+  for (const x of [ALLEY[0] - 0.15, ALLEY[1] + 0.15]) b.box("brick", OUTDOORS.brickDark, [x, 2.6, (SOUTH + ALLEY_END) / 2], [0.3, 5.2, alleyDeep], { grain: "z" });
+  b.box("brick", OUTDOORS.brickDark, [alleyMid, 2.6, ALLEY_END - 0.15], [ALLEY[1] - ALLEY[0] + 0.6, 5.2, 0.3], { grain: "x" });
+  b.box("stucco", CITY.stucco, [alleyMid, 3.95, (SOUTH + ALLEY_END) / 2 - 0.15], [ALLEY[1] - ALLEY[0], 2.5, alleyDeep + 0.3], { collide: "obstacle", grain: "x" });
   // A porch over the mouth of it, and a sign for something to sit on.
   b.box("fabric", CITY.green, [alleyMid, 2.5, SOUTH + 0.65], [ALLEY[1] - ALLEY[0] + 0.6, 0.06, 1.3], { collide: "obstacle" });
   b.box("wood", 0x2f3a36, [alleyMid, 3.2, SOUTH + 0.3], [1.3, 0.34, 0.6], { collide: "obstacle", round: 0.01 });
-  b.box("matte", 0xe9e4d6, [alleyMid, 3.2, SOUTH + 0.602], [1.0, 0.1, 0.004], { collide: false, shadow: false });
+  sign(b, "CUT-THROAT ALLEY", [alleyMid, 3.2, SOUTH + 0.606], 1.2, 0.24, { paper: 0x2f3a36, ink: 0xe9e4d6, border: true, font: "serif" });
   // The back door of the cheese shop, half-way down, and what gets put out by it.
   b.box("wood", 0x6a4f3b, [ALLEY[1] - 0.012, 1.0, -6.6], [0.03, 2.0, 0.9], { collide: false });
   b.box("matte", OUTDOORS.paving, [ALLEY[1] - 0.2, 0.03, -6.6], [0.4, 0.06, 1.0], {});
@@ -128,7 +155,7 @@ export function buildMarket(physics: Physics, visual = true): Level {
   // Cheese: nobody is minding it, and an old cat is asleep on the sacks beside it.
   city.stall(b, CHEESE, STALLS, 0, 2.4, CITY.yellow);
   b.at(CHEESE, 0, STALLS, 0);
-  b.cylinder("matte", 0xe3c66a, [-0.6, STALL_TOP + 0.07, 0.05], 0.22, 0.14, { segments: 20 });
+  b.cylinder("stucco", 0xe3c66a, [-0.6, STALL_TOP + 0.07, 0.05], 0.22, 0.14, { segments: 20 });
   b.cylinder("matte", 0xe9d9a0, [0.1, STALL_TOP + 0.05, -0.1], 0.16, 0.1, { segments: 20 });
   b.box("matte", 0xd9a441, [0.7, STALL_TOP + 0.06, 0.1], [0.3, 0.12, 0.22], { round: 0.02 });
   b.box("matte", 0xe9e4d6, [0.2, STALL_TOP + 0.09, 0.4], [0.3, 0.14, 0.006], { collide: false, shadow: false });
@@ -153,7 +180,7 @@ export function buildMarket(physics: Physics, visual = true): Level {
   // A shop sign on a bracket, high up: somewhere for pigeons.
   b.at(0, 0, 0, 0);
   b.box("wood", 0x2f3a36, [3.0, 3.0, NORTH - 0.32], [1.5, 0.3, 0.06], { collide: "obstacle", round: 0.008 });
-  b.box("matte", 0xe9c13f, [3.0, 3.0, NORTH - 0.352], [1.2, 0.1, 0.004], { collide: false, shadow: false });
+  sign(b, "WICK & SON", [3.0, 3.0, NORTH - 0.356], 1.4, 0.26, { paper: 0x2f3a36, ink: 0xe9c13f, font: "serif" }, Math.PI);
   b.box("metal", CITY.iron, [3.0, 3.17, NORTH - 0.32], [1.6, 0.03, 0.1], { collide: "obstacle" });
   // The café: a table under the awning, a board with the day's dishes on it, and somebody's dog tied to the railing.
   const tableAt = [6.2, 3.1] as const;
@@ -185,7 +212,7 @@ export function buildMarket(physics: Physics, visual = true): Level {
 
   // Houses further off, over the roofs: only to look at.
   for (const [x, z, w, h, tint] of [[-20, -3, 8, 9, OUTDOORS.brick], [18, 2, 9, 11, CITY.stucco], [-4, 16, 12, 8, OUTDOORS.brickDark], [6, -18, 14, 10, OUTDOORS.render]] as const) {
-    b.box("plaster", tint, [x, h / 2, z], [w, h, 7], { collide: false });
+    outdoors.farHouse(b, x, z, w, h, 7, tint, { kind: tint === OUTDOORS.brick || tint === OUTDOORS.brickDark ? "brick" : "stucco" });
   }
 
   const group = b.finish();
@@ -196,11 +223,11 @@ export function buildMarket(physics: Physics, visual = true): Level {
   const awning = new Mover(physics, visual, awningAt, 0, (m) => {
     const width = CAFE[1] - CAFE[0];
     const depth = NORTH - 0.3 - 2.0;
-    const stripes = 10;
-    for (let index = 0; index < stripes; index += 1) {
-      m.box("fabric", index % 2 === 0 ? CITY.red : CITY.cloth, [-width / 2 + (width / stripes) * (index + 0.5), AWNING, 0], [width / stripes, 0.03, depth], { collide: false, grain: "z" });
-    }
-    m.box("fabric", CITY.red, [0, AWNING - 0.1, -depth / 2], [width, 0.2, 0.02], { collide: false });
+    // It is let down towards the street, which is at -z of it.
+    if (visual) m.at(0, 0, 0, Math.PI);
+    city.canopy(m, width, -depth / 2, depth / 2, AWNING + 0.012, 11, CITY.red);
+    m.at(0, 0, 0, 0);
+    for (const side of [-1, 1]) m.box("metal", CITY.iron, [side * (width / 2 - 0.02), AWNING - 0.02, 0], [0.025, 0.025, depth], { collide: false });
     m.solid([0, AWNING, 0], [width, 0.05, depth], "obstacle");
   });
   const rope = new Mover(physics, visual, hook, 0, (m) => {

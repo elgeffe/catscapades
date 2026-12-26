@@ -5,7 +5,7 @@ import { Paths } from "../../cast/paths";
 import { Stranger } from "../../cast/stranger";
 import { Warden } from "../../cast/warden";
 import { angleDelta } from "../../core/math";
-import type { HumanColours } from "../../human/human-model";
+import { PEOPLE } from "../../cast/people";
 import { inZone, type Post, type Zone } from "../../world/level";
 import type { Mover } from "../../world/mover";
 import type { Prop } from "../../world/props";
@@ -47,7 +47,6 @@ type Spots = Record<
 >;
 type Zones = Record<"corridor" | "office" | "panel" | "laundry" | "yard" | "gateway" | "out" | "shelf", Zone>;
 
-const WARDEN: HumanColours = { skin: 0xd9a385, hair: 0x33302c, top: 0x3a4f3f, trousers: 0x2c2d31, slippers: 0x15130f };
 /** How far a bolt has to be out of its hole for the door to swing, metres; and how long after a paw was laid on it that still counts as patience, seconds. */
 const BOLT_OUT = 0.045;
 const PATIENT = 4;
@@ -210,7 +209,7 @@ export const pound: Stage = (sim: Simulation): Scene => {
   const afoot = new Paths(sim.physics, ways, [...halls, ...doors.filter(([from]) => (from === "officeIn" ? gone === "keys" : gone === "torch"))]);
 
   // ---- the warden --------------------------------------------------------------------------------
-  const onBeat = new Stranger(sim, { id: "warden", colours: WARDEN, post: posts.warden as readonly Post[] });
+  const onBeat = new Stranger(sim, { id: "warden", colours: PEOPLE.warden, post: posts.warden as readonly Post[] });
   onBeat.paths = paths;
   cast.strangers.push(onBeat);
   // A desk is within reach of a net. The shelf along the corridor is not.

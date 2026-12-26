@@ -50,24 +50,30 @@ export function buildStreet(physics: Physics, visual = true): Level {
   // ---- the ground ---------------------------------------------------------------------------
   b.at(0, 0, 0, 0);
   outdoors.beyond(b, [WEST, GARAGE_BACK], [EAST, NORTH]);
-  outdoors.ground(b, "pile", OUTDOORS.grass, [WEST, HOUSE], [-1.0, -3]);
-  outdoors.ground(b, "tile", OUTDOORS.paving, [-1.0, HOUSE], [0, -3]);
-  outdoors.ground(b, "pile", OUTDOORS.grass, [0, HOUSE], [DRIVE[0], -3]);
-  outdoors.ground(b, "tile", 0xa9a39a, [DRIVE[0], HOUSE], [DRIVE[1], -3]);
-  outdoors.ground(b, "tile", 0x9c9a96, [DRIVE[0], GARAGE_BACK], [DRIVE[1], HOUSE]);
-  outdoors.ground(b, "pile", OUTDOORS.grass, [DRIVE[1], HOUSE], [EAST, -3]);
-  outdoors.ground(b, "tile", OUTDOORS.pavement, [WEST, -3], [EAST, KERB]);
-  outdoors.ground(b, "matte", OUTDOORS.tarmac, [WEST, KERB], [EAST, FAR_KERB]);
-  outdoors.ground(b, "tile", OUTDOORS.pavement, [WEST, FAR_KERB], [EAST, PARK]);
-  outdoors.ground(b, "pile", 0x86a765, [PARK_X[0], PARK], [PARK_X[1], NORTH]);
-  outdoors.ground(b, "pile", OUTDOORS.grass, [WEST, PARK], [PARK_X[0], NORTH]);
-  outdoors.ground(b, "pile", OUTDOORS.grass, [PARK_X[1], PARK], [EAST, NORTH]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [WEST, HOUSE], [-1.0, -3]);
+  outdoors.ground(b, "flags", OUTDOORS.paving, [-1.0, HOUSE], [0, -3]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [0, HOUSE], [DRIVE[0], -3]);
+  outdoors.ground(b, "flags", 0xa9a39a, [DRIVE[0], HOUSE], [DRIVE[1], -3]);
+  outdoors.ground(b, "flags", 0x9c9a96, [DRIVE[0], GARAGE_BACK], [DRIVE[1], HOUSE]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [DRIVE[1], HOUSE], [EAST, -3]);
+  outdoors.ground(b, "flags", OUTDOORS.pavement, [WEST, -3], [EAST, KERB]);
+  outdoors.ground(b, "asphalt", 0x6d6e72, [WEST, KERB], [EAST, FAR_KERB]);
+  outdoors.ground(b, "flags", OUTDOORS.pavement, [WEST, FAR_KERB], [EAST, PARK]);
+  outdoors.ground(b, "turf", 0x86a765, [PARK_X[0], PARK], [PARK_X[1], NORTH]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [WEST, PARK], [PARK_X[0], NORTH]);
+  outdoors.ground(b, "turf", OUTDOORS.grass, [PARK_X[1], PARK], [EAST, NORTH]);
   // A dashed line down the middle of the road, and the kerbstones either side of it.
   for (let x = WEST + 0.8; x < EAST; x += 2.4) b.box("matte", 0xe9e4d6, [x, 0.001, 0.25], [1.2, 0.002, 0.1], { collide: false, shadow: false });
-  for (const z of [KERB, FAR_KERB]) b.box("tile", 0xd6d2c8, [0, 0.001, z], [EAST - WEST, 0.002, 0.14], { collide: false, shadow: false });
+  for (const z of [KERB, FAR_KERB]) outdoors.kerb(b, "x", z, WEST, EAST);
+  // A drain in each gutter, and the lid of whatever is under the middle of the road.
+  for (const [x, z] of [[-7.4, KERB + 0.24], [6.2, FAR_KERB - 0.24]] as const) {
+    b.box("metal", 0x4a4c50, [x, 0.001, z], [0.42, 0.004, 0.3], { collide: false, shadow: false });
+    for (let slot = 0; slot < 6; slot += 1) b.box("matte", 0x111214, [x - 0.16 + slot * 0.064, 0.0036, z], [0.026, 0.002, 0.24], { collide: false, shadow: false });
+  }
+  b.cylinder("metal", 0x55585c, [3.1, 0.001, 0.9], 0.3, 0.004, { collide: false, shadow: false, segments: 28 });
 
   // ---- the front of the house -----------------------------------------------------------------
-  outdoors.facade(b, "x", HOUSE, WEST - 0.4, DRIVE[0], { face: 1, windows: [[-8.2, -6.8], [-4.4, -3.0]], doors: [-0.5] });
+  outdoors.facade(b, "x", HOUSE, WEST - 0.4, DRIVE[0], { face: 1, windows: [[-8.2, -6.8], [-4.4, -3.0]], doors: [-0.5], boxes: true });
   // The mat, and what was left on it.
   b.box("fabric", 0x8a6f52, [-0.5, 0.008, HOUSE + 0.75], [0.7, 0.016, 0.45], { collide: false, shadow: false });
   put("slipper", -0.3, 0.092, HOUSE + 0.22, 0.3, { tag: "slipper" });
@@ -76,10 +82,10 @@ export function buildStreet(physics: Physics, visual = true): Level {
   // The garage: three walls, a roof, and the door rolled up out of the way.
   const garageMid = (DRIVE[0] + DRIVE[1]) / 2;
   const garageDeep = HOUSE - GARAGE_BACK;
-  b.box("plaster", OUTDOORS.render, [DRIVE[0] + 0.07, 1.3, (HOUSE + GARAGE_BACK) / 2], [0.14, 2.6, garageDeep], { grain: "z" });
-  b.box("plaster", OUTDOORS.render, [DRIVE[1] - 0.07, 1.3, (HOUSE + GARAGE_BACK) / 2], [0.14, 2.6, garageDeep], { grain: "z" });
-  b.box("plaster", OUTDOORS.render, [garageMid, 1.3, GARAGE_BACK + 0.07], [DRIVE[1] - DRIVE[0], 2.6, 0.14], { grain: "x" });
-  b.box("plaster", OUTDOORS.render, [garageMid, 2.66, (HOUSE + GARAGE_BACK) / 2], [DRIVE[1] - DRIVE[0] + 0.3, 0.12, garageDeep + 0.3], { collide: "obstacle" });
+  b.box("stucco", OUTDOORS.render, [DRIVE[0] + 0.07, 1.3, (HOUSE + GARAGE_BACK) / 2], [0.14, 2.6, garageDeep], { grain: "z" });
+  b.box("stucco", OUTDOORS.render, [DRIVE[1] - 0.07, 1.3, (HOUSE + GARAGE_BACK) / 2], [0.14, 2.6, garageDeep], { grain: "z" });
+  b.box("stucco", OUTDOORS.render, [garageMid, 1.3, GARAGE_BACK + 0.07], [DRIVE[1] - DRIVE[0], 2.6, 0.14], { grain: "x" });
+  b.box("stucco", OUTDOORS.render, [garageMid, 2.66, (HOUSE + GARAGE_BACK) / 2], [DRIVE[1] - DRIVE[0] + 0.3, 0.12, garageDeep + 0.3], { collide: "obstacle" });
   b.box("metal", 0xdcdad2, [garageMid, 2.42, HOUSE - 0.05], [DRIVE[1] - DRIVE[0] - 0.28, 0.36, 0.08], { collide: "obstacle" });
   lamps.push({ position: new THREE.Vector3(garageMid, 2.3, GARAGE_BACK + 2.0), colour: 0xffe9c4, intensity: 3.2, distance: 6.5 });
   b.box("glow", 0xfff0cc, [garageMid, 2.58, GARAGE_BACK + 2.0], [0.9, 0.03, 0.12], { collide: false, shadow: false });
@@ -133,8 +139,8 @@ export function buildStreet(physics: Physics, visual = true): Level {
   });
   // The men's lunch: one of them on a packing case on the pavement, and the other case for a table.
   b.at(0, 0, 0, 0);
-  b.box("wood", 0xc9a06f, [LUNCH[0] - 0.5, 0.21, LUNCH[1]], [0.5, 0.42, 0.45], { round: 0.01 });
-  b.box("wood", 0xd8b889, [LUNCH[0], 0.2, LUNCH[1]], [0.4, 0.4, 0.4], { round: 0.01 });
+  b.box("boards", 0xc9a06f, [LUNCH[0] - 0.5, 0.21, LUNCH[1]], [0.5, 0.42, 0.45], { round: 0.01 });
+  b.box("boards", 0xd8b889, [LUNCH[0], 0.2, LUNCH[1]], [0.4, 0.4, 0.4], { round: 0.01 });
   b.at(LUNCH[0], 0.4, LUNCH[1], 0.3);
   b.box("plastic", 0x3f78a8, [0, 0.04, 0], [0.24, 0.08, 0.17], { round: 0.015 });
   put("sandwich", LUNCH[0], 0.4 + 0.08 + 0.024, LUNCH[1], 0.3, { tag: "sandwich" });
@@ -168,8 +174,7 @@ export function buildStreet(physics: Physics, visual = true): Level {
   outdoors.edge(b, "x", PARK, PARK_X[1], EAST);
   // The houses across the way and along the road: a long way off, and only to look at.
   for (const [x, z, w, tint] of [[-17, -8, 6, OUTDOORS.render], [14, -9, 7, OUTDOORS.brickDark], [-15, 13, 8, OUTDOORS.brick], [9, 14, 7, OUTDOORS.render]] as const) {
-    b.box("plaster", tint, [x, 2.6, z], [w, 5.2, 5], { collide: false });
-    b.box("matte", OUTDOORS.roof, [x, 5.5, z], [w + 0.5, 0.6, 5.5], { collide: false });
+    outdoors.farHouse(b, x, z, w, 5.2, 5, tint, { kind: tint === OUTDOORS.render ? "stucco" : "brick" });
   }
 
   const group = b.finish();

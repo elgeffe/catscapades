@@ -697,7 +697,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   for (const side of [1, -1]) {
     const s = side > 0 ? "L" : "R";
     // Brow and cheekbone close over the eyeball and give the eye its slant.
-    part(`brow.${s}`, face(Ellipsoid.euler(H(side * 1.95, 2.02, 2.34), HR(1.7, 0.66, 1.1), [0.2, 0, side * -0.2])), {
+    part(`brow.${s}`, face(Ellipsoid.euler(H(side * 1.95, 1.86, 1.9), HR(1.5, 0.62, 1.12), [0.24, 0, side * 0.07])), {
       bind: "head",
       k: 0.006,
       region: Region.Head,
@@ -748,7 +748,7 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   // ---- mouth ------------------------------------------------------------------------
   // The lower jaw is written where it lies with the mouth shut. `grow` fattens
   // it, in metres.
-  const chinShape = (grow = 0): SdfShape => new Ellipsoid(H(0, -3.0, 4.45), add(HR(1.12, 0.78, 1.15), [grow, grow, grow]));
+  const chinShape = (grow = 0): SdfShape => new Ellipsoid(H(0, -3.0, 4.32), add(HR(1.1, 0.76, 1.06), [grow, grow, grow]));
   const jawlineShape = (grow = 0): SdfShape => new Limb(
     H(0, -2.55, 0.9),
     H(0, -2.85, 3.4),
@@ -1531,6 +1531,9 @@ export function buildCatAnatomy(build: CatBuild = DEFAULT_BUILD): CatAnatomy {
   };
 }
 
+/** How far each toe is to the side of the middle of the paw, metres, before the paw is scaled. */
+export const TOE_SPREAD = [-0.0124, -0.0043, 0.0043, 0.0124] as const;
+
 /** A paw: a broad pad mass with four toes that stay distinct under short fur. */
 function addPaw(
   part: (name: string, shape: SdfShape, options: {
@@ -1543,24 +1546,24 @@ function addPaw(
   scale: number,
 ): void {
   const flowFrom: V3 = [knuckle[0], knuckle[1] + 0.02, knuckle[2] - 0.02];
-  const base: V3 = [knuckle[0], 0.0115 * scale, knuckle[2] + 0.008 * scale];
+  const base: V3 = [knuckle[0], 0.0115 * scale, knuckle[2] + 0.0055 * scale];
   part(`paw${name}`, new RadialFlow(new Ellipsoid(base, [0.0152 * scale, 0.0105 * scale, 0.0195 * scale]), flowFrom), {
     bind: bone,
     k: 0.007,
     region: Region.Paw,
-    fur: 0.004,
+    fur: 0.0032,
     falloff: 0.014,
     lean: 0.8,
   });
-  const spread = [-0.0108, -0.0037, 0.0037, 0.0108];
+  const spread = TOE_SPREAD;
   const reach = [0.0165, 0.0225, 0.0225, 0.0165];
   spread.forEach((offset, index) => {
     const centre: V3 = [knuckle[0] + offset * scale * side, 0.0088 * scale, knuckle[2] + (reach[index] as number) * scale];
-    part(`toe${name}.${index}`, new RadialFlow(new Ellipsoid(centre, [0.0049 * scale, 0.0072 * scale, 0.0088 * scale]), flowFrom), {
+    part(`toe${name}.${index}`, new RadialFlow(new Ellipsoid(centre, [0.0049 * scale, 0.0078 * scale, 0.0092 * scale]), flowFrom), {
       bind: bone,
-      k: 0.0028,
+      k: 0.0018,
       region: Region.Paw,
-      fur: 0.0035,
+      fur: 0.0019,
       falloff: 0.008,
       lean: 0.8,
     });
