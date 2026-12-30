@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { angleDelta } from "../core/math";
+import { angleDelta, dampAngle } from "../core/math";
 import { LEG_IDS, type LegId } from "./anatomy";
 import { Cat } from "./cat";
 import { BoxEnvironment } from "./environment";
@@ -536,6 +536,78 @@ describe("a cat that is steered about", () => {
         expect(seen.jolt, `${name} ${what}: neither end of it is snatched up or down`).toBeLessThan(jolt);
         expect(seen.lowest, `${name} ${what}: it stays up on its legs`).toBeGreaterThan(0.16);
       }
+    }
+  });
+
+  /**
+   * Forward and sideways held at once, with the camera swinging round after
+   * the cat as it does in the game, so that it is on a curve and never
+   * straightens out of it.
+   */
+  function veer(speed: number, aside: number, seen: (cat: Cat, time: number) => void): void {
+    const cat = new Cat(new BoxEnvironment());
+    const { locomotion } = cat;
+    let camera = 0;
+    for (let time = 0; time < 7; time += STEP) {
+      const heading = camera + (time > 1 ? aside : 0);
+      locomotion.desiredVelocity.set(Math.sin(heading) * speed, 0, Math.cos(heading) * speed);
+      cat.update(STEP);
+      camera = dampAngle(camera, locomotion.yaw, 0.5 + Math.min(1.3, speed * 0.45), STEP);
+      if (time > 2.5) seen(cat, time);
+    }
+  }
+
+  it("keeps its legs in step and does not cross them, steered forward and sideways at once", () => {
+    const facing = new THREE.Euler();
+    for (const aside of [-Math.PI / 4, Math.PI / 4]) {
+      for (const speed of [0.6, 0.85, 1.3, 1.6, 1.9]) {
+        const landed: Record<LegId, number[]> = { FL: [], FR: [], HL: [], HR: [] };
+        const was: Partial<Record<LegId, boolean>> = {};
+        let crossed = 0;
+        let looked = 0;
+        veer(speed, aside, ({ locomotion, rig: { pose } }, time) => {
+          looked += 1;
+          for (const id of LEG_IDS) {
+            const { planted } = locomotion.feet[id];
+            if (planted && was[id] === false) landed[id].push(time);
+            was[id] = planted;
+          }
+          // How far left one paw is of the other, across the way that end of it faces.
+          for (const end of ["F", "H"] as const) {
+            const way = facing.setFromQuaternion(end === "F" ? pose.chestRotation : pose.pelvisRotation, "YXZ").y;
+            const left = locomotion.feet[`${end}L`].position;
+            const right = locomotion.feet[`${end}R`].position;
+            if ((left.x - right.x) * Math.cos(way) - (left.z - right.z) * Math.sin(way) < 0) crossed += 1;
+          }
+        });
+        expect(crossed / looked).toBeLessThan(0.05);
+        // Each paw comes down half way between two landings of the one across from it.
+        for (const end of ["F", "H"] as const) {
+          const left = landed[`${end}L`];
+          for (const time of landed[`${end}R`]) {
+            const before = left.filter((other) => other <= time).at(-1);
+            const after = left.find((other) => other > time);
+            if (before === undefined || after === undefined) continue;
+            const part = (time - before) / (after - before);
+            expect(part).toBeGreaterThan(0.25);
+            expect(part).toBeLessThan(0.75);
+          }
+        }
+      }
+    }
+  });
+
+  it("bends along the curve it is on, its shoulders leading the way round and its hips after them", () => {
+    const facing = new THREE.Euler();
+    for (const aside of [-Math.PI / 4, Math.PI / 4]) {
+      let bend = 0;
+      let looked = 0;
+      veer(0.85, aside, ({ rig: { pose } }) => {
+        const shoulders = facing.setFromQuaternion(pose.chestRotation, "YXZ").y;
+        bend += angleDelta(facing.setFromQuaternion(pose.pelvisRotation, "YXZ").y, shoulders);
+        looked += 1;
+      });
+      expect((bend / looked) * Math.sign(aside)).toBeGreaterThan(0.12);
     }
   });
 

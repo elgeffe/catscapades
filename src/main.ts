@@ -44,6 +44,8 @@ declare global {
     __ready?: boolean;
     __info?: unknown;
     __game?: Game;
+    /** After a `shot=1` picture: plays on for this long, by the script if one is given, and draws the picture again. */
+    __film?: (seconds: number, drive?: string) => void;
     /** The sound, for a meter to be hung on. */
     __audio?: GameAudio;
   }
@@ -568,6 +570,26 @@ function runCapture(game: Game, level: LevelId): void {
     time: round(simulation.time),
     drawCalls: game.graphics.renderer.info.render.calls,
     triangles: game.graphics.renderer.info.render.triangles,
+  };
+  // For filming what comes next, a stretch at a time, with the cat doing whatever the script given says.
+  let reel = new Script("");
+  window.__film = (seconds, drive) => {
+    if (drive !== undefined) reel = new Script(drive);
+    const { position, quaternion } = game.graphics.camera;
+    const from = position.clone();
+    const turned = quaternion.clone();
+    for (let left = seconds; left > 1e-6; left -= STEP) {
+      cat.centre(centre);
+      game.advance(STEP, reel.advance(STEP, { x: centre.x, z: centre.z, yaw: cat.locomotion.yaw }));
+    }
+    if (cam && cam.length === 3) {
+      position.copy(from);
+      quaternion.copy(turned);
+      game.graphics.camera.fov = number("fov", 40);
+      game.graphics.camera.updateProjectionMatrix();
+      game.graphics.camera.updateMatrixWorld();
+    }
+    game.render();
   };
   window.__ready = true;
 }

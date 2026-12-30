@@ -27,10 +27,10 @@ const IRIS_COLOR = /* glsl */`
 	// Coordinates across the iris disc; 1.0 is the limbus.
 	vec2 irisUv = eyeDir.xy / 0.83;
 	float irisRadius = length( irisUv );
-	float pupilWidth = mix( 0.07, 0.66, pupilDilation );
-	float pupilHeight = mix( 0.70, 0.68, pupilDilation );
-	// A lens shape: pointed slit when constricted, nearly round when wide.
-	float pupilShape = pow( abs( irisUv.x ) / pupilWidth, 1.6 ) + pow( abs( irisUv.y ) / pupilHeight, mix( 2.6, 2.0, pupilDilation ) );
+	float pupilWidth = mix( 0.07, 0.86, pupilDilation );
+	float pupilHeight = mix( 0.70, 0.87, smoothstep( 0.35, 1.0, pupilDilation ) );
+	// A lens shape: a pointed slit when constricted, an almond half-way, and quite round when wide, with a thin ring of iris left round it.
+	float pupilShape = pow( abs( irisUv.x ) / pupilWidth, mix( 1.6, 2.0, pupilDilation ) ) + pow( abs( irisUv.y ) / pupilHeight, mix( 2.6, 2.0, pupilDilation ) );
 	float pupilMask = 1.0 - smoothstep( 0.86, 1.06, pupilShape );
 	float fibreAngle = atan( irisUv.y, irisUv.x );
 	float fibres = 0.5 + 0.5 * sin( fibreAngle * 52.0 + sin( irisRadius * 21.0 + fibreAngle * 3.0 ) * 1.6 );

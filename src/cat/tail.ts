@@ -25,6 +25,9 @@ export class TailSim {
   /** Bristle factor for the fur (read by the renderer); 0 sleek .. 1 bottle-brush. */
   puff = 0;
 
+  /** How high the ground is under each point of it, base to tip, where that is known; what is not finite is taken from the height `step` is given. */
+  readonly floors: number[] = [];
+
   private readonly previous: THREE.Vector3[] = [];
   private readonly goals: THREE.Vector3[] = [];
   private accumulator = 0;
@@ -107,9 +110,10 @@ export class TailSim {
     (this.points[0] as THREE.Vector3).copy(root);
     (this.previous[0] as THREE.Vector3).copy(root);
     const retain = Math.exp(-4.2 * dt);
-    const floor = groundHeight + this.radius;
     for (let index = 1; index <= n; index += 1) {
       const t = index / n;
+      const under = this.floors[index] ?? Number.NaN;
+      const floor = (Number.isFinite(under) ? under : groundHeight) + this.radius;
       const point = this.points[index] as THREE.Vector3;
       const previous = this.previous[index] as THREE.Vector3;
       const vx = (point.x - previous.x) * retain;

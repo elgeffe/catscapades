@@ -126,7 +126,10 @@ const va = new THREE.Vector3();
 const vb = new THREE.Vector3();
 const leapFrom = new THREE.Vector3();
 const vc = new THREE.Vector3();
+const vd = new THREE.Vector3();
 const forward = new THREE.Vector3();
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const scratchRoll = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 /** Directions to try when bolting, as turns away from dead ahead; the first that works wins. */
 const FLIGHT_OFFSETS = [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6] as const;
@@ -360,7 +363,14 @@ export class CatController {
   /** Which of the hands that have it picked up it last had a go at: 1 the one on its left, -1 the one on its right. */
   private heldNipSide: 1 | -1 = -1;
   private scratchClock = 0;
-  private scratchSurface = 0;
+  /** The way round to what it is scratching, radians; how high up that its paws can go, metres from the floor (0 is the floor itself); whether it is up against it yet; and how long it has been getting there. */
+  private scratchYaw = 0;
+  private scratchTop = 0;
+  private scratchUp = false;
+  private scratchWait = 0;
+  /** How far through its pull each forepaw is, 0 at the top .. 1 at the bottom, for the body to go down with; and where it set out from. */
+  private readonly scratchPull = { FL: 0, FR: 0 };
+  private readonly scratchFrom = { FL: new THREE.Vector3(), FR: new THREE.Vector3() };
   private lastStroke = 0;
   private sitValue = 0;
   private lieValue = 0;
@@ -547,6 +557,7 @@ export class CatController {
     // In somebody's hands there is nowhere to bolt to.
     if (this.spooked > 0 || this.hang.active) return;
     this.spooked = 1.15;
+    this.cat.thrill = 1;
     this.shifting = 0;
     this.eating = 0;
     this.spookFrom.set(fromX, 0, fromZ);
@@ -874,6 +885,19 @@ export class CatController {
         if (this.posture === "stand") crouch = Math.max(crouch, NUDGE_CROUCH);
       }
     }
+    if (this.scratching) {
+      // Square on to it, and a step nearer if it is out of reach of its claws.
+      faceTo = this.scratchYaw;
+      if (!this.scratchUp) {
+        this.scratchWait += dt;
+        wantYaw = this.scratchYaw;
+        const off = Math.abs(angleDelta(locomotion.yaw, this.scratchYaw));
+        const away = this.scratchReach(SCRATCH_LOOK);
+        const near = away <= SCRATCH_STAND;
+        if (!near && off < 0.5) wantSpeed = clamp((away - SCRATCH_STAND) * 5 + 0.12, 0, 0.45);
+        if ((near && off < 0.2) || this.scratchWait > SCRATCH_PATIENCE) this.scratchFromHere();
+      }
+    }
     if (leisure.advance > 0) {
       // Coming up out of a bow, the body goes forward over the paws.
       wantSpeed = Math.max(wantSpeed, leisure.advance);
@@ -894,25 +918,13 @@ export class CatController {
     locomotion.crouch = damp(locomotion.crouch, crouch, 9, dt);
 
     // ---- claws ------------------------------------------------------------------------
-    const canScratch = command.scratch && !wantsMove && this.posture === "stand" && this.swipePhase === "none" && speed < 0.3;
-    if (canScratch && !this.scratching) {
-      this.scratching = true;
-      this.scratchClock = 0;
-      this.lastStroke = 0;
-      // Is there something upright in front to scratch, or only the floor?
-      forward.set(Math.sin(locomotion.yaw), 0, Math.cos(locomotion.yaw));
-      va.copy(locomotion.chest);
-      va.y = locomotion.frontPoint.y + 0.24;
-      vb.copy(va).addScaledVector(forward, 0.34);
-      const clear = cat.environment.sweep(va, vb, 0.03);
-      this.scratchSurface = clear < 1 ? clear * 0.34 + 0.03 : 0;
-    } else if (!canScratch && this.scratching) {
-      this.scratching = false;
-      this.releasePaw("FL");
-      this.releasePaw("FR");
-    }
-    locomotion.rearUp = damp(locomotion.rearUp, this.scratching && this.scratchSurface > 0 ? 1 : 0, 6, dt);
-    if (this.scratching) this.scratchClock += dt;
+    const canScratch = command.scratch && !wantsMove && this.posture === "stand" && this.swipePhase === "none" && speed < (this.scratching ? 0.8 : 0.3);
+    if (canScratch && !this.scratching) this.beginScratch();
+    else if (!canScratch && this.scratching) this.endScratch();
+    // Up it goes once it is near enough to get its claws in, and as high as there is something to get them into.
+    const rearing = this.scratching && this.scratchUp ? clamp01((this.scratchTop - 0.2) / (SCRATCH_TOP - 0.2)) : 0;
+    locomotion.rearUp = damp(locomotion.rearUp, rearing, rearing > 0 ? 7.5 : 8, dt);
+    if (this.scratching && this.scratchUp) this.scratchClock += dt;
 
     this.advanceSwipe(dt);
 
@@ -996,7 +1008,7 @@ export class CatController {
     this.updateChatter(dt, prey, wantsMove || speed > 0.2 || this.aiming || this.eating > 0 || this.carrying || this.pinning > 0 || pawBusy || this.posture === "lie");
     mood.hunting = damp(mood.hunting, hunting, 5, dt);
     mood.alert = damp(mood.alert, clamp01(0.35 + (this.interest ? 0.4 : 0) + speed * 0.1 + (this.aiming ? 0.4 : 0) - this.lieValue * 0.5), 3, dt);
-    mood.smug = damp(mood.smug, this.carrying ? 0.8 : this.nudging || this.gloat > 0 ? 0.9 : this.posture === "sit" ? 0.35 : 0, 2, dt);
+    mood.smug = damp(mood.smug, this.carrying ? 0.8 : this.scratching && this.scratchUp ? 0.75 : this.nudging || this.gloat > 0 ? 0.9 : this.posture === "sit" ? 0.35 : 0, 2, dt);
     if (this.nipTime >= 0) {
       // Where its head goes for that is not a matter of looking.
       locomotion.lookAt = null;
@@ -1013,6 +1025,8 @@ export class CatController {
       locomotion.lookAt = this.pinPoint;
     } else if (this.dipTime >= 0) {
       locomotion.lookAt = this.dipPoint;
+    } else if (this.scratching) {
+      locomotion.lookAt = null;
     } else if (this.nudging) {
       // It watches its paw to the thing. After that it has eyes only for whoever is there to see it done.
       const watched = this.audience !== null && (this.nudgePhase === "rest" || this.nudgePhase === "push");
@@ -1047,6 +1061,8 @@ export class CatController {
     locomotion.headOffset.add(this.snackReach);
     locomotion.headOffset.y += this.strokedRise;
     locomotion.headPitch = -dip * (this.snack ? 0.95 : 0.55) + meow * 0.3 + (this.carrying ? 0.12 : 0) + leisure.headPitch + this.strokedTilt;
+    // At the post it looks up at its paws, and enjoys it.
+    if (this.scratching && this.scratchTop > 0) locomotion.headPitch += 0.34 * locomotion.rearUp;
     locomotion.headYaw = leisure.headYaw;
     locomotion.headRoll = leisure.headRoll;
     if (this.nipTurn > 0) {
@@ -1072,6 +1088,8 @@ export class CatController {
       cat.tailOverride = this.nudgeTail;
     } else if (this.bliss > 0.04 && this.coilValue <= 0.3) {
       cat.tailOverride = this.carryTail();
+    } else if (this.scratching && this.scratchTop > 0) {
+      cat.tailOverride = SCRATCH_TAIL;
     } else if (this.posture === "sit") {
       cat.tailOverride = SIT_TAIL;
     } else if (this.posture === "lie") {
@@ -1079,7 +1097,7 @@ export class CatController {
     } else if (this.coilValue > 0.3) {
       cat.tailOverride = COIL_TAIL;
     } else if (
-      cat.tailOverride === SIT_TAIL || cat.tailOverride === LIE_TAIL || cat.tailOverride === STRETCH_TAIL || cat.tailOverride === COIL_TAIL
+      cat.tailOverride === SIT_TAIL || cat.tailOverride === LIE_TAIL || cat.tailOverride === STRETCH_TAIL || cat.tailOverride === SCRATCH_TAIL || cat.tailOverride === COIL_TAIL
       || cat.tailOverride === this.nudgeTail || cat.tailOverride === this.fussTail || cat.tailOverride === this.puffTail
     ) {
       cat.tailOverride = null;
@@ -1577,6 +1595,158 @@ export class CatController {
     this.striking = false;
   }
 
+  /** Claws out. Is there something upright in front of it to scratch, or only the floor? */
+  private beginScratch(): void {
+    const locomotion = this.cat.locomotion;
+    this.scratching = true;
+    this.scratchClock = 0;
+    this.scratchWait = 0;
+    this.lastStroke = -1;
+    this.scratchUp = false;
+    this.scratchTop = 0;
+    this.scratchPull.FL = 0;
+    this.scratchPull.FR = 0;
+    this.scratchYaw = locomotion.yaw;
+    // A post is a narrow thing, and a cat that wants one does not miss it for being a little to one side.
+    let nearest = Infinity;
+    for (const aside of [0, 0.2, -0.2, 0.4, -0.4]) {
+      const yaw = locomotion.yaw + aside;
+      const away = this.scratchReach(SCRATCH_LOOK, SCRATCH_LOW, yaw);
+      if (away < SCRATCH_LOOK && away + Math.abs(aside) * 0.12 < nearest - 1e-3) {
+        nearest = away + Math.abs(aside) * 0.12;
+        this.scratchYaw = yaw;
+      }
+    }
+    if (nearest === Infinity) {
+      // The floor it is, and there is no waiting for that.
+      this.scratchFromHere();
+      return;
+    }
+    // How far up does it go? No further than there is something there for a paw.
+    this.scratchTop = SCRATCH_LOW;
+    for (let high = SCRATCH_TOP; high > SCRATCH_LOW; high -= 0.05) {
+      if (this.scratchReach(SCRATCH_LOOK, high) < nearest + 0.06) {
+        this.scratchTop = high;
+        break;
+      }
+    }
+  }
+
+  /** It is as near as it is going to get: up with its paws. */
+  private scratchFromHere(): void {
+    this.scratchUp = true;
+    for (const id of ["FL", "FR"] as const) this.scratchFrom[id].copy(this.cat.locomotion.feet[id].position);
+  }
+
+  /** Claws in again. The paws come down off whatever they were on by themselves, while the body does. */
+  private endScratch(): void {
+    this.scratching = false;
+    const locomotion = this.cat.locomotion;
+    for (const id of ["FL", "FR"] as const) {
+      const target = this.cat.rig.pose.legs[id];
+      if (locomotion.feet[id].held) locomotion.bringHome(id, target.position, target.normal, this.scratchTop > 0 ? (id === "FL" ? 0.3 : 0.38) : 0.16, 0.02);
+    }
+  }
+
+  /** How far it is along the floor from its shoulders to something upright, `high` off the floor and in the direction `yaw`, metres; `limit` if there is nothing nearer than that. */
+  private scratchReach(limit: number, high = SCRATCH_LOW, yaw = this.scratchYaw): number {
+    va.copy(this.cat.locomotion.frontPoint);
+    va.y += high;
+    vb.set(va.x + Math.sin(yaw) * limit, va.y, va.z + Math.cos(yaw) * limit);
+    const clear = this.cat.environment.sweep(va, vb, SCRATCH_PROBE);
+    return clear < 1 ? clear * limit + SCRATCH_PROBE : limit;
+  }
+
+  /**
+   * The forepaws at their scratching, and the body going with them. Both are
+   * on the post most of the time, up above its head with the claws in. One
+   * is dragged down with the weight of that shoulder behind it, and is
+   * barely at the bottom before it is flicked back up to the top; then the
+   * other. It is a slow, hard, luxurious pull, not a drumming of paws.
+   */
+  private poseScratch(dt: number, yaw: number): void {
+    const cat = this.cat;
+    const locomotion = cat.locomotion;
+    const pose = cat.rig.pose;
+    const ground = locomotion.frontPoint.y;
+    const upright = this.scratchTop > 0;
+    const settle = smoothstep(0, upright ? 0.34 : 0.2, this.scratchClock);
+    const fx = Math.sin(this.scratchYaw);
+    const fz = Math.cos(this.scratchYaw);
+    if (upright) {
+      // The shoulder over the paw that is pulling goes down with it, and comes up again as the paw goes back.
+      const left = Math.sin(Math.PI * 0.5 * this.scratchPull.FL);
+      const right = Math.sin(Math.PI * 0.5 * this.scratchPull.FR);
+      const rise = clamp01(locomotion.rearUp);
+      const down = (left + right) * 0.5 * SCRATCH_DIP * rise;
+      pose.chestPosition.y -= down;
+      pose.pelvisPosition.y -= down * 0.35;
+      pose.headPosition.y -= down * 0.6;
+      pose.chestRotation.multiply(scratchRoll.setFromAxisAngle(AXIS_Z, (right - left) * SCRATCH_ROLL * rise));
+    }
+    for (const id of ["FL", "FR"] as const) {
+      const foot = locomotion.feet[id];
+      foot.held = true;
+      const side = id === "FL" ? 1 : -1;
+      const target = pose.legs[id];
+      const cycle = (this.scratchClock * SCRATCH_RATE + (side > 0 ? 0 : 0.5)) % 1;
+      // Down, slowly at first with the claws catching; and back up in a hurry.
+      const pulling = cycle < SCRATCH_DRAG;
+      const through = pulling ? cycle / SCRATCH_DRAG : (cycle - SCRATCH_DRAG) / (1 - SCRATCH_DRAG);
+      const stroke = pulling ? Math.pow(through, 1.35) : 1 - smoothstep(0, 1, through);
+      const off = pulling ? 0 : Math.sin(Math.PI * through);
+      this.scratchPull[id] = damp(this.scratchPull[id], stroke, 20, dt);
+      if (upright) {
+        const shoulder = cat.rig.legRoot(id, vd);
+        const high = ground + this.scratchTop - clamp(this.scratchTop - SCRATCH_LOW, 0.03, SCRATCH_STROKE) * stroke;
+        // Straight ahead of a line a little inside its shoulder: a post is narrower than the cat.
+        const chest = locomotion.frontPoint;
+        const aside = side * SCRATCH_APART;
+        // If there is nothing there (it is over the top, or round the side of something round), it is as far off as it is dead ahead.
+        let out = this.scratchReach(SCRATCH_STAND + 0.05) + 0.008;
+        vb.set(chest.x + fz * aside, high, chest.z - fx * aside);
+        vc.set(vb.x + fx * SCRATCH_LOOK, high, vb.z + fz * SCRATCH_LOOK);
+        const clear = cat.environment.sweep(vb, vc, SCRATCH_CLAW);
+        if (clear < 1) out = Math.min(out + 0.03, clear * SCRATCH_LOOK + SCRATCH_CLAW);
+        out -= 0.002 + off * 0.028;
+        vb.x += fx * out;
+        vb.z += fz * out;
+        // No further up than the leg is long from where the body has got to.
+        const flat = Math.hypot(vb.x - shoulder.x, vb.z - shoulder.z);
+        const reach = cat.rig.limbLength[id] * 0.97;
+        vb.y = Math.min(vb.y, shoulder.y + Math.sqrt(Math.max(0, reach * reach - flat * flat)));
+        target.position.lerpVectors(this.scratchFrom[id], vb, settle);
+        // Out and up to it, not along the floor and through it.
+        target.position.x -= fx * Math.sin(Math.PI * settle) * 0.03;
+        target.position.z -= fz * Math.sin(Math.PI * settle) * 0.03;
+        // The sole flat to the post with the toes up it, and the wrist hanging below them.
+        target.normal.set(-fx, 0, -fz).lerp(UP, 1 - settle).normalize();
+        target.heel = settle * (0.72 - 0.3 * off);
+        target.flex = Math.sin(Math.PI * settle) * 0.5;
+        target.droop = 0;
+        target.overhead = settle;
+        target.yaw = yaw + angleDelta(yaw, this.scratchYaw) * settle;
+      } else {
+        // The floor: each paw out ahead of it, claws in, and drawn back.
+        const home = this.scratchFrom[id];
+        const along = lerp(0.05, -0.02, stroke);
+        vb.set(home.x + fx * along, home.y + off * 0.03, home.z + fz * along);
+        target.position.lerpVectors(home, vb, settle);
+        target.normal.copy(UP);
+        target.flex = off * 0.5;
+        target.droop = off * 0.6;
+        target.heel = 0;
+        target.yaw = yaw;
+      }
+    }
+    // Heard as each paw is dragged down.
+    const strokes = Math.floor(this.scratchClock * SCRATCH_RATE * 2);
+    if (strokes !== this.lastStroke && settle >= 1) {
+      this.lastStroke = strokes;
+      this.senses.onScratch?.(vc.copy(pose.legs[strokes % 2 === 0 ? "FL" : "FR"].position));
+    }
+  }
+
   private releasePaw(id: LegId): void {
     this.cat.locomotion.feet[id].held = false;
   }
@@ -1952,52 +2122,7 @@ export class CatController {
       target.heel = 0;
     }
 
-    if (this.scratching) {
-      const ground = locomotion.frontPoint.y;
-      const onWall = this.scratchSurface > 0;
-      for (const id of ["FL", "FR"] as const) {
-        const foot = locomotion.feet[id];
-        foot.held = true;
-        const side = id === "FL" ? 1 : -1;
-        const target = pose.legs[id];
-        // Each paw reaches up, digs in and drags down; the two alternate.
-        const cycle = (this.scratchClock * 2.3 + (side > 0 ? 0 : 0.5)) % 1;
-        const reaching = cycle < 0.3;
-        const stroke = reaching ? smoothstep(0, 0.3, cycle) : 1 - smoothstep(0.3, 1, cycle);
-        const settle = smoothstep(0, 0.25, this.scratchClock);
-        if (onWall) {
-          const shoulder = cat.rig.legRoot(id, va);
-          vb.copy(shoulder).addScaledVector(forward, Math.max(0.04, this.scratchSurface - 0.035));
-          vb.x += forward.z * side * 0.012;
-          vb.z -= forward.x * side * 0.012;
-          // Up the post above its head, with the chest carried high (`REAR_CHEST` in the locomotion), and dragged down from there.
-          vb.y = ground + lerp(0.28, 0.44, stroke);
-          // Lift off the surface on the way up, press in on the way down.
-          if (reaching) vb.addScaledVector(forward, -0.02 * Math.sin(Math.PI * (cycle / 0.3)));
-          target.position.lerpVectors(foot.position, vb, settle);
-          target.normal.copy(forward).multiplyScalar(-1).lerp(UP, 0.25).normalize();
-          target.flex = 0.15;
-          target.droop = reaching ? 0.1 : 0.9;
-        } else {
-          // Kneading the floor.
-          vb.copy(foot.position).addScaledVector(forward, lerp(0.03, -0.02, stroke));
-          vb.y = foot.position.y + (reaching ? Math.sin(Math.PI * (cycle / 0.3)) * 0.035 : 0);
-          target.position.lerpVectors(foot.position, vb, settle);
-          target.normal.copy(UP);
-          target.flex = reaching ? 0.5 : 0;
-          target.droop = reaching ? 0.6 : 0;
-        }
-        target.yaw = yaw;
-        target.heel = 0;
-        if (side > 0) {
-          const strokeNumber = Math.floor(this.scratchClock * 2.3 * 2);
-          if (strokeNumber !== this.lastStroke) {
-            this.lastStroke = strokeNumber;
-            this.senses.onScratch?.(vc.copy(target.position));
-          }
-        }
-      }
-    }
+    if (this.scratching && this.scratchUp) this.poseScratch(dt, yaw);
 
     this.leisure.posePaws(dt);
   }
@@ -2157,5 +2282,29 @@ const CHATTER_RANGE = 2.6;
 const CHATTER_WAIT = 1.1;
 /** The shortest and the longest it leaves between one burst and the next, seconds. */
 const CHATTER_GAP = [2.4, 5.2] as const;
+/**
+ * Scratching. How far off it looks for something to do it on, metres from
+ * its shoulders; how near it stands to it; how thick a thing it looks with,
+ * and how long it will spend getting to it, seconds. How high up it goes for,
+ * and how low is not worth calling upright, metres from the floor. How far
+ * each paw is dragged, how far to either side of the middle, and how big a
+ * claw is to the post. How many times a second each paw goes round, and what
+ * share of that is the pull. And how far its shoulders go down with it,
+ * metres, and tip, radians.
+ */
+const SCRATCH_LOOK = 0.46;
+const SCRATCH_STAND = 0.15;
+const SCRATCH_PROBE = 0.03;
+const SCRATCH_PATIENCE = 1.1;
+const SCRATCH_TOP = 0.52;
+const SCRATCH_LOW = 0.24;
+const SCRATCH_STROKE = 0.115;
+const SCRATCH_APART = 0.03;
+const SCRATCH_CLAW = 0.008;
+const SCRATCH_RATE = 1.25;
+const SCRATCH_DRAG = 0.7;
+const SCRATCH_DIP = 0.022;
+const SCRATCH_ROLL = 0.13;
+const SCRATCH_TAIL = { lift: 0.55, curl: 0.5, sway: 0, hook: 0.9 };
 /** How long a meow takes, seconds: one after another of these, so that it does not say the same thing twice running. */
 const MEOW_LENGTHS = [0.8, 0.92, 0.72, 0.86, 0.76] as const;

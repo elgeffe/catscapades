@@ -9,7 +9,47 @@ whoever picks it up next and has seen none of it. Read `AGENTS.md` first
 (the rules of the house) and use the `README.md` as the long description of
 everything that exists; this file only says where the work had got to.
 
-## The latest: how everything looks
+## The latest: how the cat moves, again
+
+Added on 30 December 2026. The owner said the cat walked oddly when steered
+forward and sideways at once, that scratching the post looked wrong, that its
+head went into the bed and the post, and that real cats' pupils sometimes go
+fully round. They asked for the whole of how it moves to be brought up.
+
+- **Steered on a curve** (`src/cat/locomotion.ts`). The camera swings round
+  after the cat, so forward and sideways held together is a curve with no end.
+  The cat used to go round it stiff and crabwise with its paws aimed along its
+  middle: up to two landings in five were out of step, and it crossed its
+  legs. Now each end faces the way it is going (`bend`, `headingOf`), the
+  paws are placed by the end they belong to, and a leg that has strayed out
+  of step is brought back (`strayStep`). Narrower track, and the head lower
+  and further forward at a walk.
+- **The head** (`clearHead`). After everything else has had its say about the
+  pose, the chin is lifted over what is below, the face turned aside from
+  what is beside it and the neck drawn in from what is ahead. The shoulders
+  stop a nose short of a wall (`shoulder`). It is off while the cat is in
+  somebody's hands (`Cat.inHand`). The cat bed has a rim to the physics now,
+  a ring of blocks; it had none, which is why its chin went through.
+  Face inside something, over 150 seconds of random play on its feet: 10.1%
+  of the time before and 2.3% now in the gym, 14.6 and 1.7 in the flat, 4.7
+  and 1.3 in the street, 9.2 and 1.0 in the garden.
+- **Scratching** (`beginScratch` to `poseScratch` in `controller.ts`). It
+  steps up to the post first, puts both paws on it and pulls one down as the
+  other goes up. Its hips are higher than they were, over hind legs still
+  bent, and `house.test.ts` allows for that (0.19 where it said 0.13).
+- **Pupils** (`updatePupils` in `cat.ts`, `eyes.ts`). `cat.light` is set by
+  the simulation from where the cat is and the time of day.
+- `window.__film(seconds, drive)` in both the lab and a `shot=1` picture
+  plays on and draws again, for filming a frame at a time.
+
+Looked at: films drawn frame by frame of a walk on a curve and of a scratch,
+before and after; stills of the bed, the pupils and a trot. Not looked at: a
+run on a curve, or any of it on a real graphics card or steered by hand.
+
+**Known to be still wrong.** The change from walk to trot still comes all at
+once. Its nose can brush the post as it lets go.
+
+## Before that: how everything looks
 
 Added on 26 December 2026. The owner asked for a review of the models and
 the visual style, and then for all of what it found to be done. Nothing
@@ -611,8 +651,6 @@ that is the test that counts.
 - In a jump only a ball at the middle of the cat is kept out of things.
   Rearing up under the edge of a seat, its nose and shoulders pass through
   the edge.
-- A walking cat carries its head lower and further forward than this one
-  does: about level with its back when it is going somewhere.
 - A cat that sits down leaves its forepaws where they stood, which can be
   3 cm behind where the sit would best have them.
 - The change from walk to trot comes at a set speed and all at once.
@@ -734,7 +772,7 @@ other animals, being looked for, bigger places, water). For the rest:
   counted with being shooed (`src/game/game.ts`).
 - More places to be put down than three, and one chosen for a reason and
   not only for being the nearest: out of the room it was in, or on its bed.
-- From the list under how the cat moves: a head carried lower at a walk, a
+- From the list under how the cat moves: a
   step across a gap narrower than the cat, paws in one line on a ledge, a
   walk that breaks into a trot gradually.
 
