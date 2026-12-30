@@ -19,8 +19,10 @@ fully round. They asked for the whole of how it moves to be brought up.
 - **Steered on a curve** (`src/cat/locomotion.ts`). The camera swings round
   after the cat, so forward and sideways held together is a curve with no end.
   The cat used to go round it stiff and crabwise with its paws aimed along its
-  middle: up to two landings in five were out of step, and it crossed its
-  legs. Now each end faces the way it is going (`bend`, `headingOf`), the
+  middle, and a trot could fall out of step on the way in and never get back:
+  held at 45 degrees one way, 54% of landings were out of step. Steered at
+  random between straight, left and right at a trot it was 18%, and is now 2%.
+  Now each end faces the way it is going (`bend`, `headingOf`), the
   paws are placed by the end they belong to, and a leg that has strayed out
   of step is brought back (`strayStep`). Narrower track, and the head lower
   and further forward at a walk.
@@ -42,7 +44,7 @@ fully round. They asked for the whole of how it moves to be brought up.
 - `window.__film(seconds, drive)` in both the lab and a `shot=1` picture
   plays on and draws again, for filming a frame at a time.
 
-Looked at: films drawn frame by frame of a walk on a curve and of a scratch,
+Looked at: films drawn frame by frame of a trot on a curve and of a scratch,
 before and after; stills of the bed, the pupils and a trot. Not looked at: a
 run on a curve, or any of it on a real graphics card or steered by hand.
 
