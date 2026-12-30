@@ -438,6 +438,13 @@ export function catBed(b: Builder, x: number, z: number): void {
   const rim = new THREE.TorusGeometry(0.28, 0.055, 10, 32);
   matrix.makeRotationX(Math.PI / 2).setPosition(0, 0.07, 0);
   b.shape("fabric", COLOURS.terracotta, rim, matrix.clone());
+  // The rim is something to step over, and to lay a chin on: a ring of short blocks, a little lower than the top of the padding.
+  const PARTS = 16;
+  const length = 2 * 0.28 * Math.tan(Math.PI / PARTS);
+  for (let part = 0; part < PARTS; part += 1) {
+    const angle = (part / PARTS) * Math.PI * 2;
+    b.solid([Math.sin(angle) * 0.28, 0.06, Math.cos(angle) * 0.28], [length, 0.112, 0.066], "ground", angle);
+  }
   b.cylinder("pile", COLOURS.cream, [0, 0.055, 0], 0.23, 0.02, { collide: false, segments: 24, shadow: false });
 }
 

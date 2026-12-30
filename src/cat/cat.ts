@@ -43,6 +43,8 @@ export class Cat {
   readonly mood: CatMood = { alert: 0.5, annoyed: 0, smug: 0, hunting: 0 };
   /** Overrides for the tail shape; null lets the gait and mood decide. */
   tailOverride: { lift: number; curl: number; sway: number; hook: number } | null = null;
+  /** True while somebody has it in their hands: its head is against them as often as not, and that is no wall. */
+  inHand = false;
   /** 0..1 as its coat stands on end. */
   bristle = 0;
   /** Height of the floor under the tail; null takes it from the paws. Set while airborne. */
@@ -63,15 +65,26 @@ export class Cat {
   deepBreath = 0;
   /** Fixes how full the lungs are, in place of breathing: for the lab and for tests. */
   breathOverride: number | null = null;
+  /** How bright it is where the cat is: 0 the dead of night .. 1 full sun in its face. Its pupils go by it. */
+  light = 0.5;
+  /** 0 .. 1 as something gives it a fright, or a thrill. It passes off by itself. */
+  thrill = 0;
+  /** How wide its pupils are: 0 slits .. 1 as round and black as they go. */
+  pupils = 0.35;
   /** Seconds of simulated time. */
   time = 0;
   /** Called for every paw that touches down, with a rough impact speed in m/s. */
   onFootfall: ((foot: Foot, impact: number) => void) | null = null;
 
   private readonly random: Random;
+  /** For what must not disturb the order of everything else it does by chance. */
+  private readonly notions: Random;
   private readonly headIndex: number;
   private blinkTimer = 2;
   private blink = 0;
+  /** Seconds until a notion next takes it for no reason anybody can see, and how much longer the one it has will last. */
+  private notionTimer = 14;
+  private notion = 0;
   private readonly earFlick = { L: 0, R: 0 };
   private readonly earFlickTimer = { L: 1.5, R: 2.6 };
   private readonly earTipSpring = { L: new Spring(), R: new Spring() };
@@ -108,6 +121,8 @@ export class Cat {
     this.model = options.model ?? null;
     this.skeleton = this.model ? this.model.skeleton : new CreatureSkeleton(buildCatAnatomy());
     this.random = new Random(options.seed ?? 20240);
+    this.notions = new Random((options.seed ?? 20240) + 77);
+    this.notionTimer = this.notions.range(8, 24);
     this.rig = new CatRig(this.skeleton);
     this.locomotion = new CatLocomotion(this.rig, environment);
     this.tail = new TailSim(this.anatomy.landmarks.tailSegments, this.anatomy.landmarks.tailSegmentLength);
@@ -380,6 +395,7 @@ export class Cat {
     const locomotion = this.locomotion;
     locomotion.update(dt);
     beforeSolve?.();
+    if (!this.inHand) locomotion.clearHead(dt);
 
     this.updateFace(dt);
     this.updateBreath(dt);
@@ -413,7 +429,7 @@ export class Cat {
       // Pleased with itself, its upper lids come part of the way down: the look of a cat that knows what it is doing.
       const closed = clamp01(Math.max(this.blink, this.eyesClosed, this.mood.smug * SMUG_LIDS));
       model.eyes.setLids(closed, clamp01(this.mood.smug * 0.55 + this.mood.annoyed * 0.35 + (1 - this.mood.alert) * 0.25));
-      model.eyes.setDilation(clamp01(0.32 + this.mood.hunting * 0.6 + this.mood.alert * 0.18 + locomotion.gallop * 0.2));
+      model.eyes.setDilation(this.pupils);
       const lookYaw = clamp(drift(this.time * 0.6, 3) * 0.12, -0.2, 0.2);
       model.eyes.setGaze(lookYaw, drift(this.time * 0.5, 7) * 0.05);
     }
@@ -431,6 +447,8 @@ export class Cat {
       this.blink = 1;
     }
     this.blink = Math.max(0, this.blink - dt * lerp(9, 2.2, mood.smug));
+
+    this.updatePupils(dt);
 
     // Ears: forward when interested, back and flat when cross or running flat out.
     const back = clamp01(mood.annoyed + gallop * 0.55 + clamp01(this.taut) * 0.6);
@@ -454,6 +472,42 @@ export class Cat {
       pose.earTips[key] = clamp(this.earTipSpring[key].step(local, 7, 0.3, dt), -0.35, 0.35);
     }
     pose.jaw = clamp01(this.mouthOpen) * 0.5;
+  }
+
+  /**
+   * Pupils. Two things set them. One is the light: slits in the sun, an
+   * almond indoors, wide after dark. The other is what is going on in the
+   * cat, and that wins: hunting, frightened, spoiling for a fight or tearing
+   * about the place, they go right out until there is only a thin ring of
+   * colour left round them. And now and then they do it for nothing at all,
+   * for a few seconds, as anybody who has lived with one can tell you.
+   */
+  private updatePupils(dt: number): void {
+    const mood = this.mood;
+    const locomotion = this.locomotion;
+    const awake = 1 - clamp01(this.eyesClosed);
+    this.thrill = damp(this.thrill, 0, 0.5, dt);
+    this.notion = Math.max(0, this.notion - dt);
+    // Not one that is dozing off, or being made much of.
+    if (awake > 0.8 && mood.alert > 0.3 && this.pampered < 0.2) this.notionTimer -= dt;
+    if (this.notionTimer <= 0) {
+      this.notionTimer = this.notions.range(16, 42);
+      this.notion = this.notions.range(2.5, 6);
+    }
+    const stirred = clamp01(Math.max(
+      smoothstep(0.35, 0.85, mood.hunting),
+      mood.annoyed * 0.95,
+      locomotion.gallop * 0.75,
+      smoothstep(0.05, 0.5, this.thrill),
+      this.notion > 0 ? 0.95 : 0,
+      mood.alert * 0.16,
+    ));
+    const rested = lerp(0.8, 0.02, Math.pow(clamp01(this.light), 0.7));
+    // Never quite still: they are always hunting for the right size.
+    const tremor = drift(this.time * 1.3, 23) * 0.025;
+    const want = clamp01(lerp(rested, 1, stirred) + tremor);
+    // They shut down against the light faster than they open up again; but a fright opens them in no time.
+    this.pupils = damp(this.pupils, want, want < this.pupils ? 3.2 : lerp(1.6, 7, stirred), dt);
   }
 
   /**
@@ -486,6 +540,23 @@ export class Cat {
     const lifted = Math.max(0, pose.breath) * clamp01(locomotion.lie) * 0.0028;
     pose.chestPosition.y += lifted;
     pose.pelvisPosition.y += lifted * 0.6;
+  }
+
+  /**
+   * What there is under the tail, all the way along: it goes up over the rim
+   * of a bed and hangs down off the edge of a shelf, and does not lie at the
+   * height of the cat's feet on whatever is or is not there.
+   */
+  private layTail(ground: number): void {
+    const { floors, points, segments } = this.tail;
+    floors.length = 0;
+    if (this.tailFloor !== null) return;
+    // Up in the air there is nothing for it to lie on.
+    for (let index = 0; index <= segments; index += 1) {
+      const point = points[index] as THREE.Vector3;
+      const near = index > 2 && point.y < ground + 0.16;
+      floors.push(near && this.environment.sampleGround(point.x, point.z, Math.max(point.y, ground) + TAIL_UP, ground - TAIL_DOWN, tailGround) ? tailGround.y : Number.NaN);
+    }
   }
 
   private updateTail(dt: number): void {
@@ -526,11 +597,15 @@ export class Cat {
     const root = this.rig.tailRoot(scratch);
     const ground = this.tailFloor ?? Math.min(locomotion.rearPoint.y, locomotion.frontPoint.y);
     tailFrame.setFromAxisAngle(UP, locomotion.yaw).slerp(this.rig.pose.pelvisRotation, 0.45);
+    this.layTail(ground);
     tail.step(dt, root, tailFrame, ground);
     this.copyTail();
   }
 }
 
+/** How far up a tail will be laid onto something, and how far down off something it will hang to lie, metres. */
+const TAIL_UP = 0.07;
+const TAIL_DOWN = 0.4;
 /** The share of a breath spent breathing in. */
 const BREATH_IN = 0.36;
 /** How far a cat that is thoroughly pleased with itself lets its upper lids down: 1 would be shut. */
@@ -555,4 +630,5 @@ const backSkin = new THREE.Matrix4();
 /** How far either side of a point on the back the line is looked at to tell which way it runs there, as a share of its length. */
 const BACK_SPAN = 0.03;
 const tailFrame = new THREE.Quaternion();
+const tailGround = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const UP = new THREE.Vector3(0, 1, 0);

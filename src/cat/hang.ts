@@ -245,6 +245,7 @@ export class CatHang {
     const pose = cat.rig.pose;
     const locomotion = cat.locomotion;
     locomotion.suspended = true;
+    cat.inHand = true;
     const ribs = cat.anatomy.landmarks.ribs;
     this.ribs.set(ribs.at[0], ribs.at[1], ribs.at[2]).sub(cat.skeleton.rest("chest"));
     this.grip.copy(at);
@@ -391,6 +392,7 @@ export class CatHang {
 
   /** Gives the cat up to whatever is going to pose it next: for whoever catches it falling. */
   end(): void {
+    this.cat.inHand = false;
     if (this.phase === "none") return;
     this.phase = "none";
     this.struggle = 0;

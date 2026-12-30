@@ -97,6 +97,14 @@ npm run dev        # then open the address Vite prints
 - **Movement that is solved, not played back.** Paws are planted on the real
   floor, the spine bends into turns, the hips follow the shoulders, and the
   rump and belly carry on moving after the rest of the cat has stopped.
+  Steered forward and sideways at once it bends along the curve it is on,
+  shoulders first, with its legs still in step. Its chin goes over the rim of
+  the bed and its face stays out of the wall.
+- **Eyes that say how it feels.** Slits in the sun, almonds indoors, wide
+  after dark, and full round when it is hunting, has had a fright, or for no
+  reason at all, as real ones do.
+- **Claws, properly.** At a post it steps up, rears and drags one paw down
+  after the other with its weight behind each.
 - **A cat with a life of its own.** Leave it alone and it sits down, licks a
   paw and washes its face with it, yawns, lies down and goes to sleep with its
   chin on the floor. Later it wakes, yawns again, gets up and has a long
@@ -819,6 +827,10 @@ scripted cat gets through every item on the to-do list.
   down when) and looked at as still pictures and strips of successive
   moments. It has been measured frame by frame, but nobody has watched it
   move or steered it by hand.
+- The cat's head is kept out of what is under it, beside it and in front of
+  it, but not perfectly: in random play its face is a little way into
+  something for one or two moments in a hundred, on its feet or in a leap.
+  Letting go of a post, its nose can brush it.
 - At the most gathered moment of a gallop the breast bunches up between the
   elbows more than a real cat's does.
 - In a jump only the middle of the cat is kept out of things. Springing onto
