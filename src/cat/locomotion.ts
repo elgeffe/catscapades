@@ -63,6 +63,8 @@ export class Foot {
   weight = 1;
   /** True while an action owns this paw (a swipe, a held pose); locomotion leaves it alone. */
   held = false;
+  /** True for a paw on its way back from something it was not standing on: where it has come from says nothing of how high the ground is. */
+  brought = false;
   /** Where the paw would stand at rest for the current body position. */
   readonly home = new THREE.Vector3();
 
@@ -77,6 +79,7 @@ export class Foot {
   /** Height the leg is supporting the body from: the pad when planted, the planned path when not. */
   support(): number {
     if (this.planted) return this.position.y;
+    if (this.brought) return this.landing.y;
     const e = this.swing * this.swing * (3 - 2 * this.swing);
     return lerp(this.lift.y, this.landing.y, e);
   }
@@ -93,6 +96,14 @@ class Girdle {
   yawOffset = 0;
   roll = 0;
   shift = 0;
+  /**
+   * How far round from the line between hips and shoulders this end of the
+   * cat faces, radians. A cat going round a curve is bent along it: its
+   * shoulders face the way they are going and its hips trail out of the
+   * turn, so that each pair of legs steps straight ahead of itself. Held
+   * stiff, it would have to walk its forelegs sideways across each other.
+   */
+  turn = 0;
   /** Mean fore-aft offset of this girdle's paws from their home position. */
   feetForward = 0;
   /** True while it is over something higher than its paws are on, and is taken to stand on that. */
@@ -163,9 +174,31 @@ const SIT_PELVIS = 0.072;
  * its head; not a standing cat with its front lifted a little and its paws
  * held out in front of it.
  */
-const REAR_CHEST = 0.17;
-const REAR_PELVIS = 0.045;
-const REAR_SHORTEN = 0.3;
+const REAR_CHEST = 0.183;
+const REAR_PELVIS = 0.03;
+const REAR_SHORTEN = 0.36;
+/** And its neck goes on up from its shoulders, not out in front of them: how much nearer its head is to them along the floor, and how much higher, metres. */
+const REAR_HEAD_BACK = 0.05;
+const REAR_HEAD_UP = 0.012;
+/**
+ * Keeping its head out of things. A cat's face is a long way out in front of
+ * its shoulders, so its shoulders stop short of a wall by enough to leave it
+ * some room: how far ahead of them the ball is that does the stopping, and
+ * how big it is, metres. For the rest it lifts its chin over what is under
+ * it, and turns its face along what is in front of it and draws its neck in.
+ * Its brow and its muzzle, as two balls: how far up from and out in front of
+ * the joint of its head each is, and how big.
+ */
+const NOSE_AHEAD = 0.05;
+const NOSE_ROOM = 0.064;
+const BROW = { up: 0.012, out: 0.03, radius: 0.038 } as const;
+const MUZZLE = { up: -0.012, out: 0.074, radius: 0.021 } as const;
+/** The ways it might turn its face, radians either way; and what a turn costs, metres a radian, against being that much further into something. */
+const ASIDE: readonly number[] = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2];
+const ASIDE_COST = 0.012;
+/** The most its neck draws in, and the most its chin is lifted, metres. */
+const NECK_IN = 0.07;
+const CHIN_UP = 0.13;
 /** How much further than the slope of its back a sitting cat's ribs are tipped up, radians; and how far back and up that carries its head. */
 const SIT_UP = 0.25;
 const SIT_HEAD_BACK = 0.045;
@@ -259,6 +292,19 @@ const CATCH = 0.06;
 /** How far from where it belongs a paw of a cat that has stopped is left, metres: standing, and for a hind paw folded under a cat sitting or lying. */
 const STRAY = 0.032;
 const STRAY_FOLDED = 0.008;
+/**
+ * How wide apart a cat that is going somewhere puts its paws, as a share of
+ * how wide apart it stands: nearly one in front of the other, which is why
+ * it can walk along the top of a fence without thinking about it.
+ */
+const NARROW = 0.66;
+/** How far down and forward a walking cat carries its head, metres: about level with its back. It comes up again for a trot. */
+const WALK_LOW = 0.026;
+const WALK_OUT = 0.01;
+/** The shortest time a paw is put down for, as a share of a whole stance. */
+const SHORT_STEP = 0.35;
+/** How far into a turn a paw is pointed as it is put down, radians, at most. */
+const TOE_IN = 0.35;
 /** The most a cat is taken to turn in the time it is looked ahead for, radians: it does not know what it will do next either. */
 const TURN_AHEAD = 1.1;
 /**
@@ -271,6 +317,16 @@ const HEAD_SWING = 0.12;
 const HEAD_SWAY = 0.25;
 const HEAD_ROLL = 0.15;
 /**
+ * How far a back bends to the side, radians, from one end to the other; how
+ * much of that the hips have, turned out of the curve while the shoulders
+ * turn into it; and how quickly it gives, 1/s. Turning on the spot, how far
+ * the shoulders lead the way round for each rad/s of it.
+ */
+const BEND_MOST = 0.62;
+const BEND_HIPS = 0.28;
+const BEND_RATE = 11;
+const BEND_SPIN = 0.1;
+/**
  * Turning on the spot: the fastest it goes round, rad/s; how hard it eases
  * into the last of a turn, 1/s; and how quickly it gets going and stops,
  * rad/s². A cat comes about in a couple of steps of each pair of paws.
@@ -279,6 +335,7 @@ const SPIN_RATE = 3.1;
 const SPIN_EASE = 6;
 const SPIN_SURGE = 24;
 
+const UP = new THREE.Vector3(0, 1, 0);
 const sample: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const beyond: GroundSample = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const va = new THREE.Vector3();
@@ -301,6 +358,7 @@ function passing(foot: Foot): number {
   const sin = Math.sin(Math.PI * foot.swing);
   return sin * sin;
 }
+const headWanted = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, "YXZ");
 
 /**
@@ -439,6 +497,12 @@ export class CatLocomotion {
   private readonly surge = new Spring();
   private readonly nod = new Spring();
   private headY = 0;
+  /** What it does with its head to keep it out of things: how far it has turned its face aside, radians; lifted its chin, and drawn its neck in, metres. */
+  private aside = 0;
+  private chin = 0;
+  private neckIn = 0;
+  /** 0 .. 1 as it carries its head the way a cat out for a walk does. */
+  private amble = 0;
   private lookYaw = 0;
   private lookPitch = 0;
   private gallopLatch = false;
@@ -527,6 +591,9 @@ export class CatLocomotion {
     this.gallop = 0;
     this.gallopLatch = false;
     this.pitch = 0;
+    this.aside = 0;
+    this.chin = 0;
+    this.neckIn = 0;
     this.forwardSpeed = 0;
     this.push = 0;
     this.surge.reset(0);
@@ -546,6 +613,7 @@ export class CatLocomotion {
       girdle.height.reset(girdle.point.y + girdle.rest * this.posture());
       girdle.bounce = 0;
       girdle.yawOffset = 0;
+      girdle.turn = 0;
       girdle.roll = 0;
       girdle.shift = 0;
       girdle.feetForward = 0;
@@ -624,6 +692,7 @@ export class CatLocomotion {
       girdle.bounce = this.strideBounce(girdle, 0, trot);
       girdle.height.value = jointY - girdle.bounce;
       girdle.velocity.set(Math.sin(this.yaw) * speed, 0, Math.cos(this.yaw) * speed);
+      girdle.turn = 0;
     }
     for (const id of LEG_IDS) {
       const foot = this.feet[id];
@@ -666,6 +735,7 @@ export class CatLocomotion {
     if (step <= 0) return;
     this.steer(step);
     this.moveBody(step);
+    this.bend(step);
     this.updateClock(step);
     this.updateFeet(step);
     this.updateGirdles(step);
@@ -720,6 +790,10 @@ export class CatLocomotion {
     const environment = this.environment;
     const previousYaw = this.yaw;
     this.atLedge = false;
+    // How each end is going is smoothed, and what is smoothed comes late. In a turn that would have it always going
+    // the way it was facing a moment ago, and every paw put down to the outside of where it belongs: so it is carried
+    // round with the cat first.
+    if (this.veer !== 0) for (const girdle of [front, rear]) girdle.velocity.applyAxisAngle(UP, clamp(this.veer * dt, -0.2, 0.2));
     if (this.backing > 0 && this.backAway(dt)) return;
 
     const move = va.set(Math.sin(this.moveYaw) * this.speed * dt, 0, Math.cos(this.moveYaw) * this.speed * dt);
@@ -738,7 +812,7 @@ export class CatLocomotion {
       move.z += swingZ;
       this.moveYaw += turn;
     }
-    const allowed = environment.slide(front.point, BODY_RADIUS, move, vb);
+    const allowed = this.shoulder(move, vb);
     this.holdToFloor(front, allowed);
     // Trying to turn away from the way it faces, and the shoulders are not getting round? It is the part of
     // the move across the line of the body that turns a cat; sliding along a wall or a shelf turns nothing.
@@ -751,7 +825,7 @@ export class CatLocomotion {
       // Then round the other way, if that way is open: the same swing of the shoulders, to the other side.
       const mirrored = this.yaw - angleDelta(this.yaw, this.moveYaw);
       const step = this.speed * dt;
-      const other = environment.slide(front.point, BODY_RADIUS, vc.set(Math.sin(mirrored) * step, 0, Math.cos(mirrored) * step), vd);
+      const other = this.shoulder(vc.set(Math.sin(mirrored) * step, 0, Math.cos(mirrored) * step), vd);
       this.holdToFloor(front, other);
       if (Math.abs(other.x * headingZ - other.z * headingX) >= across * 0.2) {
         allowed.copy(other);
@@ -830,6 +904,54 @@ export class CatLocomotion {
     this.turnRate = damp(this.turnRate, angleDelta(previousYaw, this.yaw) / dt, 12, dt);
     this.veer = damp(this.veer, angleDelta(previousYaw, this.yaw) / dt, 40, dt);
     this.stretch = distance / this.restLength;
+  }
+
+  /**
+   * How much of a move of the shoulders there is room for: for them, and for
+   * a face in front of them. The face only ever has a say in how far on they
+   * go. It does not stop them swinging round, and a cat that has come to be
+   * nearer than that already is not made to back off.
+   */
+  private shoulder(move: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const point = this.front.point;
+    this.environment.slide(point, BODY_RADIUS, move, out);
+    const heading = this.headingOf(this.front);
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    const on = out.x * fx + out.z * fz;
+    const want = this.desiredVelocity;
+    if (on <= 1e-7 || Math.abs(angleDelta(heading, Math.atan2(want.x, want.z))) > 0.6) return out;
+    ve.set(point.x + fx * NOSE_AHEAD, point.y, point.z + fz * NOSE_AHEAD);
+    const room = this.environment.slide(ve, NOSE_ROOM, vf.set(fx * on, 0, fz * on), vf);
+    const short = on - Math.max(0, room.x * fx + room.z * fz);
+    if (short > 1e-7) {
+      out.x -= fx * short;
+      out.z -= fz * short;
+    }
+    return out;
+  }
+
+  /**
+   * Bends the back along the curve the cat is on. The hips are towed, so
+   * they always go the way the line of the body points; the shoulders go
+   * wherever they are steered, and that is the way they face.
+   */
+  private bend(dt: number): void {
+    const { x, z } = this.front.velocity;
+    let want = 0;
+    if (this.backing <= 0) {
+      // Going slowly it hardly matters which way it is going, and it is not known very well either.
+      const going = smoothstep(0.06, 0.3, Math.hypot(x, z)) * (1 - smoothstep(0, 0.6, Math.abs(this.spin)));
+      if (going > 0) want = going * eased(angleDelta(this.yaw, Math.atan2(x, z)), -BEND_MOST, BEND_MOST);
+      want += this.spin * BEND_SPIN;
+    }
+    this.front.turn = damp(this.front.turn, want, BEND_RATE, dt);
+    this.rear.turn = -this.front.turn * BEND_HIPS;
+  }
+
+  /** The way one end of the cat faces, radians. */
+  private headingOf(girdle: Girdle): number {
+    return this.yaw + girdle.turn;
   }
 
   /**
@@ -990,8 +1112,9 @@ export class CatLocomotion {
   // ---- paws ---------------------------------------------------------------------------
 
   private homeOf(foot: Foot, girdle: Girdle, track: number, out: THREE.Vector3): THREE.Vector3 {
-    const fx = Math.sin(this.yaw);
-    const fz = Math.cos(this.yaw);
+    const heading = this.headingOf(girdle);
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
     // Left of the heading is (fz, -fx).
     const sit = clamp01(this.sit);
     const lie = clamp01(this.lie);
@@ -1015,7 +1138,8 @@ export class CatLocomotion {
   private updateFeet(dt: number): void {
     const v = this.strideSpeed;
     const moving = this.frequency > 0;
-    const track = lerp(1, 0.7, clamp01(v / 3.5));
+    // (In a tight turn it needs the room between them, or one leg would be put across the other.)
+    const track = lerp(1, NARROW, smoothstep(0.12, 0.7, v) * (1 - smoothstep(0.5, 2, Math.abs(this.turnRate))));
     const halfStance = 0.5 * this.duty * this.stride;
     const reachLimit = halfStance + 0.035;
     const feet = this.feet;
@@ -1037,7 +1161,7 @@ export class CatLocomotion {
         const psi = wrap01(this.phase - this.offsets[id]);
         // Its turn comes round by the clock; but a paw only just put down is not picked straight up again
         // because the clock says so, whatever became of the step before.
-        const due = moving && psi >= this.duty && psi < this.duty + (1 - this.duty) * 0.6 && foot.time > 0.4 * this.stanceDuration;
+        const due = moving && psi >= this.duty && psi < this.duty + (1 - this.duty) * 0.6 && foot.time > SHORT_STEP * this.stanceDuration;
         // A leg at full stretch has finished pushing: it leaves the ground now,
         // whatever the clock says. Look one frame ahead so it never over-stretches.
         const next = vd.set(foot.position.x - girdle.velocity.x * dt, foot.position.y, foot.position.z - girdle.velocity.z * dt);
@@ -1052,7 +1176,7 @@ export class CatLocomotion {
           // A paw that is already where it would be put down stays down.
           const lead = this.leadOf(girdle);
           const need = Math.hypot(foot.position.x - (home.x + lead.x), foot.position.z - (home.z + lead.z));
-          const twisted = Math.abs(angleDelta(foot.yaw, this.yaw)) > 0.45;
+          const twisted = Math.abs(angleDelta(foot.yaw, this.headingOf(girdle))) > 0.45;
           if (need > 0.018 || twisted || overReached) {
             // With the other one of the pair still in the air, that one is put down as quick as it can be: a cat catches
             // itself. (Not at a gallop, where the two of them are meant to be in the air together.)
@@ -1063,7 +1187,7 @@ export class CatLocomotion {
             // of length a little before its time takes that much longer over its swing, and the cat does not
             // fall out of step with itself: which it would, and stay so, if each paw kept its own time.
             const onTime = moving && psi > 0.5 * this.duty;
-            const remaining = onTime ? (1 - psi) / this.frequency : (1 - this.duty) / Math.max(this.frequency, 2.4);
+            const remaining = onTime ? (1 - psi) / this.frequency : this.strayStep(psi);
             this.beginSwing(foot, clamp(remaining, 0.11, 0.4), this.swingHeightFor(foot));
           }
         }
@@ -1094,7 +1218,7 @@ export class CatLocomotion {
         const foot = feet[id];
         if (foot.held) continue;
         const stray = Math.hypot(foot.position.x - foot.home.x, foot.position.z - foot.home.z);
-        const score = stray / (foot.front ? STRAY : neat) + Math.abs(angleDelta(foot.yaw, this.yaw)) / 0.5;
+        const score = stray / (foot.front ? STRAY : neat) + Math.abs(angleDelta(foot.yaw, this.headingOf(foot.front ? this.front : this.rear))) / 0.5;
         if (score > worstScore) {
           worstScore = score;
           worst = foot;
@@ -1134,6 +1258,8 @@ export class CatLocomotion {
     foot.position.copy(from);
     foot.normal.copy(normal);
     this.beginSwing(foot, duration, height);
+    foot.brought = true;
+    foot.landing.y = (foot.front ? this.front : this.rear).point.y;
   }
 
   /** How far ahead of its home a paw should land so the home passes over it mid-stance. */
@@ -1231,6 +1357,7 @@ export class CatLocomotion {
 
   private beginSwing(foot: Foot, duration: number, height: number): void {
     foot.planted = false;
+    foot.brought = false;
     foot.swing = 0;
     foot.time = 0;
     foot.lift.copy(foot.position);
@@ -1282,6 +1409,35 @@ export class CatLocomotion {
     return this.environment.sampleGround(x, z, sample.y + DEEP, sample.y - DEEP, beyond);
   }
 
+  /**
+   * How long the swing of a paw picked up out of its turn takes: as long as
+   * any other, drawn out or hurried by as much as will pass for a step, so
+   * that it lands nearer to when it should. Every such step taken at the
+   * usual length, a pair of legs once thrown out of time (by a sharp turn,
+   * say) would go on out of time with the rest of the cat for good.
+   */
+  private strayStep(psi: number): number {
+    const usual = (1 - this.duty) / Math.max(this.frequency, 2.4);
+    if (this.frequency <= 0) return usual;
+    const late = phaseDelta(wrap01(psi + usual * this.frequency), 0) / this.frequency;
+    return usual + clamp(late, -usual * 0.35, usual * 0.5);
+  }
+
+  /**
+   * Half the time a paw will be down for, if it lands in `remaining` seconds.
+   * One that lands when the clock says it should is down for a whole stance.
+   * One that had to be picked up out of turn lands out of turn as well, and
+   * is only down until its next turn comes round: put down for a whole
+   * stance, its leg would run out of length at the wrong moment again, and
+   * the cat would never get back into step.
+   */
+  private halfStance(foot: Foot, remaining: number): number {
+    if (this.frequency <= 0) return 0;
+    const lands = wrap01(this.phase - this.offsets[foot.id] + remaining * this.frequency);
+    const left = lands < this.duty ? this.duty - lands : this.duty + 1 - lands;
+    return clamp(left, SHORT_STEP * this.duty, this.duty * 1.15) / (2 * this.frequency);
+  }
+
   /** Moves a swinging paw along its arc. Returns true if it has nowhere to land. */
   private advanceSwing(foot: Foot, girdle: Girdle, home: THREE.Vector3, dt: number): boolean {
     foot.swing = Math.min(1, foot.swing + dt / foot.swingDuration);
@@ -1292,7 +1448,7 @@ export class CatLocomotion {
     const aiming = s < 0.82;
     if (aiming) {
       // At where its home will have got to half-way through the stance to come.
-      const target = this.ahead(girdle, home.x, home.z, remaining + (this.frequency > 0 ? this.duty / (2 * this.frequency) : 0), vd);
+      const target = this.ahead(girdle, home.x, home.z, remaining + this.halfStance(foot, remaining), vd);
       const blend = foot.time <= dt * 1.5 ? 1 : 1 - Math.exp(-22 * dt);
       foot.landing.x += (target.x - foot.landing.x) * blend;
       foot.landing.z += (target.z - foot.landing.z) * blend;
@@ -1343,7 +1499,9 @@ export class CatLocomotion {
       lerp(foot.lift.z, foot.landing.z, e),
     );
     foot.normal.copy(foot.liftNormal).lerp(foot.landingNormal, e).normalize();
-    foot.yaw = foot.liftYaw + angleDelta(foot.liftYaw, this.yaw) * e;
+    // It is put down pointing the way its end of the cat will be facing with the paw under it, and not the way it faces now.
+    const facing = this.headingOf(girdle) + clamp(this.veer * (remaining + 0.4 * this.stanceDuration), -TOE_IN, TOE_IN) * (this.frequency > 0 ? 1 : 0);
+    foot.yaw = foot.liftYaw + angleDelta(foot.liftYaw, facing) * e;
     const fold = foot.front ? 0.5 + 0.4 * clamp01(this.strideSpeed / 2.5) : 0.55;
     foot.flex = Math.pow(arc, 0.8) * fold;
     foot.droop = Math.sin(Math.PI * s) * (1 - 0.5 * s);
@@ -1351,7 +1509,7 @@ export class CatLocomotion {
     if (s >= 1) {
       foot.position.copy(foot.landing);
       foot.normal.copy(foot.landingNormal);
-      foot.yaw = this.yaw;
+      foot.yaw = facing;
       foot.planted = true;
       foot.time = 0;
       foot.flex = 0;
@@ -1399,11 +1557,17 @@ export class CatLocomotion {
     };
 
     const solve = (girdle: Girdle, left: Foot, right: Foot, yawGain: number): void => {
+      const heading = this.headingOf(girdle);
+      const hx = Math.sin(heading);
+      const hz = Math.cos(heading);
       const sl = left.support();
       const sr = right.support();
       const wl = left.planted ? 1 : 0.45;
       const wr = right.planted ? 1 : 0.45;
-      const support = (sl * wl + sr * wr) / (wl + wr);
+      let support = (sl * wl + sr * wr) / (wl + wr);
+      // Lying down it is not its paws it is on but its chest and its haunches, and its paws may be up on something in front of it.
+      const down = girdle === this.front ? lie : Math.max(lie, sit);
+      if (down > 0.01 && this.environment.sampleGround(girdle.point.x, girdle.point.z, support + 0.06, support - 0.14, sample)) support = lerp(support, sample.y, down);
       girdle.point.y = damp(girdle.point.y, support, 30, dt);
       girdle.raised = this.surface(girdle);
 
@@ -1411,8 +1575,8 @@ export class CatLocomotion {
       const least = girdle.raised ? girdle.point.y + (girdle === this.front ? SPHINX_CHEST : LIE_PELVIS) : -Infinity;
       girdle.height.step(Math.max(least, support + stance(girdle)), lerp(4.2, 6.5, clamp01(v / 3)), 0.85, dt);
       const up = passing(left);
-      const down = passing(right);
-      girdle.bounce = this.strideBounce(girdle, up + down, trot);
+      const over = passing(right);
+      girdle.bounce = this.strideBounce(girdle, up + over, trot);
 
       // Never stand taller than the planted legs can reach. A paw held up (on a post, scratching it) is not one to stand on.
       for (const foot of [left, right]) {
@@ -1433,18 +1597,18 @@ export class CatLocomotion {
         girdle.height.velocity = Math.max(girdle.height.velocity, 0);
       }
 
-      const zl = (left.position.x - girdle.point.x) * fx + (left.position.z - girdle.point.z) * fz - left.homeZ;
-      const zr = (right.position.x - girdle.point.x) * fx + (right.position.z - girdle.point.z) * fz - right.homeZ;
+      const zl = (left.position.x - girdle.point.x) * hx + (left.position.z - girdle.point.z) * hz - left.homeZ;
+      const zr = (right.position.x - girdle.point.x) * hx + (right.position.z - girdle.point.z) * hz - right.homeZ;
       const width = Math.abs(left.homeX) + Math.abs(right.homeX);
       // Flat out, its back has to keep up with its legs.
       girdle.feetForward = damp(girdle.feetForward, (zl + zr) / 2, lerp(16, 60, this.gallop), dt);
       // The girdle turns to follow its paws: the side whose paw is ahead leads.
       girdle.yawOffset = damp(girdle.yawOffset, -Math.atan2(zl - zr, width) * yawGain, 14, dt);
       // The side whose paw is in the air has nothing under it, and drops a little.
-      const drop = (up - down) * 0.04 * (1 - this.gallop);
+      const drop = (up - over) * 0.04 * (1 - this.gallop);
       girdle.roll = damp(girdle.roll, Math.atan2(sl - sr, width) * 0.75 - drop - lean, 16, dt);
       // It leans out over whichever paw of the pair it is standing on, furthest as the other one passes it.
-      const shift = (down - up) * (girdle === this.front ? SHIFT_FRONT : SHIFT_REAR) * (1 - trot);
+      const shift = (over - up) * (girdle === this.front ? SHIFT_FRONT : SHIFT_REAR) * (1 - trot);
       girdle.shift = damp(girdle.shift, shift, 24, dt);
       // And that paw has the other one's share of the cat to carry, most of all as the other passes it in the air.
       for (const [foot, other] of [[left, right], [right, left]] as const) {
@@ -1513,11 +1677,11 @@ export class CatLocomotion {
     // In a bow the back hollows: the rump tips up further than the slope of the spine, and the ribs lie flatter.
     // An arch is the same thing the other way up.
     const hollow = this.bowed() * 0.14 - clamp(this.arch, -1, 1) * ARCH_BEND;
-    pose.pelvisRotation.setFromEuler(euler.set(-(this.pitch + tuck + haunch - hollow), this.yaw + rear.yawOffset - this.hipSway * 9, rear.roll));
+    pose.pelvisRotation.setFromEuler(euler.set(-(this.pitch + tuck + haunch - hollow), this.headingOf(rear) + rear.yawOffset - this.hipSway * 9, rear.roll));
     // Sitting, the ribs are tipped up further than the line from hips to shoulders: a sitting cat's breast faces
     // forwards over its forepaws, and the bend that takes up is in the small of its back.
     const upright = clamp01(this.sit) * SIT_UP;
-    pose.chestRotation.setFromEuler(euler.set(-(this.pitch + dip + hollow + upright), this.yaw + front.yawOffset, front.roll));
+    pose.chestRotation.setFromEuler(euler.set(-(this.pitch + dip + hollow + upright), this.headingOf(front) + front.yawOffset, front.roll));
 
     for (const id of LEG_IDS) {
       const foot = this.feet[id];
@@ -1528,6 +1692,7 @@ export class CatLocomotion {
       target.yaw = foot.yaw;
       target.flex = foot.flex;
       target.droop = foot.droop;
+      target.overhead = 0;
       target.weight = foot.weight;
       // Hocks on the floor when sitting or lying, and wrists too when lying, but not while the paw is being moved.
       target.heel = (foot.front ? clamp01(this.lie) : Math.max(clamp01(this.sit), clamp01(this.lie))) * (foot.planted ? 1 : 1 - Math.sin(Math.PI * foot.swing));
@@ -1535,7 +1700,7 @@ export class CatLocomotion {
 
     // ---- head: steady, level, and looking somewhere ------------------------------
     const crouch = clamp01(this.crouch);
-    const chestYaw = this.yaw + front.yawOffset * HEAD_SWING;
+    const chestYaw = this.headingOf(front) + front.yawOffset * HEAD_SWING;
     let wantYaw = 0;
     let wantPitch = -0.05 - crouch * 0.06 + this.gallop * 0.05;
     if (this.lookAt) {
@@ -1546,7 +1711,7 @@ export class CatLocomotion {
       wantPitch = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.9, 0.9);
     } else if (this.speed > 0.05) {
       // Look into the turn.
-      wantYaw = clamp(angleDelta(this.yaw, this.moveYaw) * 0.7 + this.turnRate * 0.12, -0.8, 0.8);
+      wantYaw = clamp(angleDelta(chestYaw, this.moveYaw) * 0.7 + this.turnRate * 0.12, -0.8, 0.8);
     }
     const blend = dt > 0 ? 1 - Math.exp(-9 * dt) : 1;
     this.lookYaw += (wantYaw + this.headYaw - this.lookYaw) * blend;
@@ -1555,8 +1720,12 @@ export class CatLocomotion {
     const hx = this.headOffset.x + Math.sin(this.lookYaw) * 0.02;
     // Sat up, its head is over its forepaws and not out in front of them.
     const sat = clamp01(this.sit);
-    const hy = this.headRest.y - crouch * 0.03 - this.gallop * 0.018 + this.headOffset.y + Math.sin(this.lookPitch) * 0.02 + sat * SIT_HEAD_UP;
-    const hz = this.headRest.z + crouch * 0.012 + this.gallop * 0.008 + this.headOffset.z - (1 - Math.cos(this.lookYaw)) * 0.025 - sat * SIT_HEAD_BACK;
+    const reared = clamp01(this.rearUp);
+    // Going somewhere at its own pace with nothing to look at, it carries its head low.
+    const ambling = smoothstep(0.2, 0.7, this.strideSpeed) * (1 - smoothstep(1.1, 1.9, this.strideSpeed)) * (this.lookAt ? 0.35 : 1) * (1 - crouch);
+    this.amble = dt > 0 ? damp(this.amble, ambling, 3, dt) : ambling;
+    const hy = this.headRest.y - this.amble * WALK_LOW - crouch * 0.03 - this.gallop * 0.018 + this.headOffset.y + Math.sin(this.lookPitch) * 0.02 + sat * SIT_HEAD_UP + reared * REAR_HEAD_UP;
+    const hz = this.headRest.z + this.amble * WALK_OUT + crouch * 0.012 + this.gallop * 0.008 + this.headOffset.z - (1 - Math.cos(this.lookYaw)) * 0.025 - sat * SIT_HEAD_BACK - reared * REAR_HEAD_BACK;
     const cy = Math.sin(chestYaw);
     const cz = Math.cos(chestYaw);
     // The body's pitch carries the neck with it.
@@ -1572,5 +1741,73 @@ export class CatLocomotion {
       front.point.z - fx * headSway + fz * headSurge - cy * hx + cz * hz,
     );
     pose.headRotation.setFromEuler(euler.set(-this.lookPitch, chestYaw + this.lookYaw, front.roll * HEAD_ROLL + this.headRoll));
+  }
+
+  /**
+   * Keeps the head out of whatever is there, wherever the pose has put it:
+   * said once everything that has a say in the pose has had it. What is under its chin (the rim of its bed) it lifts its chin
+   * onto. From what is in front of its face it turns its face aside, and
+   * what that does not do is done by drawing its neck in.
+   */
+  clearHead(dt: number): void {
+    const environment = this.environment;
+    const head = this.rig.pose.headPosition;
+    const rotation = this.rig.pose.headRotation;
+    const wanted = headWanted.copy(rotation);
+    const turned = (aside: number): void => {
+      rotation.setFromAxisAngle(UP, aside).multiply(wanted);
+    };
+    turned(this.aside);
+
+    let lift = 0;
+    for (const part of [MUZZLE, BROW]) {
+      const at = va.set(0, part.up, part.out).applyQuaternion(rotation).add(head);
+      if (environment.sampleGround(at.x, at.z, at.y + CHIN_UP, at.y - 0.1, sample)) lift = Math.max(lift, sample.y + part.radius - at.y);
+    }
+    lift = Math.min(lift, CHIN_UP);
+    this.chin = dt > 0 ? damp(this.chin, lift, lift > this.chin ? 22 : 7, dt) : lift;
+    head.y += this.chin;
+
+    // From the root of the neck, which the shoulders keep clear, out to the brow and to the muzzle: how much of that is in something?
+    const root = vb.copy(this.rig.pose.chestPosition);
+    root.y += 0.02;
+    const into = (): number => {
+      let deepest = 0;
+      for (const part of [MUZZLE, BROW]) {
+        const at = va.set(0, part.up, part.out).applyQuaternion(rotation).add(head);
+        const clear = environment.sweep(root, at, part.radius);
+        if (clear < 1) deepest = Math.max(deepest, (1 - clear) * at.distanceTo(root));
+      }
+      return deepest;
+    };
+    let aside = 0;
+    if (this.aside !== 0) turned(0);
+    const ahead = into();
+    if (ahead > 0.002) {
+      let least = Infinity;
+      for (const way of ASIDE) {
+        turned(way);
+        // Whichever way it has begun to turn it goes on turning, unless the other is a good deal better.
+        const cost = (way === 0 ? ahead : into()) + ASIDE_COST * Math.abs(way) + (way * this.aside < 0 ? 0.02 : 0);
+        if (cost < least - 1e-4) {
+          least = cost;
+          aside = way;
+        }
+      }
+    }
+    this.aside = dt > 0 ? damp(this.aside, aside, 9, dt) : aside;
+    if (Math.abs(this.aside) < 1e-3 && aside === 0) this.aside = 0;
+    turned(this.aside);
+    const deep = this.aside === 0 && aside === 0 ? ahead : into();
+    // (Quickly, but not in no time: a head that is somewhere else the next instant is worse than one with its nose in a cushion.)
+    this.neckIn = dt > 0 ? damp(this.neckIn, Math.min(NECK_IN, deep), deep > this.neckIn ? 20 : 6, dt) : Math.min(NECK_IN, deep);
+    if (this.neckIn > 1e-4) {
+      // Back towards the shoulders, and up a little: that is the way a neck folds.
+      const back = vc.subVectors(root, head);
+      back.y = 0;
+      const far = back.length();
+      if (far > 1e-4) head.addScaledVector(back, Math.min(this.neckIn, far * 0.9) / far);
+      head.y += this.neckIn * 0.3;
+    }
   }
 }

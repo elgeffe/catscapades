@@ -225,6 +225,8 @@ export class Simulation implements HumanWorld, CastWorld {
   readonly models: CastModels | null;
   /** What goes on here, if anything does. */
   readonly scene: Scene | null;
+  /** When it is next time to see how bright it is where the cat is, on the clock of `time`. */
+  private lightAt = 0;
   /** The lamps of the place (by their tags) that are out tonight: the scene says, as it is set out. */
   readonly unlit = new Set<string>();
   /** Something the camera should follow instead of the cat, while it is set: the chain going off, in the finale. */
@@ -600,6 +602,12 @@ export class Simulation implements HumanWorld, CastWorld {
     player.blinking = controller.blinking;
     player.airborne = this.catAirborne;
     player.carrying = this.carried;
+    // How bright it is for its eyes does not change from one frame to the next, and asking what the sun gets to is work.
+    if (this.time >= this.lightAt) {
+      this.lightAt = this.time + 0.2;
+      const { night, dawn, openAir } = this.level;
+      this.cat.light = night ? 0.06 : this.sunlit(player.head) ? (dawn ? 0.75 : 1) : dawn ? 0.35 : openAir ? 0.6 : 0.42;
+    }
     player.meowed = this.meowing;
     this.meowing = false;
   }

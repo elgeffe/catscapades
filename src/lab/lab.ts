@@ -8,7 +8,7 @@ import { BoxEnvironment } from "../cat/environment";
 import { CatHang } from "../cat/hang";
 import { CatJump, createJumpTarget } from "../cat/jump";
 import { CatRig } from "../cat/rig";
-import { clamp01 } from "../core/math";
+import { clamp01, dampAngle } from "../core/math";
 import { installCreatureShader } from "../creature/fur";
 import { Script } from "../game/script";
 import type { HandShapeName } from "../human/hand";
@@ -25,8 +25,10 @@ import { Lift, type Liftable } from "../human/lift";
  *   lab.html?views=side,quarter,face&coat=ginger&chonk=0.8&mat=clay
  *   lab.html?views=face&jaw=1                                                      mouth open; 0 is shut
  *   lab.html?scene=walk&speed=0&views=top&breath=1                                 lungs full; -0.35 is breathed out
+ *   lab.html?scene=walk&speed=0&views=face&light=1&hunting=0                       its pupils by the light, 0 night .. 1 full sun, and by what it is after
  *   lab.html?views=side,rearQuarter&mat=clay&weights=femur.L,m:bicepsFemoris.L    how much of the skin those bones own
  *   lab.html?scene=walk&speed=1.7&t=2&strip=8&interval=0.05&views=side
+ *   lab.html?scene=walk&speed=1.9&chase=-45&t=2&strip=8&interval=0.04&views=top&spin=1   the stick held 45 degrees to the right of a camera that swings round after the cat, as the game's does (W and D together)
  *   lab.html?scene=steps&speed=0.7&t=1.6&strip=6
  *   lab.html?scene=idle&t=12&strip=8&interval=0.8                                  the cat left to itself
  *   lab.html?scene=idle&posture=sit&do=wash&doAt=1.5&t=1.5&strip=12&interval=0.4   one thing it does then: yawn, wash or stretch
@@ -57,6 +59,8 @@ declare global {
     __ready?: boolean;
     __info?: unknown;
     __cat?: Cat;
+    /** Moves time on by this many seconds and draws one view again: for filming, a frame at a time. */
+    __film?: (seconds: number, drive?: string) => void;
   }
 }
 
@@ -348,6 +352,9 @@ const heldGround = { y: 0, normal: new THREE.Vector3(0, 1, 0) };
 const speed = number("speed", 0.7);
 const turn = number("turn", 0);
 const heading = number("heading", 0);
+/** The way the stick is held from straight ahead, degrees, and the way a camera that swings round after the cat has got to: see `FollowCamera`. */
+const chase = params.has("chase") ? THREE.MathUtils.degToRad(number("chase", 0)) : null;
+let lens = heading;
 const STEP = 1 / 60;
 let clock = 0;
 
@@ -368,9 +375,14 @@ function drive(time: number): void {
   cat.mouthOpen = number("jaw", 0);
   if (params.has("breath")) cat.breathOverride = number("breath", 0);
   if (params.has("puff")) cat.exertion = number("puff", 0);
+  cat.light = number("light", 0.42);
   const stopAt = number("stop", Infinity);
   const startAt = number("start", 0.2);
-  const yaw = heading + turn * Math.max(0, time - startAt);
+  if (chase !== null) {
+    const pace = locomotion.velocity.length();
+    if (pace > 0.4) lens = dampAngle(lens, locomotion.yaw, 0.5 + Math.min(1.3, pace * 0.45), STEP);
+  }
+  const yaw = chase !== null ? lens + chase : heading + turn * Math.max(0, time - startAt);
   const moving = time >= startAt && time < stopAt;
   locomotion.desiredVelocity.set(Math.sin(yaw) * (moving ? speed : 0), 0, Math.cos(yaw) * (moving ? speed : 0));
   if (sceneName === "jump" && jump) {
@@ -677,6 +689,11 @@ if (cat) {
 document.querySelector("#hud")!.textContent = JSON.stringify(info);
 window.__info = info;
 window.__ready = true;
+
+window.__film = (seconds) => {
+  simulate(seconds);
+  render();
+};
 
 // Live preview when opened by hand.
 if (params.get("live") === "1" && cat) {

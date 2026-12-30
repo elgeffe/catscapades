@@ -45,6 +45,8 @@ export class LegTarget {
    * up past the spine, and one with none lets it down.
    */
   weight = 1;
+  /** 0 .. 1 for a forepaw reaching up something in front of the cat: the elbow hangs under the arm, where on the ground it points back. */
+  overhead = 0;
 }
 
 export class CatPose {
@@ -455,6 +457,7 @@ export class CatRig {
       target.flex = 0;
       target.droop = 0;
       target.heel = 0;
+      target.overhead = 0;
     }
     pose.jaw = 0;
     pose.breath = 0;
@@ -704,6 +707,7 @@ export class CatRig {
     const along = (chain.upperLength * chain.upperLength - chain.lowerLength * chain.lowerLength + distance * distance) / (2 * distance);
     const height = Math.sqrt(Math.max(0, chain.upperLength * chain.upperLength - along * along));
     const pole = ve.copy(chain.poleLocal).applyQuaternion(girdleRotation);
+    if (target.overhead > 0) pole.lerp(vf.set(0, -1, 0), clamp(target.overhead, 0, 1));
     pole.addScaledVector(axis, -pole.dot(axis));
     if (pole.lengthSq() < 1e-8) pole.copy(Z_AXIS).applyQuaternion(girdleRotation).addScaledVector(axis, -axis.z);
     pole.normalize();

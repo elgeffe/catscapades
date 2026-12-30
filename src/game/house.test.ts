@@ -89,8 +89,69 @@ describe("the house", () => {
     const rise = chest.y - pelvis.y;
     const run = Math.hypot(chest.x - pelvis.x, chest.z - pelvis.z);
     expect(Math.atan2(rise, run) / DEGREES).toBeGreaterThan(45);
-    // The chest well up, and the hips down on the haunches.
+    // The chest well up, and the hips under it, over hind legs that are still bent.
     expect(chest.y - 0.06).toBeGreaterThan(0.34);
-    expect(pelvis.y - 0.06).toBeLessThan(0.13);
+    expect(pelvis.y - 0.06).toBeLessThan(0.19);
+  });
+
+  it("has a cat that steps up to a post and drags one paw down it after the other, with its face out of it", async () => {
+    const sim = await house();
+    sim.teleport(new THREE.Vector3(0.64, 0.06, -2.95), Math.PI);
+    const script = new Script("idle:0.6,scratch:4,idle:1.5");
+    const centre = new THREE.Vector3();
+    const environment = sim.physics.environment;
+    const nose = new THREE.Vector3();
+    const above = new THREE.Vector3();
+    const turn = new THREE.Quaternion();
+    const paws = { FL: [] as number[], FR: [] as number[] };
+    const inside: [number, number] = [0, 0];
+    let highest = 0;
+    let settled = 0;
+    let time = 0;
+    while (!script.finished) {
+      sim.cat.centre(centre);
+      sim.step(STEP, script.advance(STEP, { x: centre.x, z: centre.z, yaw: sim.cat.locomotion.yaw }));
+      time += STEP;
+      const { locomotion, rig, skeleton } = sim.cat;
+      const head = skeleton.bone("head");
+      nose.set(0, -0.012, 0.08).applyQuaternion(head.getWorldQuaternion(turn)).add(above.setFromMatrixPosition(head.matrixWorld));
+      above.copy(nose).setY(nose.y + 0.001);
+      if (environment.room(nose, above, 0.008) < 1) inside[time < 4.6 ? 0 : 1] += 1;
+      // Hard at it.
+      if (time > 2 && time < 4.4) for (const id of ["FL", "FR"] as const) paws[id].push(rig.pose.legs[id].position.y - 0.06);
+      // And as it lets go: down on to its paws, and not up in the air first.
+      if (time > 4.6) highest = Math.max(highest, locomotion.pelvis.y - 0.06);
+      settled = locomotion.chest.y - 0.06;
+    }
+    // Letting go, its nose may brush the post on the way past.
+    expect(inside[0]).toBe(0);
+    expect(inside[1]).toBeLessThan(4);
+    for (const id of ["FL", "FR"] as const) {
+      expect(Math.min(...paws[id])).toBeGreaterThan(0.25);
+      expect(Math.max(...paws[id]) - Math.min(...paws[id])).toBeGreaterThan(0.05);
+    }
+    // One goes down as the other goes up.
+    const middle = (id: "FL" | "FR"): number => (Math.max(...paws[id]) + Math.min(...paws[id])) / 2;
+    const apart = paws.FL.filter((high, index) => high > middle("FL") !== (paws.FR[index] ?? 0) > middle("FR")).length;
+    expect(apart / paws.FL.length).toBeGreaterThan(0.5);
+    expect(highest).toBeLessThan(0.22);
+    expect(settled).toBeLessThan(0.24);
+  });
+
+  it("has a cat that keeps its chin out of the rim of its bed when it lies down in it", async () => {
+    // The one it wakes up in, in the cat gym.
+    const sim = await Simulation.create({ human: false, level: "tutorial" });
+    sim.controller.autoRest = false;
+    const environment = sim.physics.environment;
+    for (const facing of [0, 90, 180, 270]) {
+      play(sim, [-4.1, 0.05, 3, facing], "w:0.02,idle:0.4,sit:1.5,sit:3");
+      expect(sim.controller.posture).toBe("lie");
+      const head = sim.cat.skeleton.bone("head");
+      const turn = head.getWorldQuaternion(new THREE.Quaternion());
+      for (const [y, z, radius] of [[-0.012, 0.08, 0.008], [0.012, 0.03, 0.022]] as const) {
+        const at = new THREE.Vector3(0, y, z).applyQuaternion(turn).add(new THREE.Vector3().setFromMatrixPosition(head.matrixWorld));
+        expect(environment.room(at, at.clone().setY(at.y + 0.001), radius)).toBe(1);
+      }
+    }
   });
 });
